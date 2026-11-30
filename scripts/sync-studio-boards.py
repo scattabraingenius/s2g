@@ -288,7 +288,7 @@ def sync(studio, catalog_dir, private_dir, write=False):
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) else previous.get('type', 'Vocal')
+        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (re.match(r'i_.', title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:

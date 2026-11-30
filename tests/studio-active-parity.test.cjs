@@ -10,7 +10,12 @@ const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
 assert.equal(active.size, 515);
 assert.equal(audio.ALBUM_SONGS.length, active.size);
 assert.deepEqual(new Set(Object.keys(studio.takeSong)), active);
-assert.deepEqual(byId(studio.clips.filter(c => !c.trashed)), active);
+// The 2026-11-30 Suno sort trashed 7 board takes it could not file (suno-sort RUN-RECEIPT section 8). They stay on the
+// board until the next sync drops them; every other board take is active and no active clip is off the board.
+const UNFILED = ['b1740e63', 'ba4a4299', '9af1595b', '9cea20a2', 'aea57c38', '607c8a0d', 'a1b3fda9'];
+const trashedOnBoard = [...studio.clips.filter(c => c.trashed && c.onBoard).map(c => c.id.slice(0, 8))].sort();
+assert.deepEqual(trashedOnBoard, [...UNFILED].sort());
+assert.deepEqual(byId(studio.clips.filter(c => !c.trashed)), new Set([...active].filter(id => !UNFILED.includes(id.slice(0, 8)))));
 assert.deepEqual(byId(studio.clips.filter(c => c.onBoard)), active);
 assert.deepEqual(byId(lyric.ALBUM_CLIPS), active);
 const counts = read('lyrics/audio-links.js').LYRIC_AUDIO_COUNTS;
