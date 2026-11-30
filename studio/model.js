@@ -17,12 +17,18 @@
     const instrumental = /^i_./i.test(text);
     if (instrumental) text = text.slice(2);
     const end = /_([a-z]+)$/i.exec(text), suffix = end?.[1].toLowerCase();
+    // Legacy dotted form under i_ ("Name.iC2.1": writer letter, version, take number) names no suffix; read it like clean_title does.
+    const legacy = instrumental && !Object.hasOwn(SUFFIXES, suffix) ? /^(.*?)\.i?([CMS])(\d+)(?:\.\d+)?\.\d+$/i.exec(text) : null;
+    if (legacy) {
+      const base = legacy[1].trim().replace(/_[A-Z]$/, "") || legacy[1].trim();
+      return {base, suffix:null, version:String(Number(legacy[3])), type:"Instrumental", writer:{C:"Cue", M:"Misc", S:"Scatta"}[legacy[2].toUpperCase()], prefix:"i_"};
+    }
     if (!Object.hasOwn(SUFFIXES, suffix)) return instrumental && text.trim() ? {base:text.trim(), suffix:null, version:null, type:"Instrumental", writer:null, prefix:"i_"} : null;
     const prefix = text.slice(0, end.index), version = /\s+v(\d+)$/i.exec(prefix);
     let base = (version ? prefix.slice(0, version.index) : prefix).trimEnd(), code = null;
     const coded = version ? /_([A-Z]\d+[A-Z]{1,2})$/.exec(base) : null;
     if (coded) { code = coded[1]; base = base.slice(0, coded.index); }
-    else if (instrumental) base = base.replace(/_[A-Z]$/, "");
+    else if (instrumental && version) base = base.replace(/_[A-Z]$/, "");
     if (!base) return null;
     const intent = {base, suffix, version:version?.[1] ?? null, ...SUFFIXES[suffix], ...(code ? {code} : {})};
     return instrumental ? {...intent, type:"Instrumental", prefix:"i_"} : intent;
