@@ -28,6 +28,45 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(builder.clean_title("Two People to Mourn - Cue"), "Two People to Mourn")
         self.assertEqual(builder.tkey("Me Though Thought"), "thewakeofhellsbirth")
 
+    def test_i_prefix_and_take_codes(self):
+        # i_ marks an instrumental (approved 2026-11-30); the prefix and one-letter arrangement tag leave the song title
+        self.assertEqual(builder.clean_title("i_Faceless_A v7_cue"), "Faceless")
+        self.assertEqual(builder.clean_title("i_One of One_A v2_cue"), "One of One")
+        self.assertEqual(builder.clean_title("i_BP01 - Beneath the Stone"), "BP01 - Beneath the Stone")
+        self.assertEqual(builder.clean_title("i_Fixture v3_inst"), "Fixture")
+        self.assertEqual(builder.clean_title("Fixture v3_inst"), "Fixture")
+        # a Suno take code names the recording, not the song
+        self.assertEqual(builder.clean_title("The 101_C1B v1_cue"), "The 101")
+        self.assertEqual(builder.clean_title("Faceless_C7D v7_cue"), "Faceless")
+        self.assertEqual(builder.clean_title("Plan_B v1_cue"), "Plan_B", "a one-letter tag only goes under i_")
+        self.assertTrue(builder.take_coded("i_Faceless_A v7_cue") and builder.take_coded("Faceless_C7D v7_cue"))
+        self.assertFalse(builder.take_coded("Faceless v7_cue") or builder.take_coded("Plan_B v1_cue"))
+        # an i_ clip joins its song even when an older catalog grouped it under its own "i_..." song
+        catalog = {"songs": [{"id": "faceless", "title": "Faceless", "file_ids": [], "clip_ids": [T1], "home": None, "status": "", "location": "suno", "suggestions": []},
+                             {"id": "ifacelessav7cue", "title": "i_Faceless_A", "file_ids": [], "clip_ids": [T2], "home": None, "status": "", "location": "suno", "suggestions": []}],
+                   "clips": [{"id": T1, "title": "Faceless v7_cue", "base_title": "Faceless", "trashed": False},
+                             {"id": T2, "title": "i_Faceless_A v7_cue", "base_title": "i_Faceless_A", "trashed": False}]}
+        data = self.build([], [], catalog)
+        self.assertEqual({c["id"]: c["song"] for c in data["clips"]}, {T1: "faceless", T2: "faceless"})
+
+    def test_archive_songs_without_an_active_take(self):
+        songs = [{"slug": "written", "title": "Written", "versions": []}]
+        takes = [{"slug": T1, "title": "Live v1_cue", "baseTitle": "Live", "versions": [{}]}]
+        catalog = {"songs": [
+            {"id": "live", "title": "Live", "file_ids": [], "clip_ids": [T1], "home": None, "status": "", "location": "suno", "suggestions": []},
+            {"id": "gone", "title": "Gone", "file_ids": [], "clip_ids": [T2], "home": None, "status": "", "location": "suno", "suggestions": []},
+            {"id": "empty", "title": "Empty", "file_ids": [], "clip_ids": [], "home": None, "status": "", "location": "suno", "suggestions": []},
+            {"id": "written", "title": "Written", "file_ids": [], "clip_ids": [], "home": None, "status": "", "location": "local", "suggestions": []}],
+            "clips": [{"id": T1, "title": "Live v1_cue", "base_title": "Live", "trashed": True},
+                      {"id": T3, "title": "Live v2_cue", "base_title": "Live", "trashed": False},
+                      {"id": T2, "title": "Gone v1_cue", "base_title": "Gone", "trashed": True}]}
+        by = {s["key"]: s for s in self.build(songs, takes, catalog)["songs"]}
+        self.assertEqual((by["live"]["archived"], by["live"]["activeTakes"]), ("", 1), "one active take keeps the song")
+        self.assertEqual((by["gone"]["archived"], by["gone"]["activeTakes"]), ("trashed", 0), "every take trashed")
+        self.assertEqual(by["empty"]["archived"], "empty", "a catalog entry with no takes and nothing written")
+        self.assertEqual(by["written"]["archived"], "", "a written song with no take yet stays")
+        self.assertEqual(len(by), 4, "archiving deletes nothing")
+
     def test_joins_and_privacy(self):
         songs = [{"slug": "clear", "title": "Clear", "versions": []}, {"slug": "carried", "title": "Carried", "versions": []}]
         takes = [{"slug": T1, "title": "Clear v01_cue-10-08", "baseTitle": "Clear", "versions": [{"lyricSlug": "clear"}]}]

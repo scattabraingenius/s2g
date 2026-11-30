@@ -8,13 +8,38 @@
   "use strict";
   const hasWords = text => /[\p{L}\p{N}]/u.test(String(text || "").replace(/\[[^\]]*\]|\([^)]*\)/g, " "));
   const SUFFIXES = Object.freeze({cue:{type:"Vocal", writer:"Cue"}, misc:{type:"Vocal", writer:"Misc"}, inst:{type:"Instrumental", writer:null}});
+  // A leading i_ marks an instrumental (approved 2026-11-30): "i_One of One_A v2_cue" is arrangement A of One of One,
+  // Cue's draft 2. The suffix and version are still read from the right; the prefix and one-letter tag leave the base.
+  // A Suno take code before the version ("Faceless_C7D v7_cue": writer letter, version, take letter) names the
+  // recording, not the song, so it leaves the base too and is kept as `code`.
   function titleIntent(title) {
-    const text = String(title ?? "").trimEnd(), end = /_([a-z]+)$/i.exec(text);
-    const suffix = end?.[1].toLowerCase();
-    if (!Object.hasOwn(SUFFIXES, suffix)) return null;
+    let text = String(title ?? "").trimEnd();
+    const instrumental = /^i_./i.test(text);
+    if (instrumental) text = text.slice(2);
+    const end = /_([a-z]+)$/i.exec(text), suffix = end?.[1].toLowerCase();
+    if (!Object.hasOwn(SUFFIXES, suffix)) return instrumental && text.trim() ? {base:text.trim(), suffix:null, version:null, type:"Instrumental", writer:null, prefix:"i_"} : null;
     const prefix = text.slice(0, end.index), version = /\s+v(\d+)$/i.exec(prefix);
-    const base = (version ? prefix.slice(0, version.index) : prefix).trimEnd();
-    return base ? {base, suffix, version:version?.[1] ?? null, ...SUFFIXES[suffix]} : null;
+    let base = (version ? prefix.slice(0, version.index) : prefix).trimEnd(), code = null;
+    const coded = version ? /_([A-Z]\d+[A-Z]{1,2})$/.exec(base) : null;
+    if (coded) { code = coded[1]; base = base.slice(0, coded.index); }
+    else if (instrumental) base = base.replace(/_[A-Z]$/, "");
+    if (!base) return null;
+    const intent = {base, suffix, version:version?.[1] ?? null, ...SUFFIXES[suffix], ...(code ? {code} : {})};
+    return instrumental ? {...intent, type:"Instrumental", prefix:"i_"} : intent;
+  }
+  // Title sync: a board take shows its current Suno title from the catalog; the published one becomes oldTitle.
+  // Mutates the take list in place so the Album planner, which reads the same objects, shows the same title.
+  function syncTitles(takeSongs = [], studio = {}) {
+    const current = {};
+    for (const c of studio.clips || []) if (c.onBoard && c.title) current[c.id] = c.title;
+    let changed = 0;
+    for (const s of takeSongs) {
+      const title = current[s.slug], v = s.versions?.[0];
+      if (!title || title === s.title) continue;
+      if (v) { if (!v.oldTitle) v.oldTitle = s.title; v.title = title; if (v.suno) v.suno = {...v.suno, title}; }
+      s.title = title; changed++;
+    }
+    return changed;
   }
   function takeEvidence(t) {
     const lyrics = t.suno?.lyrics ?? t.lyrics;
@@ -121,5 +146,5 @@
     return {songs, bySong, takes, lyricBySlug, versionByStem, songOfTake, songOfSlug, writers,
       versionsOf, takesForVersion, unlinkedTakes, isInstrumental, newClips, versionLabel, shortVersionLabel, akaOf, searchText};
   }
-  return {create, hasWords, titleIntent};
+  return {create, hasWords, titleIntent, syncTitles};
 });

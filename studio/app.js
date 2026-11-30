@@ -37,9 +37,9 @@
   // Inventory columns and sorts are remembered on this device only (this view-prefs key; nothing here syncs).
   const cleanInvSort = x => Object.fromEntries(["songs", "instrumentals", "takes"].filter(t => x?.[t]?.col).map(t => [t, {col:String(x[t].col), dir:x[t].dir === "desc" ? "desc" : "asc"}]));
   const ui = {view:"songs", section:"songs", song:null, version:null, q:"", location:prefs.location || "all", writer:prefs.writer || "all", status:prefs.status || "all", sorts, showStems:!!prefs.showStems,
-    prompts:!!prefs.prompts, takeType:prefs.takeType || "listen", color:prefs.color || "yellow", editing:false, details:new Map(), inv:prefs.inv || "songs", invQ:"", invLimit:200,
+    prompts:!!prefs.prompts, archived:!!prefs.archived, takeType:prefs.takeType || "listen", color:prefs.color || "yellow", editing:false, details:new Map(), inv:prefs.inv || "songs", invQ:"", invLimit:200,
     invCols:{songs:Array.isArray(prefs.invCols?.songs) ? prefs.invCols.songs.map(String) : null, takes:Array.isArray(prefs.invCols?.takes) ? prefs.invCols.takes.map(String) : null}, invSort:cleanInvSort(prefs.invSort), invOpen:null, chooserOpen:false};
-  function savePrefs() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({location:ui.location, writer:ui.writer, status:ui.status, sort:ui.sorts.songs.by, sorts:ui.sorts, showStems:ui.showStems, prompts:ui.prompts, takeType:ui.takeType, color:ui.color, inv:ui.inv, invCols:ui.invCols, invSort:ui.invSort})); } catch (err) {} }
+  function savePrefs() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({location:ui.location, writer:ui.writer, status:ui.status, sort:ui.sorts.songs.by, sorts:ui.sorts, showStems:ui.showStems, prompts:ui.prompts, archived:ui.archived, takeType:ui.takeType, color:ui.color, inv:ui.inv, invCols:ui.invCols, invSort:ui.invSort})); } catch (err) {} }
   function readRoute() {
     const p = new URLSearchParams(location.search);
     const asInstr = p.get("view") === "instrumentals";
@@ -164,10 +164,17 @@
     return sortSongs(list, ui.sorts[ui.section]);
   }
   // ---------- sections and sorting ----------
-  const inSection = (s, section) => (section === "instrumentals") === isInstrumental(s) && (ui.prompts || !s.prompt);
+  // Songs with no active Suno take are archived (build_studio.py sets s.archived): hidden until "Show archived songs" is on.
+  // Nothing is deleted; an archived song still opens from a link, and its ratings stay where they are.
+  const archivedOk = s => ui.archived || !s.archived;
+  const inSection = (s, section) => (section === "instrumentals") === isInstrumental(s) && (ui.prompts || !s.prompt) && archivedOk(s);
+  const archivedIn = section => M.songs.filter(s => s.archived && (section === "instrumentals") === isInstrumental(s) && (ui.prompts || !s.prompt)).length;
   function sectionCounts() {
-    const c = {songs:0, instrumentals:0, prompts:0};
-    for (const s of M.songs) { if (!isInstrumental(s)) c.songs++; else if (s.prompt) { c.prompts++; if (ui.prompts) c.instrumentals++; } else c.instrumentals++; }
+    const c = {songs:0, instrumentals:0, prompts:0, archived:0};
+    for (const s of M.songs) {
+      if (!archivedOk(s)) { c.archived++; continue; }
+      if (!isInstrumental(s)) c.songs++; else if (s.prompt) { c.prompts++; if (ui.prompts) c.instrumentals++; } else c.instrumentals++;
+    }
     return c;
   }
   const DATE_AT = /(?:^|[\/\s])(\d{4}-\d{2}-\d{2})(?!\d)/;
@@ -211,11 +218,13 @@
     $("songsCol").setAttribute("aria-label", sec.label); $("songList").setAttribute("aria-label", sec.label);
     $("songQ").placeholder = instr ? "Search instrumentals, prompts, notes ( / )" : "Search songs, lyrics, notes ( / )";
     $("fPromptsWrap").hidden = !instr;
+    const archived = archivedIn(ui.section);
+    $("fArchivedWrap").hidden = !archived; $("fArchivedCount").textContent = archived ? `(${archived})` : "";
     $("songList").innerHTML = songs.map(s => {
       const best = bestScore(s), versions = versionsOf(s).length, st = songStatus(s), onAlbum = s.takeIds.some(albumOf);
       return `<div class="song-row${s.key === ui.song ? " on" : ""}" role="option" tabindex="0" aria-selected="${s.key === ui.song}" data-song="${esc(s.key)}">
         <div class="song-row-main"><b>${esc(s.title)}</b><small>${instr ? "" : `${versions} lyric${versions === 1 ? "" : "s"} · `}${s.takeIds.length} take${s.takeIds.length === 1 ? "" : "s"}${s.writers.length ? " · " + esc(s.writers.join(", ")) : ""}</small>
-        <span class="row-badges">${LOC_BADGE[s.location] || ""}${s.newTakes ? `<span class="badge new">${s.newTakes} new on Suno</span>` : ""}${onAlbum ? '<span class="badge short">On album</span>' : ""}${st === "complete" ? '<span class="badge short">Complete</span>' : st === "incomplete" ? '<span class="badge maybe">Incomplete</span>' : ""}${s.prompt ? '<span class="badge">Beat prompt</span>' : ""}</span></div>
+        <span class="row-badges">${LOC_BADGE[s.location] || ""}${s.newTakes ? `<span class="badge new">${s.newTakes} new on Suno</span>` : ""}${onAlbum ? '<span class="badge short">On album</span>' : ""}${st === "complete" ? '<span class="badge short">Complete</span>' : st === "incomplete" ? '<span class="badge maybe">Incomplete</span>' : ""}${s.prompt ? '<span class="badge">Beat prompt</span>' : ""}${s.archived ? '<span class="badge">Archived</span>' : ""}</span></div>
         <span class="score ${scoreClass(best)}">${best ?? "–"}</span></div>`;
     }).join("") || `<div class="empty-note">No ${sec.many} match. Clear the search or filters.</div>`;
   }
@@ -232,6 +241,7 @@
     $("fStatus").innerHTML = opt([["all", "Any song status"], ...SONG_STATUSES], ui.status);
     $("fSort").innerHTML = opt(SORTS.map(([k, l]) => [k, "Sort: " + l]), ui.sorts[ui.section].by);
     $("fPrompts").checked = ui.prompts;
+    $("fArchived").checked = ui.archived;
   }
 
   // ---------- song page ----------
@@ -247,6 +257,7 @@
     const sugg = s.cat?.suggestions?.filter(x => M.bySong[x.key]) || [];
     const home = s.cat?.home, homeNext = home?.next && !/^Listen or review/.test(home.next) ? home.next : "";
     const flags = [];
+    if (s.archived) flags.push(`<div class="callout quiet">Archived: no active take on Suno${s.archived === "trashed" ? " (every take is trashed)" : ""}. Hidden from the lists until "Show archived songs" is on. Nothing was deleted.</div>`);
     if (s.location === "local" && !s.prompt) flags.push(`<div class="callout warn">Written, never sent to Suno.${s.cat?.files ? ` ${s.cat.files} Studio files.` : ""}</div>`);
     if (s.newTakes) flags.push(`<div class="callout">${s.newTakes} newer take${s.newTakes === 1 ? " is" : "s are"} on Suno but not in the board snapshot yet. They're under the takes, where you can add them to Album picks.</div>`);
     if (sugg.length) flags.push(`<div class="callout quiet">Might be the same song as ${sugg.map(x => `<button class="linkish" data-song="${esc(x.key)}">${esc(M.bySong[x.key].title)}</button>`).join(", ")}.</div>`);
@@ -421,14 +432,14 @@
     if (ui.editing && !isInstrumental(s)) $("lyricEditor")?.focus({preventScroll:true});
   }
   function homePage() {
-    const c = M.songs.filter(s => !s.prompt), local = c.filter(s => s.location === "local"), fresh = c.filter(s => s.newTakes);
+    const c = M.songs.filter(s => !s.prompt && !s.archived), local = c.filter(s => s.location === "local"), fresh = c.filter(s => s.newTakes);
     const decided = c.filter(s => songStatus(s) === "complete").length, counts = sectionCounts();
     return `<div class="home">
       <h1>All your songs in one place</h1>
       <p class="meta">Pick a song on the left. Its page has every lyric version beside every Suno take, with scores, album status, highlights and notes together.</p>
       <div class="stat-grid">
         <button class="stat link" data-view="songs"><b>${counts.songs}</b><span>songs with vocals</span></button>
-        <button class="stat link" data-view="instrumentals"><b>${M.songs.filter(s => !s.prompt && isInstrumental(s)).length}</b><span>instrumentals</span></button>
+        <button class="stat link" data-view="instrumentals"><b>${M.songs.filter(s => !s.prompt && !s.archived && isInstrumental(s)).length}</b><span>instrumentals</span></button>
         <div class="stat"><b>${decided}</b><span>marked complete</span></div>
         <div class="stat"><b>${Object.keys(M.versionByStem).length}</b><span>lyric versions</span></div>
         <div class="stat"><b>${Object.keys(M.takes).length}</b><span>takes on the board</span></div>
@@ -487,6 +498,7 @@
     ["section", "Section", "Identity", "text", false, s => isInstrumental(s) ? "Instrumental" : "Song"],
     ["aka", "Also called", "Identity", "text", false, s => M.akaOf(s)],
     ["prompt", "Beat prompt", "Identity", "text", false, s => s.prompt ? "yes" : ""],
+    ["archived", "Archived", "Identity", "text", false, s => s.archived === "trashed" ? "all takes trashed" : s.archived === "empty" ? "no takes" : ""],
     ["where", "Where", "Identity", "text", true, s => WHERE[s.location] || ""],
     ["writers", "Writers", "Identity", "text", true, s => s.writers],
     ["catStatus", "Catalog status", "Identity", "text", false, s => s.cat?.status || ""],
@@ -587,7 +599,7 @@
 
   // ----- Rows for each tab -----
   function songRows(tab) {
-    return M.songs.filter(s => (tab === "instrumentals") === isInstrumental(s) && (ui.prompts || !s.prompt)).map(s => ({key:s.key, s}));
+    return M.songs.filter(s => inSection(s, tab)).map(s => ({key:s.key, s}));
   }
   function takeRows({everything = false} = {}) {
     const board = Object.values(M.takes).filter(t => everything || t.type !== "Stem" || ui.showStems).map(t => ({key:M.songOfTake[t.stem], stem:t.stem, t, song:M.bySong[M.songOfTake[t.stem]], title:t.title, base:t.baseTitle, type:t.type, writer:t.writer, created:t.createdAt, duration:t.duration, model:t.model, mode:"", where:gone(t.stem) ? "Deleted on Suno" : "On the board"}));
@@ -707,6 +719,7 @@
       <div class="tools"><div class="seg-tabs" role="tablist">${invTabs()}</div>
         ${tab === "takes" && stemCount() ? `<label class="check stems-toggle"><input type="checkbox" id="showStems"${ui.showStems ? " checked" : ""}> Show archived stems (${stemCount()})</label>` : ""}
         ${tab === "instrumentals" ? `<label class="check stems-toggle"><input type="checkbox" id="fPrompts"${ui.prompts ? " checked" : ""}> Show beat prompts</label>` : ""}
+        ${(tab === "songs" || tab === "instrumentals") && archivedIn(tab) ? `<label class="check stems-toggle"><input type="checkbox" id="fArchived"${ui.archived ? " checked" : ""}> Show archived songs (${archivedIn(tab)})</label>` : ""}
         <input type="search" id="invQ" value="${esc(ui.invQ)}" placeholder="Filter rows (searches every field)" aria-label="Filter rows">
         ${local ? '<button class="btn small" id="invCsv">Export CSV</button>' : '<button class="btn small" id="invCsv" title="The columns you can see now, in the order shown">Export CSV (visible columns)</button><button class="btn small" id="invCsvAll" title="Every column and every row, stems and beat prompts included">Export CSV (everything)</button>'}</div>
       ${local ? "" : chooserHtml()}
@@ -911,6 +924,7 @@
     }
     if (t.id === "showStems") { ui.showStems = t.checked; savePrefs(); return ui.view === "inventory" ? renderInventory() : renderSongPage(); }
     if (t.id === "fPrompts") { ui.prompts = t.checked; savePrefs(); renderRail(); return ui.view === "inventory" ? renderInventory() : renderList(); }
+    if (t.id === "fArchived") { ui.archived = t.checked; savePrefs(); renderRail(); return ui.view === "inventory" ? renderInventory() : renderList(); }
     if (t.id === "takeType") { ui.takeType = t.value; savePrefs(); return renderSongPage(); }
     if (t.id === "showArchived") { ui.showArchived = t.checked; return renderSongPage(); }
     if (t.id === "lyricImportFile") {

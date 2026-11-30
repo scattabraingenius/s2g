@@ -35,16 +35,40 @@ def tkey(text):
     return ALIASES.get(key, key)
 
 
-def clean_title(title):
-    """Drop take, version and writer suffixes: 'Faceless v05_cue-10-08' and 'Dearly Beloved.C2.1' become the song title."""
+# Suno take code before the version, e.g. "Faceless_C7D v7_cue": writer letter, version, take letter(s).
+# Applied on Suno 2026-11-27 (Talkback rename pilot); it names a recording, not a song, so grouping drops it.
+TAKE_CODE = re.compile(r"_[A-Z]\d+[A-Z]{1,2}$")
+
+
+def instrumental_prefix(title):
+    """A leading i_ marks an instrumental title (approved 2026-11-30): 'i_One of One_A v2_cue'."""
+    return str(title or "").strip()[:2].lower() == "i_" and len(str(title or "").strip()) > 2
+
+
+def take_coded(title):
+    """True for titles that carry an i_ prefix or a take code, which the catalog's older grouping did not understand."""
     t = str(title or "").strip()
+    return instrumental_prefix(t) or bool(re.search(r"_[A-Z]\d+[A-Z]{1,2}\s+v\d", t))
+
+
+def clean_title(title):
+    """Drop take, version and writer suffixes: 'Faceless v05_cue-10-08' and 'Dearly Beloved.C2.1' become the song title.
+    A take code goes too ('Faceless_C7D v7_cue' becomes 'Faceless'), and so do an i_ prefix and its one-letter
+    arrangement tag ('i_Faceless_A v7_cue' becomes 'Faceless')."""
+    t = str(title or "").strip()
+    instrumental = instrumental_prefix(t)
+    if instrumental:
+        t = t[2:]
     for _ in range(3):
         before = t
         t = re.sub(r"\s*\([^)]*\)\s*$", "", t)
         t = re.sub(r"\.i?[CMS]\d+(?:\.\d+)?\.\d+$", "", t)
-        t = re.sub(r"\s+v\d+[a-z]?(?:[_ ]" + WRITERS + r")?(?:-\d{2}-\d{2})?$", "", t, flags=re.I)
+        t = re.sub(r"\s+v\d+[a-z]?(?:[_ ](?:" + WRITERS + r"|inst))?(?:-\d{2}-\d{2})?$", "", t, flags=re.I)
         t = re.sub(r"\s+-\s+" + WRITERS + r"$", "", t, flags=re.I)
         t = re.sub(r"\s+" + WRITERS + r"$", "", t, flags=re.I)
+        t = TAKE_CODE.sub("", t)
+        if instrumental:
+            t = re.sub(r"_[A-Z]$", "", t)
         if t == before:
             break
     return t.strip() or str(title or "").strip()
@@ -122,7 +146,10 @@ def build(songs_js, tracks_js, catalog_path):
     for c in catalog.get("clips", []):
         if not UUID.match(c.get("id", "")):
             continue
-        key = take_song.get(c["id"]) or clip_song.get(c["id"]) or tkey(clean_title(c.get("base_title") or c.get("title")))
+        # An i_ or take-coded title names its song directly; older catalogs grouped it under a separate
+        # "i_..." or "Song_C1A" song.
+        own = tkey(clean_title(c.get("title"))) if take_coded(c.get("title")) else None
+        key = take_song.get(c["id"]) or own or clip_song.get(c["id"]) or tkey(clean_title(c.get("base_title") or c.get("title")))
         song(key, c.get("base_title") or c.get("title"))
         clips.append({
             "id": c["id"], "title": c.get("title") or "", "base": c.get("base_title") or "", "version": c.get("version") or "",
@@ -134,10 +161,23 @@ def build(songs_js, tracks_js, catalog_path):
     takes_per_song = {}
     for key in take_song.values():
         takes_per_song[key] = takes_per_song.get(key, 0) + 1
+    # Active means not known to be trashed. A take the catalog never saw counts as active; one Suno no longer
+    # returns keeps its last known state (in practice: trashed, then emptied from the trash).
+    trashed = {c["id"] for c in clips if c["trashed"]}
+    ids_per_song = {}
+    for tid, key in take_song.items():
+        ids_per_song.setdefault(key, set()).add(tid)
+    for c in clips:
+        ids_per_song.setdefault(c["song"], set()).add(c["id"])
     for entry in songs.values():
+        ids = ids_per_song.get(entry["key"], set())
+        entry["activeTakes"] = len(ids - trashed)
         cat = entry["cat"]
         own_clips = [c for c in clips if c["song"] == entry["key"]]
         written = bool(entry["lyrics"]) or bool(cat and cat["files"])
+        # Soft archive (hidden until "Show archived songs"): no active Suno take. Either every take is trashed,
+        # or the song is an empty catalog entry whose takes all sit under another song. Written-only songs stay.
+        entry["archived"] = "trashed" if ids and not entry["activeTakes"] else "empty" if not ids and not written else ""
         on_suno = bool(takes_per_song.get(entry["key"])) or bool(own_clips)
         entry["location"] = "both" if written and on_suno else "local" if written else "suno"
         entry["prompt"] = is_prompt(entry["title"])
@@ -167,7 +207,8 @@ def main():
     print(f"{len(songs)} songs ({sum(s['location']=='both' for s in songs)} written and on Suno, "
           f"{sum(s['location']=='local' and not s['prompt'] for s in songs)} written only, {sum(s['location']=='suno' for s in songs)} Suno only, "
           f"{sum(s['prompt'] for s in songs)} beat prompts); {len(data['takeSong'])} board takes; "
-          f"{sum(1 for c in data['clips'] if not c['onBoard'] and not c['trashed'])} newer Suno takes not on the board -> {args.out}")
+          f"{sum(1 for c in data['clips'] if not c['onBoard'] and not c['trashed'])} newer Suno takes not on the board; "
+          f"{sum(bool(s['archived']) for s in songs)} archived (no active Suno take) -> {args.out}")
 
 
 if __name__ == "__main__":

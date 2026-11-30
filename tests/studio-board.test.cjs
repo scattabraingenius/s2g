@@ -35,6 +35,26 @@ assert.deepEqual(Model.titleIntent('Fixture_misc'), {base:'Fixture', suffix:'mis
 assert.deepEqual(Model.titleIntent('Fixture v3_inst'), {base:'Fixture', suffix:'inst', version:'3', type:'Instrumental', writer:null});
 assert.equal(Model.titleIntent('Fixture v2_other'), null);
 assert.equal(Model.titleIntent('Fixture v2 alt_cue').version, null);
+// i_ prefix (approved 2026-11-30): instrumental, prefix and one-letter arrangement tag leave the base, v<n>_<suffix> still read from the right
+assert.deepEqual(Model.titleIntent('i_Faceless_A v7_cue'), {base:'Faceless', suffix:'cue', version:'7', type:'Instrumental', writer:'Cue', prefix:'i_'});
+assert.deepEqual(Model.titleIntent('i_One of One_A v2_cue'), {base:'One of One', suffix:'cue', version:'2', type:'Instrumental', writer:'Cue', prefix:'i_'});
+assert.deepEqual(Model.titleIntent('i_BP01 - Beneath the Stone'), {base:'BP01 - Beneath the Stone', suffix:null, version:null, type:'Instrumental', writer:null, prefix:'i_'});
+assert.deepEqual(Model.titleIntent('i_Fixture v3_inst'), {base:'Fixture', suffix:'inst', version:'3', type:'Instrumental', writer:null, prefix:'i_'}, '_inst still works under i_');
+assert.equal(Model.titleIntent('i_'), null); assert.equal(Model.titleIntent('Plan_B v1_cue').base, 'Plan_B', 'a one-letter tag is only dropped under i_');
+// Suno take code: names the recording, not the song
+assert.deepEqual(Model.titleIntent('Faceless_C7D v7_cue'), {base:'Faceless', suffix:'cue', version:'7', type:'Vocal', writer:'Cue', code:'C7D'});
+assert.equal(Model.titleIntent('i_Faceless_C2A v2_cue').base, 'Faceless');
+// title sync: a board take shows its current Suno title; the published title is kept as oldTitle
+{
+  const ts = [{slug:T1, title:'Old Name v1_cue', versions:[{title:'Old Name v1_cue', suno:{title:'Old Name v1_cue'}}]}, {slug:T2, title:'Same', versions:[{}]}, {slug:T3, title:'Not on board', versions:[{}]}];
+  const st = {clips:[{id:T1, title:'i_Old Name_A v1_cue', onBoard:true}, {id:T2, title:'Same', onBoard:true}, {id:T3, title:'Renamed', onBoard:false}]};
+  assert.equal(Model.syncTitles(ts, st), 1);
+  assert.equal(ts[0].title, 'i_Old Name_A v1_cue'); assert.equal(ts[0].versions[0].oldTitle, 'Old Name v1_cue'); assert.equal(ts[0].versions[0].suno.title, 'i_Old Name_A v1_cue');
+  assert.equal(ts[2].title, 'Not on board', 'only board takes are renamed');
+  assert.equal(Model.syncTitles(ts, st), 0, 'running it twice changes nothing');
+  assert.equal(ts[0].versions[0].oldTitle, 'Old Name v1_cue');
+}
+pass('i_ prefix, take codes and title sync');
 const unknown = Model.create({takeSongs:[take(T3, 'Fixture', {lyrics:''})], studio:{songs:[{key:'fixture', title:'Fixture'}], takeSong:{[T3]:'fixture'}}});
 assert.equal(unknown.takes[T3].evidence, null);
 assert.ok(!unknown.isInstrumental(unknown.bySong.fixture), 'missing lyrics and no draft are not instrumental evidence');
@@ -115,7 +135,11 @@ function boot({search = '', prefs = null} = {}) {
   const load = f => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, {filename:f});
   load('lyrics/songs.js'); sandbox.LYRIC_SONGS = sandbox.ALBUM_SONGS;
   load('audio/tracks.js'); sandbox.TAKE_SONGS = sandbox.ALBUM_SONGS;
-  for (const f of ['studio/catalog.js', 'lyrics/review-tools.js', 'lyrics/sync.js', 'audio/album/planner-sync.js', 'studio/studio-sync.js', 'studio/model.js', 'studio/stores.js', 'studio/app.js']) load(f);
+  for (const f of ['studio/catalog.js', 'lyrics/review-tools.js', 'lyrics/sync.js', 'audio/album/planner-sync.js', 'studio/studio-sync.js', 'studio/model.js']) load(f);
+  // the page's inline title-sync step, taken from index.html so the test breaks if it goes missing
+  const inline = /<script>(StudioModel\.syncTitles\([^<]*)<\/script>/.exec(fs.readFileSync(path.join(ROOT, 'studio/index.html'), 'utf8'));
+  vm.runInContext(inline[1], ctx);
+  for (const f of ['studio/stores.js', 'studio/app.js']) load(f);
   return {els, store, ctx, handlers, downloads};
 }
 const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m => m[1]);
@@ -124,7 +148,9 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
   const data = probe.ctx;
   const MD = Model.create({lyricSongs:data.LYRIC_SONGS, takeSongs:data.TAKE_SONGS, studio:data.STUDIO});
   const instrOf = s => MD.isInstrumental(s);
-  const expSongs = MD.songs.filter(s => !instrOf(s)), expInstr = MD.songs.filter(s => instrOf(s) && !s.prompt), expPrompts = MD.songs.filter(s => s.prompt);
+  // Archived songs (no active Suno take) are hidden by default, so the lists are built from the live ones.
+  const live = MD.songs.filter(s => !s.archived), archivedSongs = MD.songs.filter(s => s.archived);
+  const expSongs = live.filter(s => !instrOf(s)), expInstr = live.filter(s => instrOf(s) && !s.prompt), expPrompts = live.filter(s => s.prompt);
   const titleKey = t => MD.songs.find(s => s.title === t).key;
 
   // sections
@@ -135,19 +161,43 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
   assert.equal(songKeys.length, expSongs.length);
   assert.ok(songKeys.every(k => !instrOf(MD.bySong[k])), 'an instrumental never appears in Songs');
   for (const t of ['Clouds Beneath the Moon', 'Emberlight Reverie', 'Weightless Until Dawn']) { assert.ok(!songKeys.includes(titleKey(t)), t + ' is not in Songs'); assert.ok(instrOf(MD.bySong[titleKey(t)]), t + ' counts as an instrumental'); }
-  assert.equal(expPrompts.length, 18); assert.ok(expPrompts.every(instrOf), 'every beat prompt is an instrumental');
+  assert.equal(MD.songs.filter(s => s.prompt).length, 18); assert.ok(MD.songs.filter(s => s.prompt).every(instrOf), 'every beat prompt is an instrumental');
   const instr = boot({search:'?view=instrumentals'});
   const instrKeys = keysIn(instr.els.songList.innerHTML);
   assert.equal(instrKeys.length, expInstr.length);
-  assert.ok(instrKeys.includes(titleKey('Clouds Beneath the Moon')) && instrKeys.every(k => instrOf(MD.bySong[k])));
+  assert.ok(instrKeys.every(k => instrOf(MD.bySong[k])));
+  assert.ok(keysIn(boot({search:'?view=instrumentals', prefs:{archived:true}}).els.songList.innerHTML).includes(titleKey('Clouds Beneath the Moon')), 'an archived instrumental is back in Instrumentals with its toggle');
   assert.ok(instrKeys.every(k => !MD.bySong[k].prompt), 'beat prompts stay hidden by default');
   assert.equal(instr.els.fPromptsWrap.hidden, false, 'the beat-prompt switch lives in Instrumentals');
   assert.equal(defaults.els.fPromptsWrap.hidden, true);
   const withPrompts = boot({search:'?view=instrumentals', prefs:{prompts:true}});
-  assert.equal(keysIn(withPrompts.els.songList.innerHTML).length, expInstr.length + 18, 'shown beat prompts go in Instrumentals');
-  assert.equal(withPrompts.els.countInstr.textContent, expInstr.length + 18);
+  assert.equal(keysIn(withPrompts.els.songList.innerHTML).length, expInstr.length + expPrompts.length, 'shown beat prompts go in Instrumentals');
+  assert.equal(withPrompts.els.countInstr.textContent, expInstr.length + expPrompts.length);
   assert.equal(boot({prefs:{prompts:true}}).els.countSongs.textContent, expSongs.length, 'beat prompts never join Songs');
   pass(`Songs (${expSongs.length}) and Instrumentals (${expInstr.length} + ${expPrompts.length} beat prompts) are separate lists`);
+
+  // archived songs: no active Suno take -> hidden behind "Show archived songs", nothing deleted, ratings untouched
+  assert.ok(archivedSongs.length > 0, 'the published data has archived songs');
+  assert.ok(archivedSongs.every(s => s.activeTakes === 0 && ['trashed', 'empty'].includes(s.archived)), 'archived means no active Suno take');
+  assert.ok(live.every(s => s.activeTakes > 0 || (s.lyrics || []).length || s.cat?.files), 'every live song has an active take or is written');
+  const defKeys = new Set([...songKeys, ...instrKeys]);
+  assert.ok(archivedSongs.every(s => !defKeys.has(s.key)), 'archived songs are not in either list by default');
+  const archSongsOnly = archivedSongs.filter(s => !instrOf(s)).length;
+  assert.equal(defaults.els.fArchivedWrap.hidden, !archSongsOnly, 'the archive switch shows when the section has archived songs');
+  assert.equal(defaults.els.fArchivedCount.textContent, `(${archSongsOnly})`);
+  const withArchived = boot({prefs:{archived:true}});
+  assert.equal(keysIn(withArchived.els.songList.innerHTML).length, expSongs.length + archSongsOnly, 'the toggle brings archived songs back');
+  assert.equal(withArchived.els.countSongs.textContent, expSongs.length + archSongsOnly);
+  assert.ok(/badge">Archived</.test(withArchived.els.songList.innerHTML), 'shown archived songs carry a badge');
+  const flip = boot(), storesBefore = Object.fromEntries(Object.entries(flip.store).filter(([k]) => k !== 'grind.studio.v1.view'));
+  flip.handlers.change.forEach(f => f({target:{id:'fArchived', checked:true, dataset:{}}}));
+  assert.equal(JSON.parse(flip.store['grind.studio.v1.view']).archived, true, 'the switch is saved in the view prefs');
+  assert.equal(keysIn(flip.els.songList.innerHTML).length, expSongs.length + archSongsOnly);
+  assert.deepEqual(Object.fromEntries(Object.entries(flip.store).filter(([k]) => k !== 'grind.studio.v1.view')), storesBefore, 'toggling writes no rating or decision store');
+  const archPage = boot({search:'?song=' + archivedSongs[0].key}).els.page.innerHTML;
+  assert.ok(archPage.includes(archivedSongs[0].title) && /Archived: no active take on Suno/.test(archPage), 'an archived song still opens from a link, with a note');
+  assert.equal(boot().ctx.STUDIO.songs.length, MD.songs.length, 'nothing is deleted from the data');
+  pass(`archived songs (${archivedSongs.length}: ${archivedSongs.filter(s => s.archived === 'trashed').length} all takes trashed, ${archivedSongs.filter(s => s.archived === 'empty').length} with no takes) are hidden behind "Show archived songs"`);
 
   // song pages
   const clouds = boot({search:'?song=' + titleKey('Clouds Beneath the Moon')});

@@ -51,6 +51,7 @@
         <div class="sort-row"><select id="fSort" aria-label="Sort by"></select><button class="btn small" type="button" id="fSortDir" title="Reverse the sort order">↓ Newest first</button></div>
       </div>
       <label class="check" id="fPromptsWrap" hidden><input type="checkbox" id="fPrompts"> Show beat prompts</label>
+      <label class="check" id="fArchivedWrap" hidden><input type="checkbox" id="fArchived"> Show archived songs <span id="fArchivedCount"></span></label>
     </div>
     <div class="song-count" id="songCount"></div>
     <div class="song-list" id="songList" role="listbox" aria-label="Songs"></div>
@@ -235,6 +236,7 @@
 <script src="../audio/album/planner-status.js"></script>
 <script src="studio-sync.js"></script>
 <script src="model.js"></script>
+<script>StudioModel.syncTitles(window.TAKE_SONGS, window.STUDIO);</script>
 <script src="host.js"></script>
 <script src="../audio/album/planner.js"></script>
 <script src="stores.js"></script>
