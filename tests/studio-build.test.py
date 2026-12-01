@@ -45,6 +45,16 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(builder.clean_title("i_Dearly Beloved.iC2.1"), "Dearly Beloved")
         self.assertTrue(builder.take_coded("i_Faceless_A v7_cue") and builder.take_coded("Faceless_C7D v7_cue"))
         self.assertFalse(builder.take_coded("Faceless v7_cue") or builder.take_coded("Plan_B v1_cue"))
+
+    def test_instrumental_tag(self):
+        self.assertEqual(builder.clean_title("Edge On v2_cue (Instrumental) B ext"), "Edge On")
+        self.assertEqual(builder.clean_title("Love is Blind v3_cue (Instrumental) B ext2"), "Love is Blind")
+        self.assertEqual(builder.clean_title("Me, Though Thought (Instrumental) A ext"), "Me, Though Thought")
+        self.assertTrue(builder.take_coded("Faceless v7_cue (Instrumental)"))
+        self.assertFalse(builder.instrumental_title("Fallen Petals v5 (Backing Vocals)"))
+        self.assertEqual(builder.clip_mode({"title": "Edge On v2_cue (Instrumental)", "mode": "Vocal / unspecified"}), "Instrumental (title)")
+        self.assertEqual(builder.clip_mode({"title": "i_Edge On_A v2_cue", "mode": "Instrumental requested"}), "Instrumental requested")
+        self.assertEqual(builder.clip_mode({"title": "Edge On v2_cue", "mode": "Vocal / unspecified"}), "Vocal / unspecified")
         # an i_ clip joins its song even when an older catalog grouped it under its own "i_..." song
         catalog = {"songs": [{"id": "faceless", "title": "Faceless", "file_ids": [], "clip_ids": [T1], "home": None, "status": "", "location": "suno", "suggestions": []},
                              {"id": "ifacelessav7cue", "title": "i_Faceless_A", "file_ids": [], "clip_ids": [T2], "home": None, "status": "", "location": "suno", "suggestions": []}],
