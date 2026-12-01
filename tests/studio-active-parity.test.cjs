@@ -44,16 +44,27 @@ for (const [title, key] of titles) {
 }
 
 const A = '11111111-1111-4111-8111-111111111111', R = '99999999-9999-4999-8999-999999999999';
+const FRESH = '22222222-2222-4222-8222-222222222222';
+const wav = Buffer.alloc(44 + 32000 * 10);
+wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28);
+wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
 const fixture = {
   '/lyrics/songs.js': 'window.ALBUM_SONGS=[];',
-  '/audio/tracks.js': 'window.ALBUM_SONGS=' + JSON.stringify([{slug:A,title:'Fixture v2_CUE  ',versions:[{stem:A, type:'Instrumental', suno:{lyrics:'[Instrumental]', style:'STYLE_TOKEN'}}]}]) + ';',
-  '/studio/catalog.js': 'window.STUDIO=' + JSON.stringify({sources:{}, songs:[{key:'fixture',title:'Fixture',lyrics:[],bases:[],newTakes:0}], takeSong:{[A]:'fixture'}, clips:[{id:R,song:'fixture',title:'Retired',trashed:true,onBoard:false}]}) + ';',
+  '/audio/tracks.js': 'window.ALBUM_SONGS=' + JSON.stringify([{slug:A,title:'Fixture v2_CUE  ',versions:[{stem:A, type:'Instrumental', audioUrl:origin + '/test-audio.wav', suno:{lyrics:'[Instrumental]', style:'STYLE_TOKEN'}}]}]) + ';',
+  '/studio/catalog.js': 'window.STUDIO=' + JSON.stringify({sources:{}, songs:[{key:'fixture',title:'Fixture',lyrics:[],bases:[],newTakes:1}], takeSong:{[A]:'fixture'}, clips:[{id:FRESH,song:'fixture',title:'New take',created:'2026-12-01',trashed:false,onBoard:false},{id:R,song:'fixture',title:'Retired',trashed:true,onBoard:false}]}) + ';',
 };
 async function open(browser, synthetic = false) {
   const context = await browser.newContext({serviceWorkers:'block'});
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (synthetic && url.href === 'https://suno.com/embed/' + FRESH) {
+      return route.fulfill({contentType:'text/html', body:'<button type="button">Embed fixture</button>'});
+    }
     if (url.origin !== origin) return route.abort();
+    if (synthetic && url.pathname === '/test-audio.wav') return route.fulfill({contentType:'audio/wav', body:wav});
     const name = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
     if (synthetic && fixture[name]) return route.fulfill({contentType:'application/javascript', body:fixture[name]});
     const file = path.join(root, name);
@@ -127,5 +138,37 @@ async function open(browser, synthetic = false) {
     assert.equal(await q.locator(`[data-wrap="${R}"]`).count(), 0);
     assert.equal(fake.errors.length, 0, 'Synthetic offline page had a JS error');
     console.log('PASS: synthetic type conflict, selection, details toggle, rating persistence and retained unavailable records');
+
+    await q.setViewportSize({width:929,height:1086});
+    await q.locator('#songList [data-quick-play="' + A + '"]').click();
+    await q.waitForFunction(() => !document.getElementById('playerAudio').paused);
+    await q.locator('[data-details="' + A + '"]').click();
+    assert.equal(await q.locator('#playerAudio').evaluate(audio => audio.paused), false, 'Rendering the card leaves the active audio playing');
+    assert.equal(fake.context.pages().length, 1, 'Playing a take stays in Studio');
+
+    await q.getByRole('button', {name:'Lyrics', exact:true}).click();
+    assert(await q.locator('.lyrics-pane').isVisible());
+    assert(!await card.isVisible());
+    await q.getByRole('button', {name:'Takes', exact:true}).click();
+    const freshCard = q.locator('.card[data-stem="' + FRESH + '"]');
+    await freshCard.getByRole('link', {name:'Play New take'}).click();
+    assert.equal(await q.locator('#playerAudio').evaluate(audio => audio.paused), true);
+    assert.equal(await q.locator('#playerEmbed').getAttribute('src'), 'https://suno.com/embed/' + FRESH);
+    await q.frameLocator('#playerEmbed').getByRole('button', {name:'Embed fixture'}).waitFor();
+    assert.equal(await q.locator('#playerSuno').getAttribute('href'), 'https://suno.com/song/' + FRESH);
+    await freshCard.locator('.score-in').fill('94');
+    await freshCard.locator('.note').fill('Review without leaving Studio');
+    await freshCard.getByRole('button', {name:'Add to Album picks'}).click();
+    assert.equal(await freshCard.locator('.score-in').inputValue(), '94');
+    assert.equal(await freshCard.locator('.note').inputValue(), 'Review without leaving Studio');
+    assert.equal(await q.locator('#playerEmbed').getAttribute('src'), 'https://suno.com/embed/' + FRESH);
+    await q.getByRole('button', {name:'Close player'}).click();
+    assert(!await q.locator('#studioPlayer').isVisible());
+    assert.equal(await q.locator('#playerEmbed').getAttribute('src'), null);
+    await q.reload();
+    assert.equal(await freshCard.locator('.score-in').inputValue(), '94');
+    assert.equal(await freshCard.locator('.note').inputValue(), 'Review without leaving Studio');
+    assert.equal(fake.errors.length, 0, 'Playback and review had no JS errors');
+    console.log('PASS: song-list playback, active audio survives render, narrow song panes, newer take review, player switching and closing');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

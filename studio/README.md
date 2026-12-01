@@ -8,14 +8,16 @@ Open it at `/s2g/studio/`.
 
 | View | What it does | Came from |
 |---|---|---|
-| Songs | One page per song. The header holds song status, chosen take, chosen lyric, next action and song notes. Lyrics sit on the left with highlights, quick tags, readiness, status, notes, Suno fields with Copy, editing and where each version came from. Takes sit on the right, each a full planner card plus Choose and Take details. | Lyric Board, Classic view, catalog "Your call" |
+| Songs | One page per song. The header holds song status, chosen take, chosen lyric, next action and song notes. Take playback, score and notes are grouped at the top of each card, including newer takes. Lyrics and takes are side by side on wide screens and switchable on narrower screens. | Lyric Board, Classic view, catalog "Your call" |
 | Triage, Album picks, Sessions, Albums | The Album Planner's own views, unchanged: keys, replace dialog, compare sessions, drag-to-order tracklists, What's missing. | Album Planner |
 | Cleanup | Two lists: takes on Suno but not on the board yet, and songs written but never sent to Suno. Then possible duplicate songs, then the planner's delete and rename lists. | Album Planner, handoff gap lists |
 | Inventory | Songs, Instrumentals and every Suno take as tables. Every field is a column you can show or hide (saved on this device only, in `grind.studio.v1.view`). Sort by any column, filter, click a row for all of its data, export the visible columns or everything as CSV. Lyric text is never shown or exported. Local mode adds Studio files, playlists and coverage. | Studio Track Catalog |
 
+Use the play button beside a song to open its chosen take, or its newest visible take if no take is chosen. The player stays open as you review. It starts direct audio when available; otherwise press Play in the embedded Suno player. Use Open in Suno or Play a file if the embed cannot play a take. Local files are played on this device.
+
 The album dock at the bottom is the planner's tracklist panel. Its "Adding to" choice decides which album the M, S, A and C buttons act on.
 
-Keys: `S` `M` `A` `C` `U` set a take's status, `J`/`K` move between takes, `Space` plays on Suno, `Z` undoes, `[`/`]` move between songs, `/` searches, `?` lists them all.
+Keys: `S` `M` `A` `C` `U` set a take's status, `J`/`K` move between takes, `Space` opens the focused take in the Studio player, `Z` undoes, `[`/`]` move between songs, `/` searches, `?` lists them all.
 
 ## Where the data lives
 
