@@ -7,6 +7,7 @@ window.PLANNER_HOST = {
   detailsHref:stem => "./?t=" + encodeURIComponent(stem),
   lyricHref:stem => "./?t=" + encodeURIComponent(stem) + "#lyrics",
   panelVisible:() => true,
+  playTake:stem => window.StudioApp?.playTake(stem),
   keysActive:view => window.StudioApp ? window.StudioApp.keysActive(view) : false,
   rendered:() => window.StudioApp?.plannerRendered(),
 };

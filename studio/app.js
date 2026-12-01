@@ -36,7 +36,7 @@
   const sorts = {songs:cleanSort(prefs.sorts?.songs) || cleanSort({by:prefs.sort}) || {by:"recent", dir:"desc"}, instrumentals:cleanSort(prefs.sorts?.instrumentals) || {by:"recent", dir:"desc"}};
   // Inventory columns and sorts are remembered on this device only (this view-prefs key; nothing here syncs).
   const cleanInvSort = x => Object.fromEntries(["songs", "instrumentals", "takes"].filter(t => x?.[t]?.col).map(t => [t, {col:String(x[t].col), dir:x[t].dir === "desc" ? "desc" : "asc"}]));
-  const ui = {view:"songs", section:"songs", song:null, version:null, q:"", location:prefs.location || "all", writer:prefs.writer || "all", status:prefs.status || "all", sorts, showStems:!!prefs.showStems,
+  const ui = {view:"songs", section:"songs", song:null, version:null, songPane:"takes", q:"", location:prefs.location || "all", writer:prefs.writer || "all", status:prefs.status || "all", sorts, showStems:!!prefs.showStems,
     prompts:!!prefs.prompts, archived:!!prefs.archived, takeType:prefs.takeType || "listen", color:prefs.color || "yellow", editing:false, details:new Map(), inv:prefs.inv || "songs", invQ:"", invLimit:200,
     invCols:{songs:Array.isArray(prefs.invCols?.songs) ? prefs.invCols.songs.map(String) : null, takes:Array.isArray(prefs.invCols?.takes) ? prefs.invCols.takes.map(String) : null}, invSort:cleanInvSort(prefs.invSort), invOpen:null, chooserOpen:false};
   function savePrefs() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({location:ui.location, writer:ui.writer, status:ui.status, sort:ui.sorts.songs.by, sorts:ui.sorts, showStems:ui.showStems, prompts:ui.prompts, archived:ui.archived, takeType:ui.takeType, color:ui.color, inv:ui.inv, invCols:ui.invCols, invSort:ui.invSort})); } catch (err) {} }
@@ -53,8 +53,14 @@
     const oldLyrics = p.get("lyrics");
     if (!song && oldLyrics && M.versionByStem[oldLyrics]) { song = M.songOfSlug[M.versionByStem[oldLyrics].slug] || null; if (song) version = oldLyrics; }
     const t = p.get("t") || (M.takes[p.get("take")] ? p.get("take") : null);
-    if (t) { song = M.songOfTake[t] || M.songs.find(s => s.clips.some(c => c.id === t))?.key || song; version = M.takes[t]?.lyricStem || version; ui.details.set(t, true); return {view:"songs", song, version, section:sectionOf(song)}; }
-    return {view, song, version, section:song ? sectionOf(song) : asInstr ? "instrumentals" : "songs"};
+    const songPane = location.hash === "#lyrics" || oldLyrics ? "written" : "takes";
+    if (t) {
+      song = M.songOfTake[t] || M.songs.find(s => s.clips.some(c => c.id === t))?.key || song;
+      version = M.takes[t]?.lyricStem || version;
+      ui.details.set(t, true);
+      return {view:"songs", song, version, songPane, section:sectionOf(song)};
+    }
+    return {view, song, version, songPane, section:song ? sectionOf(song) : asInstr ? "instrumentals" : "songs"};
   }
   Object.assign(ui, readRoute());
 
@@ -84,13 +90,81 @@
   const dur = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   const scoreClass = n => n == null || n === "" ? "" : n >= 80 ? "hi" : n >= 50 ? "mid" : "";
   function bestScore(s) {
-    const n = s.takeIds.map(id => takeRating(id).score).filter(Number.isFinite);
+    const n = [...s.takeIds, ...M.newClips(s).map(c => c.id)].map(id => takeRating(id).score).filter(Number.isFinite);
     for (const v of versionsOf(s)) { const r = lyricRating(v.stem); if (Number.isFinite(r.songScore)) n.push(r.songScore); }
     return n.length ? Math.max(...n) : null;
   }
   function toast(msg, undo = false) { if (P()) P().toast(msg, undo); }
   async function copyText(text, label) { try { await navigator.clipboard.writeText(text); toast("Copied " + label); } catch (err) { toast("Copy failed"); } }
   const download = (name, data) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"})); a.download = name; a.click(); URL.revokeObjectURL(a.href); };
+
+  // The player lives outside the rendered song and planner views so ratings and navigation cannot restart it.
+  const clipById = new Map(window.STUDIO.clips.map(c => [c.id, c]));
+  const playerAudio = $("playerAudio"), playerEmbed = $("playerEmbed");
+  let playerTake = null, localAudioUrl = null;
+  const sunoSongUrl = stem => "https://suno.com/song/" + encodeURIComponent(stem);
+  function resetPlayerMedia() {
+    playerAudio.hidden = true;
+    playerAudio.pause();
+    playerAudio.removeAttribute("src");
+    playerAudio.load();
+    playerEmbed.hidden = true;
+    playerEmbed.removeAttribute("src");
+    if (localAudioUrl) URL.revokeObjectURL(localAudioUrl);
+    localAudioUrl = null;
+  }
+  function showSunoPlayer() {
+    resetPlayerMedia();
+    $("playerStatus").textContent = "Press Play below. If the stream fails, open in Suno or play a file.";
+    playerEmbed.src = "https://suno.com/embed/" + encodeURIComponent(playerTake);
+    playerEmbed.hidden = false;
+  }
+  function startPlayerAudio() {
+    const stem = playerTake, src = playerAudio.src;
+    playerAudio.play().catch(err => {
+      if (stem !== playerTake || src !== playerAudio.src || playerAudio.hidden || err.name === "AbortError") return;
+      if (err.name === "NotAllowedError") $("playerStatus").textContent = "Press Play to start the audio.";
+      else if (localAudioUrl) $("playerStatus").textContent = "This file could not be played. Choose another audio file or open the take in Suno.";
+      else showSunoPlayer();
+    });
+  }
+  function playTake(stem) {
+    const take = M.takes[stem], clip = clipById.get(stem);
+    if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(stem) || (!take && !clip)) return false;
+    if (stem === playerTake) {
+      if (!playerAudio.hidden && playerAudio.paused) startPlayerAudio();
+      return true;
+    }
+    playerTake = stem;
+    $("studioPlayer").hidden = false;
+    $("playerTitle").textContent = take ? P().nameOf(stem) : clip.title;
+    $("playerSuno").href = sunoSongUrl(stem);
+    if (take?.audioUrl) {
+      resetPlayerMedia();
+      $("playerStatus").textContent = "";
+      playerAudio.src = take.audioUrl;
+      playerAudio.hidden = false;
+      startPlayerAudio();
+    } else showSunoPlayer();
+    return true;
+  }
+  $("playerClose").addEventListener("click", () => {
+    playerTake = null;
+    resetPlayerMedia();
+    $("studioPlayer").hidden = true;
+  });
+  $("playerFileButton").addEventListener("click", () => $("playerFile").click());
+  $("playerFile").addEventListener("change", e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file || !playerTake) return;
+    resetPlayerMedia();
+    localAudioUrl = URL.createObjectURL(file);
+    $("playerStatus").textContent = file.name;
+    playerAudio.src = localAudioUrl;
+    playerAudio.hidden = false;
+    startPlayerAudio();
+  });
 
   // ---------- navigation ----------
   const plannerVisible = () => PLANNER_VIEWS.includes(ui.view);
@@ -103,11 +177,16 @@
     return location.pathname + (p.toString() ? "?" + p : "");
   }
   function pushHistory(replace = false) {
-    const st = {studio:{view:ui.view, section:ui.section, song:ui.song, version:ui.version}, plannerNavigation:P() ? {view:P().ui.view, session:P().ui.session, album:P().ui.album} : null};
+    const st = {studio:{view:ui.view, section:ui.section, song:ui.song, version:ui.version, songPane:ui.songPane}, plannerNavigation:P() ? {view:P().ui.view, session:P().ui.session, album:P().ui.album} : null};
     if (replace) history.replaceState(st, "", url()); else if (JSON.stringify(history.state?.studio) !== JSON.stringify(st.studio) || location.pathname + location.search !== url()) history.pushState(st, "", url());
   }
   function go(next, {push = true} = {}) {
-    if (next.song !== undefined && next.song !== ui.song) { ui.editing = false; if (next.version === undefined) next.version = null; }
+    const previousSong = ui.song, previousView = ui.view;
+    if (next.song !== undefined && next.song !== ui.song) {
+      ui.editing = false;
+      ui.songPane = "takes";
+      if (next.version === undefined) next.version = null;
+    }
     // An open song decides its own section. Switching section from the rail closes a song that belongs to the other one.
     if (next.song) next.section = sectionOf(next.song);
     else if (next.section && next.section !== ui.section && next.song === undefined && ui.song && sectionOf(ui.song) !== next.section) { next.song = null; next.version = null; }
@@ -115,16 +194,19 @@
     if (ui.song && !M.bySong[ui.song]) ui.song = null;
     if (push) pushHistory();
     if (plannerVisible()) { layout(); P()?.show(ui.view); } else { layout(); renderMain(); }
-    if (ui.view === "songs" && ui.song) $("pageWrap").scrollTop = 0;
+    if (ui.view === "songs" && (ui.song !== previousSong || ui.view !== previousView)) {
+      $("pageWrap").scrollTop = 0;
+      if (window.matchMedia?.("(max-width:820px)").matches) window.scrollTo(0, 0);
+    }
   }
   addEventListener("popstate", e => {
     const s = e.state?.studio || readRoute();
-    Object.assign(ui, {view:s.view || "songs", section:s.song ? sectionOf(s.song) : s.section || "songs", song:s.song || null, version:s.version || null, editing:false});
-    if (plannerVisible() && e.state?.plannerNavigation) { layout(); P()?.restore(e.state.plannerNavigation); }
-    else go({}, {push:false});
+    const next = {view:s.view || "songs", section:s.song ? sectionOf(s.song) : s.section || "songs", song:s.song || null, version:s.version || null, songPane:s.songPane || "takes", editing:false};
+    if (PLANNER_VIEWS.includes(next.view) && e.state?.plannerNavigation) { Object.assign(ui, next); layout(); P()?.restore(e.state.plannerNavigation); }
+    else go(next, {push:false});
   });
   window.StudioApp = {
-    plannerVisible,
+    plannerVisible, playTake,
     // The planner moved itself (a session or album badge, Compare, a deleted album): follow it.
     plannerNavigated:nav => { if (!PLANNER_VIEWS.includes(nav.view)) return; if (ui.view !== nav.view) { ui.view = nav.view; layout(); } pushHistory(); },
     keysActive:() => KEY_VIEWS.includes(ui.view) || (ui.view === "songs" && !!ui.song),
@@ -209,6 +291,14 @@
     });
   }
   const LOC_BADGE = {local:'<span class="badge warn">Not on Suno</span>', suno:'<span class="badge">Suno only</span>'};
+  function quickTake(s) {
+    const ids = s.takeIds.filter(id => !gone(id) && !isStem(id) && typeOk(id));
+    const chosen = decision(s.key).chosen;
+    if (ids.includes(chosen)) return {id:chosen, title:P().nameOf(chosen)};
+    const t = M.takes[ids[0]], newest = M.newClips(s).reduce((a, b) => !a || (b.created || "") > (a.created || "") ? b : a, null);
+    if (newest && (!t || (newest.created || "") > (t.createdAt || ""))) return newest;
+    return t ? {id:t.stem, title:P().nameOf(t.stem)} : null;
+  }
   function renderList() {
     if (ui.view !== "songs") return;
     const songs = filteredSongs();
@@ -222,10 +312,12 @@
     $("fArchivedWrap").hidden = !archived; $("fArchivedCount").textContent = archived ? `(${archived})` : "";
     $("songList").innerHTML = songs.map(s => {
       const best = bestScore(s), versions = versionsOf(s).length, st = songStatus(s), onAlbum = s.takeIds.some(albumOf);
-      return `<div class="song-row${s.key === ui.song ? " on" : ""}" role="option" tabindex="0" aria-selected="${s.key === ui.song}" data-song="${esc(s.key)}">
-        <div class="song-row-main"><b>${esc(s.title)}</b><small>${instr ? "" : `${versions} lyric${versions === 1 ? "" : "s"} · `}${s.takeIds.length} take${s.takeIds.length === 1 ? "" : "s"}${s.writers.length ? " · " + esc(s.writers.join(", ")) : ""}</small>
-        <span class="row-badges">${LOC_BADGE[s.location] || ""}${s.newTakes ? `<span class="badge new">${s.newTakes} new on Suno</span>` : ""}${onAlbum ? '<span class="badge short">On album</span>' : ""}${st === "complete" ? '<span class="badge short">Complete</span>' : st === "incomplete" ? '<span class="badge maybe">Incomplete</span>' : ""}${s.prompt ? '<span class="badge">Beat prompt</span>' : ""}${s.archived ? '<span class="badge">Archived</span>' : ""}</span></div>
-        <span class="score ${scoreClass(best)}">${best ?? "–"}</span></div>`;
+      const quick = quickTake(s);
+      return `<div class="song-row${s.key === ui.song ? " on" : ""}">
+        <button type="button" class="song-row-select" aria-pressed="${s.key === ui.song}" data-song="${esc(s.key)}"><span class="song-row-main"><b>${esc(s.title)}</b><small>${instr ? "" : `${versions} lyric${versions === 1 ? "" : "s"} · `}${s.takeIds.length} take${s.takeIds.length === 1 ? "" : "s"}${s.writers.length ? " · " + esc(s.writers.join(", ")) : ""}</small>
+        <span class="row-badges">${LOC_BADGE[s.location] || ""}${s.newTakes ? `<span class="badge new">${s.newTakes} new on Suno</span>` : ""}${onAlbum ? '<span class="badge short">On album</span>' : ""}${st === "complete" ? '<span class="badge short">Complete</span>' : st === "incomplete" ? '<span class="badge maybe">Incomplete</span>' : ""}${s.prompt ? '<span class="badge">Beat prompt</span>' : ""}${s.archived ? '<span class="badge">Archived</span>' : ""}</span></span>
+        <span class="score ${scoreClass(best)}">${best ?? "–"}</span></button>
+        ${quick ? `<button class="btn small song-quick-play" type="button" data-quick-play="${esc(quick.id)}" data-song-key="${esc(s.key)}" aria-label="Play ${esc(quick.title)}" title="Play ${esc(quick.title)}">▶</button>` : ""}</div>`;
     }).join("") || `<div class="empty-note">No ${sec.many} match. Clear the search or filters.</div>`;
   }
   function syncSortControls() {
@@ -259,7 +351,6 @@
     const flags = [];
     if (s.archived) flags.push(`<div class="callout quiet">Archived: no active take on Suno${s.archived === "trashed" ? " (every take is trashed)" : ""}. Hidden from the lists until "Show archived songs" is on. Nothing was deleted.</div>`);
     if (s.location === "local" && !s.prompt) flags.push(`<div class="callout warn">Written, never sent to Suno.${s.cat?.files ? ` ${s.cat.files} Studio files.` : ""}</div>`);
-    if (s.newTakes) flags.push(`<div class="callout">${s.newTakes} newer take${s.newTakes === 1 ? " is" : "s are"} on Suno but not in the board snapshot yet. They're under the takes, where you can add them to Album picks.</div>`);
     if (sugg.length) flags.push(`<div class="callout quiet">Might be the same song as ${sugg.map(x => `<button class="linkish" data-song="${esc(x.key)}">${esc(M.bySong[x.key].title)}</button>`).join(", ")}.</div>`);
     return `<div class="song-head">
       <button class="btn small back" data-song-back>← ${SECTIONS[sectionOf(s.key)].label}</button>
@@ -393,6 +484,19 @@
       <div class="take-extra"><button class="btn small${chosen ? " primary" : ""}" data-choose="${esc(stem)}" aria-pressed="${chosen}">${chosen ? "★ Chosen take" : "☆ Choose this take"}</button><button class="btn small" data-details="${esc(stem)}" aria-expanded="${open}">Take details ${open ? "▾" : "▸"}</button>${unlinked ? '<span class="meta">Draft not linked</span>' : ""}${t.checkType ? '<span class="meta">Check type</span>' : ""}</div>
       ${open ? takeDetails(stem) : ""}</div>`;
   }
+  function freshTakeCard(clip, considered) {
+    const {id, title} = clip, r = takeRating(id);
+    const meta = [clip.writer, clip.version, clip.mode, dur(clip.duration), (clip.created || "").slice(0, 10)].filter(Boolean).join(" · ");
+    return `<article class="card fresh-take" data-stem="${esc(id)}" tabindex="-1">
+      <div class="card-top">
+        <label class="score-box"><span>Score</span><input class="score-in ${scoreClass(r.score)}" type="number" min="0" max="100" step="1" inputmode="numeric" value="${r.score ?? ""}" placeholder="–" aria-label="Score for ${esc(title)}, 0 to 100"></label>
+        <div class="t"><b>${esc(title)}</b><small>${esc(meta)}</small></div>
+        <a class="btn small" data-play href="${sunoSongUrl(id)}" target="_blank" rel="noopener" aria-label="Play ${esc(title)}">▶ Play</a>
+      </div>
+      <textarea class="note" rows="1" placeholder="Notes" aria-label="Notes for ${esc(title)}">${esc(r.note || "")}</textarea>
+      <button class="btn small" type="button" data-consider="${esc(id)}" ${considered ? "disabled" : ""}>${considered ? "In Album picks" : "Add to Album picks"}</button>
+    </article>`;
+  }
   function takesPane(s, versions, v) {
     const own = v ? M.takesForVersion(s, v.stem) : [];
     const visible = list => list.filter(id => !gone(id) && typeOk(id));
@@ -406,10 +510,10 @@
     return `<div class="pane takes-pane">
       <div class="pane-head"><div><b>Takes</b><small>Status buttons apply to ${esc(target?.name || "the album")} (change it at the bottom)</small></div>
         <select id="takeType" aria-label="Which takes to show">${types.map(([k, l]) => `<option value="${k}"${k === (ui.takeType === "all" || ui.takeType === "Stem" ? "listen" : ui.takeType) ? " selected" : ""}>${l}</option>`).join("")}</select></div>${stemChoice}
+      ${fresh.length ? `<details class="panel" open><summary>Newer on Suno (${fresh.length})</summary>${fresh.map(c => freshTakeCard(c, considered.has(c.id))).join("")}</details>` : ""}
       ${v ? `<h3 class="sub">This version (${visible(own).length})</h3>${visible(own).map(id => takeWrap(id, s)).join("") || '<div class="empty-note">No takes of this version yet.</div>'}` : ""}
       ${other.length ? `<details class="panel" ${!visible(own).length || other.some(id => ui.details.get(id)) ? "open" : ""}><summary>Other linked takes (${other.length})</summary>${other.map(id => takeWrap(id, s)).join("")}</details>` : ""}
       ${unlinked.length ? `<details class="panel" open><summary>Takes without a linked draft (${unlinked.length})</summary>${unlinked.map(id => takeWrap(id, s, true)).join("")}</details>` : ""}
-      ${fresh.length ? `<details class="panel" open><summary>Newer on Suno, not in the board snapshot (${fresh.length})</summary>${fresh.map(c => `<div class="fresh-take"><div><b>${esc(c.title)}</b><small>${esc([c.writer, c.version, c.mode, dur(c.duration), (c.created || "").slice(0, 10)].filter(Boolean).join(" · "))}</small></div><div class="take-actions"><a class="btn small" data-play href="https://suno.com/song/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">▶ Suno</a><button class="btn small" data-consider="${esc(c.id)}" ${considered.has(c.id) ? "disabled" : ""}>${considered.has(c.id) ? "In Album picks" : "Add to Album picks"}</button></div></div>`).join("")}<div class="hint">Album picks shows these as "Suno ${"xxxxxxxx"}" until the board data is rebuilt; scores and statuses carry over.</div></details>` : ""}
       <div class="hint">${[stems && !ui.showStems ? `${stems} archived stem${stems === 1 ? "" : "s"} hidden` : "", deleted ? `${deleted} deleted on Suno` : ""].filter(Boolean).join(" · ")}</div>
     </div>`;
   }
@@ -424,7 +528,13 @@
     const focused = document.activeElement?.closest?.("#page .card")?.dataset.stem;
     const scroll = $("pageWrap").scrollTop;
     const versions = versionsOf(s), v = pickVersion(s, versions);
-    $("page").innerHTML = songHeader(s, versions) + versionChips(s, versions, v) + `<div class="song-body">${isInstrumental(s) ? promptPane(s, v) : lyricsPane(s, v)}${takesPane(s, versions, v)}</div>`;
+    const instrumental = isInstrumental(s), writtenLabel = instrumental ? "Prompt" : "Lyrics";
+    const pane = !s.takeIds.length && !M.newClips(s).length ? "written" : ui.songPane;
+    const paneSwitch = `<div class="song-pane-switch" role="group" aria-label="Song panels">
+      <button class="btn small" type="button" data-song-pane="takes" aria-pressed="${pane === "takes"}">Takes</button>
+      <button class="btn small" type="button" data-song-pane="written" aria-pressed="${pane === "written"}">${writtenLabel}</button>
+    </div>`;
+    $("page").innerHTML = songHeader(s, versions) + paneSwitch + versionChips(s, versions, v) + `<div class="song-body" id="songBody" data-pane="${pane}">${takesPane(s, versions, v)}${instrumental ? promptPane(s, v) : lyricsPane(s, v)}</div>`;
     $("page").dataset.version = v?.stem || "";
     $("pageWrap").scrollTop = scroll;
     document.querySelectorAll("#page textarea.note").forEach(t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 120) + "px"; });
@@ -808,12 +918,17 @@
     const a = e.target.closest?.('a[href^="./?t="]');
     if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
       e.preventDefault();
-      const stem = new URL(a.href).searchParams.get("t"), song = M.songOfTake[stem];
+      const link = new URL(a.href), stem = link.searchParams.get("t"), song = M.songOfTake[stem];
+      if (song && link.hash === "#lyrics") {
+        go({view:"songs", song, songPane:"written", version:M.takes[stem]?.lyricStem || null});
+        $("lyrics")?.scrollIntoView({block:"nearest"});
+        return;
+      }
       if (ui.view === "songs" && ui.song === song) return toggleTakeDetails(stem);
       ui.details.set(stem, true); go({view:"songs", song, version:M.takes[stem]?.lyricStem || null}); return;
     }
     const cp = e.target.closest?.("[data-copy-path]"); if (cp) { copyText(cp.dataset.copyPath, "path"); return; }
-    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-version],[data-song-back],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
+    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-quick-play],[data-song-pane],[data-version],[data-song-back],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
     if (!t) return;
     if (t.id === "studioRetry") return stores.retry();
     if (t.id === "invRefresh") {
@@ -855,6 +970,19 @@
     if (t.dataset.view === "songs" && t.matches(".rail-item,.stat")) return go({view:"songs", section:"songs"});
     if (t.id === "fSortDir") { const cur = ui.sorts[ui.section]; cur.dir = cur.dir === "asc" ? "desc" : "asc"; savePrefs(); return renderList(); }
     if (t.dataset.view) return go({view:t.dataset.view});
+    if (t.dataset.quickPlay) {
+      const stem = t.dataset.quickPlay, song = t.dataset.songKey;
+      go({view:"songs", song, songPane:"takes", version:M.takes[stem]?.lyricStem || (song === ui.song ? ui.version : null)});
+      playTake(stem);
+      $("page").querySelector(`.card[data-stem="${CSS.escape(stem)}"]`)?.scrollIntoView({block:"nearest"});
+      return;
+    }
+    if (t.dataset.songPane) {
+      ui.songPane = t.dataset.songPane;
+      $("songBody").dataset.pane = ui.songPane;
+      for (const b of $("page").querySelectorAll("[data-song-pane]")) b.setAttribute("aria-pressed", b === t);
+      return;
+    }
     if (t.dataset.song !== undefined) {
       if (!t.dataset.song) return;
       const take = t.closest("[data-take]")?.dataset.take;
@@ -942,7 +1070,6 @@
   document.addEventListener("focusout", e => { if (e.target.dataset?.ed && editTarget) flushEdit(); });
   document.addEventListener("keydown", e => {
     if (e.defaultPrevented) return;
-    if (e.target.closest?.(".song-row") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return go({view:"songs", song:e.target.closest(".song-row").dataset.song}); }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input,textarea,select,[contenteditable]") || document.querySelector("dialog[open]")) return;
     if (e.key === "/") { e.preventDefault(); if (ui.view !== "songs") go({view:"songs"}); $("songQ").focus(); $("songQ").select(); }
     else if (e.key === "Escape" && ui.view === "inventory" && ui.invOpen) { ui.invOpen = null; renderDrawer(); }
@@ -950,7 +1077,7 @@
     else if (e.key === "[" || e.key === "]") {
       if (ui.view !== "songs") return;
       const rows = filteredSongs(), i = rows.findIndex(r => r.key === ui.song), next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "]" ? 1 : -1)))];
-      if (next) { e.preventDefault(); go({song:next.key}); document.querySelector(`.song-row[data-song="${CSS.escape(next.key)}"]`)?.scrollIntoView({block:"nearest"}); }
+      if (next) { e.preventDefault(); go({song:next.key}); document.querySelector(`.song-row-select[data-song="${CSS.escape(next.key)}"]`)?.scrollIntoView({block:"nearest"}); }
     }
   });
   // The tracklist bar opens and closes on every screen size here (the planner only does that on phones).

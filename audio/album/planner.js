@@ -290,6 +290,11 @@ function newSession(name, stems) {
 }
 
 // ---------- the take card (Album picks, Triage and Sessions use the same one) ----------
+function playLink(stem, {icon = false, name = ""} = {}) {
+  const label = HOST ? "Play " + name : "Play on Suno";
+  return '<a class="btn small" data-play href="' + suno(stem) + '" target="_blank" rel="noopener" aria-label="' + esc(label.trim()) +
+    '" title="' + esc(label.trim()) + '">▶' + (icon ? "" : HOST ? " Play" : " Suno") + '</a>';
+}
 function card(stem, opts = {}) {
   const t = take(stem), r = rating(stem), a = album(), st = statusOf(stem), placed = albumOf(stem), del = tagged(stem), name = nameOf(stem);
   const others = Object.entries(state.albums).filter(([id]) => id !== ui.album).sort(([, x], [, y]) => x.created - y.created);
@@ -303,12 +308,15 @@ function card(stem, opts = {}) {
   ].join("");
   const lyrics = (t.suno?.lyrics ?? t.lyrics) || "", open = ui.lyricsOpen.has(stem);
   const seg = (k, label) => `<button class="seg s-${k}" data-status="${k}" aria-pressed="${st === k}">${label}</button>`;
+  const note = `<textarea class="note" rows="1" placeholder="Notes" aria-label="Notes for ${esc(name)}">${esc(r.note || "")}</textarea>`;
   return `<article class="card st-${st}${st === "cut" ? " is-cut" : ""}${del ? " is-del" : ""}${st === "on" ? " on-album" : ""}" data-stem="${esc(stem)}" tabindex="-1">
     <div class="card-top">
       <label class="score-box"><span>Score</span><input class="score-in ${scoreClass(r.score)}" type="number" min="0" max="100" step="1" inputmode="numeric" value="${r.score ?? ""}" placeholder="–" aria-label="Score for ${esc(name)}, 0 to 100"></label>
       <div class="t"><b title="${esc(t.title)}">${nameHtml(stem)}</b><small>${esc(takeLabel(t)) || "&nbsp;"}</small></div>
+      ${HOST ? playLink(stem, {name}) : ""}
       <button class="icon-btn" data-act="rename" title="Rename in planner" aria-label="Rename ${esc(name)}">edit</button>
     </div>
+    ${HOST ? note : ""}
     <div class="badges">${badges}</div>
     <label class="meta">Listening readiness <select class="take-readiness" aria-label="Listening readiness for ${esc(name)}">${ReviewTools.options(r.readiness)}</select></label>
     ${opts.sortMode ? `<div class="card-actions buckets" role="group" aria-label="Where does ${esc(name)} go?">
@@ -320,7 +328,7 @@ function card(stem, opts = {}) {
       ${seg("maybe", "Maybe")}${seg("short", "Shortlist")}${opts.sortMode ? "" : seg("on", (st === "on" ? "✓ On " : "+ ") + esc(shortName(a)))}<span class="seg-gap"></span>${seg("cut", "Cut")}
     </div>
     <div class="media-row">
-      <a class="btn small" data-play href="${suno(stem)}" target="_blank" rel="noopener">▶ Suno</a>
+      ${HOST ? "" : playLink(stem)}
       <button class="btn small" type="button" data-act="lyrics" aria-expanded="${open}">Lyrics ${open ? "▾" : "▸"}</button>
       <a class="btn small" href="${esc(HOST ? HOST.detailsHref(stem) : boardHref(`../classic.html?take=${encodeURIComponent(stem)}`))}" title="Full detail view: voice persona, source takes, Suno fields">Details</a>
       <button class="btn small danger" type="button" data-act="delete" aria-pressed="${del}" title="${del ? "Remove the delete tag" : "Tag this take to delete on Suno"}">${del ? "Undelete" : "Delete"}</button>
@@ -337,7 +345,7 @@ function card(stem, opts = {}) {
       <a class="btn small" href="${esc(HOST ? HOST.lyricHref(stem) : boardHref(lyricHref(stem)))}" title="${t.lyricStem ? "Open the matching lyric version" : "No exact lyric match; searches Lyric Board for this song"}">${t.lyricStem ? "Open in Lyric Board ↗" : "Find lyrics ↗"}</a>
       ${lyrics ? `<pre class="lyrics">${lyricHtml(lyrics)}</pre>` : `<p class="meta">Suno has no lyrics saved for this take.</p>`}
     </div>
-    <textarea class="note" rows="1" placeholder="Notes" aria-label="Notes for ${esc(name)}">${esc(r.note || "")}</textarea>
+    ${HOST ? "" : note}
   </article>`;
 }
 
@@ -612,7 +620,7 @@ function renderAlbums() {
     return `<li class="track${twin ? " twin" : ""}" draggable="true" data-stem="${esc(stem)}"><span class="grip" aria-hidden="true">⋮⋮</span><span class="n">${i + 1}</span>
       <input class="score-in ${scoreClass(r.score)}" type="number" min="0" max="100" inputmode="numeric" value="${r.score ?? ""}" placeholder="–" aria-label="Score">
       <div class="t"><b>${nameHtml(stem)}</b>${twin ? ` <span class="badge warn">⚠ same song twice</span>` : ""}<small>${esc(takeLabel(t))}${r.note ? " · " + esc(r.note.slice(0, 80)) : ""}</small></div>
-      <div class="ctl"><a class="btn small" data-play href="${suno(stem)}" target="_blank" rel="noopener" aria-label="Play on Suno">▶</a><button class="btn small" data-move="-1" aria-label="Move up">↑</button><button class="btn small" data-move="1" aria-label="Move down">↓</button>
+      <div class="ctl">${playLink(stem, {icon:true, name:nameOf(stem)})}<button class="btn small" data-move="-1" aria-label="Move up">↑</button><button class="btn small" data-move="1" aria-label="Move down">↓</button>
       ${others.length ? `<select class="add-to" aria-label="Move to another album"><option value="">Move to…</option>${others.map(([id, o]) => `<option value="${esc(id)}">${esc(o.name)}</option>`).join("")}</select>` : ""}
       <button class="btn small" data-unplace aria-label="Take off this album">✕</button></div></li>`;
   }).join("") : `<li class="empty-note">No tracks yet. Use <b>+ ${esc(shortName(a))}</b> on any take, or place from below.</li>`;
@@ -762,11 +770,13 @@ function closeMenus(except = null) {
   document.querySelectorAll(".menu:not(.hidden)").forEach(m => { if (m === except) return; m.classList.add("hidden"); m.parentElement.querySelector("[data-act=menu]")?.setAttribute("aria-expanded", "false"); });
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
-// A plain click on a Play link reuses the player tab on desktop; ctrl/shift/middle-click still open a new tab.
+// Studio handles plain clicks in its player. The standalone board keeps its desktop tab and mobile link.
 document.addEventListener("click", e => {
   const a = e.target.closest?.("a[data-play]");
-  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !desktopPlayer()) return;
-  e.preventDefault(); playOnSuno(new URL(a.href).pathname.split("/").pop());
+  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const stem = new URL(a.href).pathname.split("/").pop();
+  if (HOST?.playTake?.(stem)) { e.preventDefault(); return; }
+  if (desktopPlayer()) { e.preventDefault(); playOnSuno(stem); }
 });
 // Every take control works the same wherever the card appears.
 document.addEventListener("click", e => {
@@ -870,7 +880,7 @@ document.addEventListener("keydown", e => {
   if (!at) { if (cards[0] && !e.target.closest("button, a, summary")) { e.preventDefault(); focusCard(cards[0]); } return; }   // first key press shows which card the keys act on
   const stem = at.dataset.stem;
   if (acts[key]) { e.preventDefault(); setStatus(stem, acts[key]); return; }
-  if (!e.target.closest("button, a, summary")) { e.preventDefault(); playOnSuno(stem); }
+  if (!e.target.closest("button, a, summary, audio")) { e.preventDefault(); if (!HOST?.playTake?.(stem)) playOnSuno(stem); }
 });
 $("keysClose").onclick = () => $("keysDialog").close();
 

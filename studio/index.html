@@ -54,7 +54,7 @@
       <label class="check" id="fArchivedWrap" hidden><input type="checkbox" id="fArchived"> Show archived songs <span id="fArchivedCount"></span></label>
     </div>
     <div class="song-count" id="songCount"></div>
-    <div class="song-list" id="songList" role="listbox" aria-label="Songs"></div>
+    <div class="song-list" id="songList" role="group" aria-label="Songs"></div>
   </section>
 
   <main class="page" id="pageWrap" tabindex="-1">
@@ -123,7 +123,19 @@
     </div>
   </main>
 
-  <footer class="dock" aria-label="Album you're building">
+  <footer class="dock" aria-label="Playback and album">
+    <section class="studio-player" id="studioPlayer" aria-label="Take player" hidden>
+      <div class="player-bar">
+        <strong id="playerTitle"></strong>
+        <button class="btn small" id="playerFileButton" type="button">Play a file</button>
+        <input type="file" id="playerFile" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" hidden>
+        <a class="btn small" id="playerSuno" target="_blank" rel="noopener">Open in Suno ↗</a>
+        <button class="btn small" id="playerClose" type="button" aria-label="Close player">✕</button>
+      </div>
+      <p class="meta player-status" id="playerStatus" role="status"></p>
+      <audio id="playerAudio" controls preload="none" aria-label="Audio for this take" hidden></audio>
+      <iframe id="playerEmbed" title="Suno player" allow="autoplay; encrypted-media" hidden></iframe>
+    </section>
     <div class="target-bar" id="targetBar">
       <label for="targetAlbum">Adding to</label>
       <select id="targetAlbum" aria-label="Album you are building"></select>
@@ -201,7 +213,7 @@
     <dt><kbd>U</kbd></dt><dd>Back to Unreviewed</dd>
     <dt><kbd>Z</kbd></dt><dd>Undo the last album or status change</dd>
     <dt><kbd>J</kbd> / <kbd>K</kbd></dt><dd>Next / previous take</dd>
-    <dt><kbd>Space</kbd></dt><dd>Play: opens the take on Suno</dd>
+    <dt><kbd>Space</kbd></dt><dd>Open the focused take in the Studio player</dd>
     <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Previous / next song</dd>
     <dt><kbd>/</kbd></dt><dd>Search songs</dd>
     <dt><kbd>?</kbd></dt><dd>This list</dd>
