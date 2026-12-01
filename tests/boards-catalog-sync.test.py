@@ -47,6 +47,7 @@ class CatalogSyncTest(unittest.TestCase):
         self.dataset = dict(built='2026-11-09T12:00:01+00:00', coverage=coverage, clips=[dict(id=self.cid, title='Song v1_cue', base_title='Song', writer='Cue', version='v1', trashed=False, duration=120, mode='Vocal / unspecified')], files=self.rows)
         raw = {'data':{'clips':[dict(id=self.cid, title='Song v1_cue', metadata={'prompt':'First lyric'})]}}
         (self.catalog/'.private/runs/20261109T120000000000Z/0001-clip-list.json').write_text(json.dumps(raw), encoding='utf-8')
+        (self.catalog/'.private/runs/20261109T120000000000Z/0002-clip-status.json').touch()
         self.save_catalog()
 
     def add_file(self, path, title, version):
@@ -109,6 +110,23 @@ class CatalogSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'removals require user GO'):
             sync.sync(self.studio,self.catalog,self.private,write=True)
         self.assertEqual(before,(self.repo/'audio/tracks.js').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'not verified'):
+            sync.sync(self.studio, self.catalog, self.private, write=True, remove_unavailable=True)
+        self.assertEqual(before,(self.repo/'audio/tracks.js').read_bytes())
+
+    def test_approved_removals_drop_trash_and_deleted_takes_from_all_board_links(self):
+        retired = ['22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']
+        self.dataset['clips'].extend(dict(id=cid, trashed=True, deleted=deleted) for cid, deleted in zip(retired, (False, True)))
+        self.save_catalog()
+        (self.repo/'audio/tracks.js').write_text(sync.encode_js('ALBUM_SONGS', [{'slug':cid,'title':'Old take','versions':[{'stem':cid}]} for cid in retired]), encoding='utf-8')
+        path = self.repo/'lyrics/songs.js'
+        lyrics = sync.read_js(path)
+        lyrics[0]['versions'][0]['clips'] = [{'id':cid} for cid in retired]
+        path.write_text(sync.encode_js('ALBUM_SONGS', lyrics), encoding='utf-8')
+        report = sync.sync(self.studio, self.catalog, self.private, write=True, remove_unavailable=True)
+        self.assertEqual(report['audio_removed'], retired)
+        self.assertEqual([t['slug'] for t in sync.read_js(self.repo/'audio/tracks.js')], [self.cid])
+        self.assertTrue(all(cid not in path.read_text(encoding='utf-8') for cid in retired))
 
     def test_disagreeing_blueprint_and_export_stop_before_board_writes(self):
         (self.batch/'song_v02_Cue_blueprint.md').write_text('### Suno Style\n\n```text\nOne style\n```', encoding='utf-8')
@@ -124,12 +142,12 @@ class CatalogSyncTest(unittest.TestCase):
                 sync.sync(self.studio, self.catalog, private, write=True)
 
 
-class InstrumentalPrefixTest(unittest.TestCase):
-    def test_i_prefix_type_guess_is_case_insensitive(self):
-        for title in ['i_Faceless_A v7_cue', 'I_Faceless_A v7_cue', 'i_Plan_B', 'I_Plan_B']:
-            self.assertTrue(sync.i_prefixed(title), title)
+class InstrumentalTitleTest(unittest.TestCase):
+    def test_instrumental_title_matches_the_studio_board(self):
+        for title in ['i_Faceless_A v7_cue', 'I_Faceless_A v7_cue', 'i_Plan_B', 'I_Plan_B', 'Edge On v2_cue (Instrumental) B ext']:
+            self.assertTrue(sync.instrumental_title(title), title)
         for title in ['', None, 'i_', 'Faceless v7_cue', 'Plan_B v1_cue', 'xi_Faceless']:
-            self.assertFalse(sync.i_prefixed(title), title)
+            self.assertFalse(sync.instrumental_title(title), title)
 
 
 if __name__ == '__main__':

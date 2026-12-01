@@ -127,7 +127,7 @@ pass('old slug-keyed lyric ratings migrate the same way as the Lyric Board');
 // ---- Instrumentals, sorting and archived stems: run studio/app.js against the real published data in a stubbed page ----
 const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
 const ROOT = path.join(__dirname, '..');
-function boot({search = '', prefs = null} = {}) {
+function boot({search = '', prefs = null, extraTake = null} = {}) {
   const els = {}, handlers = {};
   const el = id => els[id] || (els[id] = {id, innerHTML:'', textContent:'', value:'', checked:false, hidden:false, dataset:{}, style:{}, placeholder:'', classList:{toggle() {}, add() {}, remove() {}, contains:() => false},
     setAttribute() {}, addEventListener() {}, focus() {}, select() {}, querySelector:() => null, contains:() => false, showModal() {}, close() {}, click() {}});
@@ -145,7 +145,9 @@ function boot({search = '', prefs = null} = {}) {
   const load = f => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, {filename:f});
   load('lyrics/songs.js'); sandbox.LYRIC_SONGS = sandbox.ALBUM_SONGS;
   load('audio/tracks.js'); sandbox.TAKE_SONGS = sandbox.ALBUM_SONGS;
+  if (extraTake) sandbox.TAKE_SONGS.push(extraTake);
   for (const f of ['studio/catalog.js', 'lyrics/review-tools.js', 'lyrics/sync.js', 'audio/album/planner-sync.js', 'studio/studio-sync.js', 'studio/model.js']) load(f);
+  if (extraTake) sandbox.STUDIO.takeSong[extraTake.slug] = extraTake.songKey;
   // the page's inline title-sync step, taken from index.html so the test breaks if it goes missing
   const inline = /<script>(StudioModel\.syncTitles\([^<]*)<\/script>/.exec(fs.readFileSync(path.join(ROOT, 'studio/index.html'), 'utf8'));
   vm.runInContext(inline[1], ctx);
@@ -243,16 +245,15 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
 
   // stems
   const stems = Object.values(MD.takes).filter(t => t.type === 'Stem');
-  assert.equal(stems.length, 8);
-  const stemSong = MD.songOfTake[stems[0].stem];
-  const hidden = boot({search:'?song=' + stemSong}), shownStems = boot({search:'?song=' + stemSong, prefs:{showStems:true}});
-  assert.ok(!hidden.els.page.innerHTML.includes(`data-stem="${stems[0].stem}"`) && /archived stem/.test(hidden.els.page.innerHTML), 'stems are hidden on song pages by default');
-  assert.ok(shownStems.els.page.innerHTML.includes(`data-stem="${stems[0].stem}"`) && /Show archived stems/.test(shownStems.els.page.innerHTML), 'the toggle brings them back');
-  const invTakes = boot({search:'?view=inventory', prefs:{inv:'takes'}}), invAll = boot({search:'?view=inventory', prefs:{inv:'takes', showStems:true}});
+  assert.equal(stems.length, 0, 'All eight formerly published stems were permanently deleted');
+  const extraTake = {...take(T3, 'Dearly Beloved (Bass)', {type:'Stem', lyricSlug:'dearly-beloved'}), songKey:'dearlybeloved'};
+  const hidden = boot({search:'?song=dearlybeloved', extraTake}), shownStems = boot({search:'?song=dearlybeloved', extraTake, prefs:{showStems:true}});
+  assert.ok(!hidden.els.page.innerHTML.includes(`data-stem="${T3}"`) && /archived stem/.test(hidden.els.page.innerHTML), 'stems are hidden on song pages by default');
+  assert.ok(shownStems.els.page.innerHTML.includes(`data-stem="${T3}"`) && /Show archived stems/.test(shownStems.els.page.innerHTML), 'the toggle brings them back');
+  const invTakes = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes'}}), invAll = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes', showStems:true}});
   const rowsOf = h => +/of (\d+) rows/.exec(String(h))[1];   // the table shows 200 at a time; the hint has the full count
-  assert.equal(rowsOf(invAll.els.page.innerHTML) - rowsOf(invTakes.els.page.innerHTML), 8, 'Every Suno take hides exactly the 8 stems');
-  assert.ok(/Show archived stems \(8\)/.test(invTakes.els.page.innerHTML));
-  assert.equal(Object.values(boot().ctx.TAKE_SONGS).length, data.TAKE_SONGS.length); assert.equal(MD.songs.reduce((n, s) => n + s.takeIds.filter(id => MD.takes[id].type === 'Stem').length, 0), 8, 'nothing is deleted');
+  assert.equal(rowsOf(invAll.els.page.innerHTML) - rowsOf(invTakes.els.page.innerHTML), 1, 'Every Suno take hides the stem fixture');
+  assert.ok(/Show archived stems \(1\)/.test(invTakes.els.page.innerHTML));
   pass('stems are archived: hidden on song pages and in Every Suno take, behind a toggle, data untouched');
   // clicks: the rail switches sections, the direction button reverses and remembers the sort, the sort menu picks its natural direction
   const app = boot(), click = target => app.handlers.click.forEach(f => f({target:{closest:sel => (/^a\[|^\[data-copy-path|^select,option/.test(sel) ? null : target)}, button:0}));
@@ -348,9 +349,9 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
     const all = csvApp.downloads[1].replace(/^\ufeff/, '');
     assert.ok(all.startsWith('Title,Song id,'), 'everything export has every column');
     assert.equal(all.split('\r\n')[0].split(',').length, chooserBoxes.length);
-    const ti2 = boot({search:'?view=inventory', prefs:{inv:'takes'}}); invClick(ti2, btn('invCsv'));
+    const ti2 = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes'}}); invClick(ti2, btn('invCsv'));
     assert.equal(ti2.downloads[0].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML), 'take CSV has the visible rows (stems hidden)');
-    invClick(ti2, btn('invCsvAll')); assert.equal(ti2.downloads[1].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML) + 8, 'everything includes the 8 archived stems');
+    invClick(ti2, btn('invCsvAll')); assert.equal(ti2.downloads[1].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML) + 1, 'everything includes the stem fixture');
     for (const text of [...csvApp.downloads, ...ti2.downloads, si.els.page.innerHTML, drawer, tk.els.invDrawer.innerHTML, ii.els.page.innerHTML]) assert.ok(!text.includes(lyricLine), 'no lyric text in the page, drawer or CSV');
     pass('CSV: visible columns, everything, take rows; no lyric text in tables, drawer or CSV');
     console.log(`INVENTORY song columns=${chooserBoxes.length} default=${defHeads.length} take columns=${[...ti.els.page.innerHTML.matchAll(/data-inv-col=/g)].length}`);
