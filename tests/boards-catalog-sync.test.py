@@ -124,5 +124,13 @@ class CatalogSyncTest(unittest.TestCase):
                 sync.sync(self.studio, self.catalog, private, write=True)
 
 
+class InstrumentalPrefixTest(unittest.TestCase):
+    def test_i_prefix_type_guess_is_case_insensitive(self):
+        for title in ['i_Faceless_A v7_cue', 'I_Faceless_A v7_cue', 'i_Plan_B', 'I_Plan_B']:
+            self.assertTrue(sync.i_prefixed(title), title)
+        for title in ['', None, 'i_', 'Faceless v7_cue', 'Plan_B v1_cue', 'xi_Faceless']:
+            self.assertFalse(sync.i_prefixed(title), title)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

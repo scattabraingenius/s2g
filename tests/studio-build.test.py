@@ -39,6 +39,10 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(builder.clean_title("The 101_C1B v1_cue"), "The 101")
         self.assertEqual(builder.clean_title("Faceless_C7D v7_cue"), "Faceless")
         self.assertEqual(builder.clean_title("Plan_B v1_cue"), "Plan_B", "a one-letter tag only goes under i_")
+        self.assertEqual(builder.clean_title("i_Plan_B"), "Plan_B", "no version: a real trailing one-letter word stays")
+        self.assertEqual(builder.clean_title("I_Plan_B"), "Plan_B")
+        self.assertEqual(builder.clean_title("i_Plan_B v1_cue"), "Plan")
+        self.assertEqual(builder.clean_title("i_Dearly Beloved.iC2.1"), "Dearly Beloved")
         self.assertTrue(builder.take_coded("i_Faceless_A v7_cue") and builder.take_coded("Faceless_C7D v7_cue"))
         self.assertFalse(builder.take_coded("Faceless v7_cue") or builder.take_coded("Plan_B v1_cue"))
         # an i_ clip joins its song even when an older catalog grouped it under its own "i_..." song

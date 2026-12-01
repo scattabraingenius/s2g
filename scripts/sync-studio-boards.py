@@ -53,6 +53,11 @@ def display_title(title):
     return re.sub(r'\s+v\d+(?:\.\d+)?[_\s-]+(?:cue|misc|cg|scatta)(?:-\d{2}-\d{2})?$', '', title, flags=re.I).strip()
 
 
+def i_prefixed(title):
+    """A leading i_ (any case) marks an instrumental title; matches model.js and build_studio.py."""
+    return re.match(r'i_.', str(title or ''), re.I) is not None
+
+
 def words(text):
     # Line wrapping and spacing do not identify a different lyric edition.
     return ' '.join(unicodedata.normalize('NFKC', text or '').split())
@@ -288,7 +293,7 @@ def sync(studio, catalog_dir, private_dir, write=False):
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (re.match(r'i_.', title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
+        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (i_prefixed(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:

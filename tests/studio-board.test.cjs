@@ -54,6 +54,11 @@ assert.equal(Model.titleIntent('i_Faceless_C2A v2_cue').base, 'Faceless');
   assert.equal(Model.syncTitles(ts, st), 0, 'running it twice changes nothing');
   assert.equal(ts[0].versions[0].oldTitle, 'Old Name v1_cue');
 }
+// legacy dotted form under i_ reads like Python clean_title; no version keeps a real one-letter word
+assert.deepEqual(Model.titleIntent('i_Dearly Beloved.iC2.1'), {base:'Dearly Beloved', suffix:null, version:'2', type:'Instrumental', writer:'Cue', prefix:'i_'});
+assert.equal(Model.titleIntent('I_Dearly Beloved.iM3.2').writer, 'Misc');
+assert.equal(Model.titleIntent('i_Plan_B').base, 'Plan_B'); assert.equal(Model.titleIntent('i_Plan_B_cue').base, 'Plan_B');
+assert.equal(Model.titleIntent('i_Plan_B v1_cue').base, 'Plan');
 pass('i_ prefix, take codes and title sync');
 const unknown = Model.create({takeSongs:[take(T3, 'Fixture', {lyrics:''})], studio:{songs:[{key:'fixture', title:'Fixture'}], takeSong:{[T3]:'fixture'}}});
 assert.equal(unknown.takes[T3].evidence, null);

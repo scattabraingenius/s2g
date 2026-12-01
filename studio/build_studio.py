@@ -59,15 +59,20 @@ def clean_title(title):
     instrumental = instrumental_prefix(t)
     if instrumental:
         t = t[2:]
+    versioned = False  # the one-letter tag goes only when a version follows it: 'i_Plan_B' keeps its B
     for _ in range(3):
         before = t
         t = re.sub(r"\s*\([^)]*\)\s*$", "", t)
         t = re.sub(r"\.i?[CMS]\d+(?:\.\d+)?\.\d+$", "", t)
+        if t != before and re.search(r"\.i?[CMS]\d+(?:\.\d+)?\.\d+$", before):
+            versioned = True
+        pre_ver = t
         t = re.sub(r"\s+v\d+[a-z]?(?:[_ ](?:" + WRITERS + r"|inst))?(?:-\d{2}-\d{2})?$", "", t, flags=re.I)
+        versioned = versioned or t != pre_ver
         t = re.sub(r"\s+-\s+" + WRITERS + r"$", "", t, flags=re.I)
         t = re.sub(r"\s+" + WRITERS + r"$", "", t, flags=re.I)
         t = TAKE_CODE.sub("", t)
-        if instrumental:
+        if instrumental and versioned:
             t = re.sub(r"_[A-Z]$", "", t)
         if t == before:
             break
