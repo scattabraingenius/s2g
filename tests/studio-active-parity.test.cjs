@@ -7,24 +7,12 @@ const read = file => { const c = {window:{}}; vm.runInNewContext(fs.readFileSync
 const byId = xs => new Set(xs.map(x => x.id));
 const audio = read('audio/tracks.js'), lyric = read('lyrics/songs.js'), studio = read('studio/catalog.js').STUDIO;
 const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
-assert.equal(active.size, 515);
+assert.equal(active.size, 471);
 assert.equal(audio.ALBUM_SONGS.length, active.size);
 assert.deepEqual(new Set(Object.keys(studio.takeSong)), active);
-// Board takes trashed on Suno stay on the board until the next sync drops them. The 2026-11-30 Suno sort trashed 7
-// (suno-sort RUN-RECEIPT section 8); by the 2026-12-01 catalog refresh 97 board takes were trashed, and the 471 active
-// clips matched a live Suno library pull clip for clip. Every other board take is active.
-const UNFILED = ['b1740e63', 'ba4a4299', '9af1595b', '9cea20a2', 'aea57c38', '607c8a0d', 'a1b3fda9'];
-const TRASHED_ON_BOARD = 97;
-const trashedOnBoard = studio.clips.filter(c => c.trashed && c.onBoard).map(c => c.id.slice(0, 8));
-assert.equal(trashedOnBoard.length, TRASHED_ON_BOARD);
-assert(UNFILED.every(id => trashedOnBoard.includes(id)), 'The 7 unfiled takes from the Nov 30 sort are still trashed');
-// Active clips not on the board yet stay "new on Suno" while scripts/sync-studio-boards.py refuses to add them (stale ids
-// unresolved). The Nov 30 23:50 refresh had 73; 20 of those were trashed by the Dec 1 refresh, leaving 53.
-const NEW_OFF_BOARD = 53;
-const offBoard = studio.clips.filter(c => !c.trashed && !c.onBoard);
-assert.equal(offBoard.length, NEW_OFF_BOARD);
-assert(offBoard.every(c => !active.has(c.id)));
-assert.deepEqual(byId(studio.clips.filter(c => !c.trashed && c.onBoard)), new Set([...active].filter(id => !trashedOnBoard.includes(id.slice(0, 8)))));
+assert.equal(studio.clips.filter(c => c.trashed && c.onBoard).length, 0);
+assert.equal(studio.clips.filter(c => !c.trashed && !c.onBoard).length, 0);
+assert.deepEqual(byId(studio.clips.filter(c => !c.trashed)), active);
 assert.deepEqual(byId(studio.clips.filter(c => c.onBoard)), active);
 assert.deepEqual(byId(lyric.ALBUM_CLIPS), active);
 const counts = read('lyrics/audio-links.js').LYRIC_AUDIO_COUNTS;
@@ -41,9 +29,12 @@ assert.equal(newest.length, 6);
 const titles = new Map([['For What', 'forwhat'], ['Get Off Your High Horse', 'getoffyourhighhorse'], ['Love is Blind', 'loveisblind']]);
 for (const [title, key] of titles) {
   const takes = newest.filter(t => studio.takeSong[t.slug] === key);
-  assert.equal(takes.length, 2);
-  assert(takes.every(t => t.title === `${title} v2_cue` && !t.versions[0].lyricStem && t.versions[0].suno.lyrics && t.versions[0].suno.style));
+  assert.deepEqual(Array.from(takes, t => t.title).sort(), [`${title}_C2A v2_cue`, `${title}_C2B v2_cue`]);
+  assert(takes.every(t => !t.versions[0].lyricStem && t.versions[0].suno.lyrics && t.versions[0].suno.style));
 }
+const horns = audio.ALBUM_SONGS.filter(t => /^i_Ep1 Horns_[AB] v3_cue$/.test(t.title));
+assert.deepEqual(Array.from(horns, t => t.title).sort(), ['i_Ep1 Horns_A v3_cue', 'i_Ep1 Horns_B v3_cue']);
+assert(horns.every(t => t.versions[0].type === 'Instrumental' && studio.takeSong[t.slug] === 'ep1horns'));
 
 const A = '11111111-1111-4111-8111-111111111111', R = '99999999-9999-4999-8999-999999999999';
 const FRESH = '22222222-2222-4222-8222-222222222222';
@@ -105,13 +96,18 @@ async function open(browser, synthetic = false) {
         assert(await card.isVisible(), 'Direct take URL opens the same card');
       }
     }
+    for (const t of horns) {
+      await p.goto(origin + '/studio/?t=' + t.slug);
+      assert(await p.locator(`[data-wrap="${t.slug}"] .score-in`).isVisible(), 'Ep1 Horns board take can be rated');
+      assert.equal(await p.getByText(/^Newer on Suno/).count(), 0);
+    }
     await p.goto(origin + '/audio/album/?view=sort&scope=all');
     assert(await p.evaluate(ids => Object.keys(TAKES).length === ids.length && ids.every(id => Object.hasOwn(TAKES, id)), [...active]), 'Planner catalogue must match the active ID set');
     await p.goto(origin + '/audio/classic.html');
     assert(await p.evaluate(ids => SONGS.length === ids.length && SONGS.every(s => ids.includes(s.slug)), [...active]), 'Classic catalogue must match the active ID set');
     assert.equal(real.errors.length, 0, 'Real-data offline pages had a JS error');
     await real.context.close();
-    console.log('PASS: 515 active IDs and lyric links; six Nov 20 takes visible and individually linked from Songs');
+    console.log('PASS: 471 active IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
 
     const fake = await open(browser, true), q = fake.page;
     await q.goto(origin + '/studio/?song=fixture');

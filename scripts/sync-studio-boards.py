@@ -17,6 +17,7 @@ import runpy
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
+instrumental_title = runpy.run_path(str(ROOT/'studio/build_studio.py'))['instrumental_title']
 PACKET = re.compile(r'^(?P<slug>.+?)_v(?P<version>[^_]+)_(?P<writer>[^_]+)_lyrics(?P<variant>.*)\.md$', re.I)
 ALIASES = {'horns': 'ep1-horns', 'exorcism': 'ep2b-exorcism',
            'me-though-thought-the-wake-of-hells-birth': 'the-wake-of-hells-birth'}
@@ -53,11 +54,6 @@ def display_title(title):
     return re.sub(r'\s+v\d+(?:\.\d+)?[_\s-]+(?:cue|misc|cg|scatta)(?:-\d{2}-\d{2})?$', '', title, flags=re.I).strip()
 
 
-def i_prefixed(title):
-    """A leading i_ (any case) marks an instrumental title; matches model.js and build_studio.py."""
-    return re.match(r'i_.', str(title or ''), re.I) is not None
-
-
 def words(text):
     # Line wrapping and spacing do not identify a different lyric edition.
     return ' '.join(unicodedata.normalize('NFKC', text or '').split())
@@ -86,7 +82,7 @@ def session_label(folder):
     return folder
 
 
-def sync(studio, catalog_dir, private_dir, write=False):
+def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False):
     studio, catalog_dir, private_dir = Path(studio).resolve(), Path(catalog_dir).resolve(), Path(private_dir).resolve()
     if private_dir.is_relative_to(ROOT.resolve()) or private_dir.is_relative_to(studio):
         raise ValueError('Private receipts must be outside the repo and Studio.')
@@ -102,8 +98,8 @@ def sync(studio, catalog_dir, private_dir, write=False):
         csv_clips = list(csv.DictReader(f))
     with (catalog_dir/'dist/studio-file-list.csv').open(encoding='utf-8-sig', newline='') as f:
         csv_files = list(csv.DictReader(f))
-    clips = {c['id']: c for c in dataset['clips'] if c.get('trashed') is False}
-    if set(clips) != {c['Suno clip ID'] for c in csv_clips if c['Trashed'] == 'False'}:
+    clips = {c['id']: c for c in dataset['clips'] if c.get('trashed') is False and not c.get('deleted')}
+    if set(clips) != {c['Suno clip ID'] for c in csv_clips if c['Trashed'] == 'False' and c.get('Deleted') != 'True'}:
         raise ValueError('Catalog and Suno CSV disagree.')
     file_rows = {f['path']: f for f in dataset['files']}
     for row in csv_files:
@@ -112,14 +108,12 @@ def sync(studio, catalog_dir, private_dir, write=False):
             raise ValueError('Catalog and Studio CSV disagree.')
     before_lyrics = read_js(ROOT/'lyrics/songs.js')
     before_audio = read_js(ROOT/'audio/tracks.js')
-    # Removal requires a separate user decision, including a verified trash flag.
     current_clips = {c['id']: c for c in dataset['clips']}
-    removals = [dict(title=s['title'], clip_id=s['slug'],
-                     why='Trashed on Suno' if current_clips.get(s['slug'], {}).get('trashed') is True else 'Not verified active in the repaired catalog')
-                for s in before_audio if s['slug'] not in clips]
-    if removals:
-        print(json.dumps({'STOP_REMOVAL_APPROVAL_REQUIRED': removals}, ensure_ascii=True))
+    removals = {s['slug'] for s in before_audio if s['slug'] not in clips}
+    if removals and not remove_unavailable:
         raise ValueError('Board removals require user GO. No board files were changed.')
+    if any(not (current_clips.get(cid, {}).get('trashed') is True or current_clips.get(cid, {}).get('deleted') is True) for cid in removals):
+        raise ValueError('A board take was not verified as trashed or deleted. No board files were changed.')
     songs = {s['slug']: copy.deepcopy(s) for s in before_lyrics}
     original_ids = {v['stem'] for s in before_lyrics for v in s['versions']}
     by_id = {v['stem']: (s, v) for s in songs.values() for v in s['versions']}
@@ -274,7 +268,12 @@ def sync(studio, catalog_dir, private_dir, write=False):
             for val in value:
                 collect(val)
     for p in sorted(run.glob('*-clip-*.json')):
-        collect(json.loads(p.read_text(encoding='utf-8-sig')))
+        try:
+            response = json.loads(p.read_text(encoding='utf-8-sig'))
+        except (ValueError, UnicodeError):
+            # Failed lookups can leave empty or non-JSON receipts.
+            continue
+        collect(response)
     if set(raw_clips) != set(clips):
         raise ValueError('Current receipts do not cover all active takes.')
     old_audio = {s['slug']: s for s in before_audio}
@@ -293,7 +292,7 @@ def sync(studio, catalog_dir, private_dir, write=False):
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (i_prefixed(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
+        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:
@@ -374,5 +373,6 @@ if __name__ == '__main__':
     parser.add_argument('--catalog', required=True, type=Path)
     parser.add_argument('--private-dir', required=True, type=Path)
     parser.add_argument('--write', action='store_true')
+    parser.add_argument('--remove-unavailable', action='store_true', help='Allow removal of board takes verified as trashed or permanently deleted.')
     args = parser.parse_args()
-    sync(args.studio, args.catalog, args.private_dir, args.write)
+    sync(args.studio, args.catalog, args.private_dir, args.write, args.remove_unavailable)

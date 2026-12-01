@@ -349,7 +349,7 @@
     const sugg = s.cat?.suggestions?.filter(x => M.bySong[x.key]) || [];
     const home = s.cat?.home, homeNext = home?.next && !/^Listen or review/.test(home.next) ? home.next : "";
     const flags = [];
-    if (s.archived) flags.push(`<div class="callout quiet">Archived: no active take on Suno${s.archived === "trashed" ? " (every take is trashed)" : ""}. Hidden from the lists until "Show archived songs" is on. Nothing was deleted.</div>`);
+    if (s.archived) flags.push(`<div class="callout quiet">Archived: no active take on Suno in the latest snapshot. Turn on "Show archived songs" to find it in the lists.</div>`);
     if (s.location === "local" && !s.prompt) flags.push(`<div class="callout warn">Written, never sent to Suno.${s.cat?.files ? ` ${s.cat.files} Studio files.` : ""}</div>`);
     if (sugg.length) flags.push(`<div class="callout quiet">Might be the same song as ${sugg.map(x => `<button class="linkish" data-song="${esc(x.key)}">${esc(M.bySong[x.key].title)}</button>`).join(", ")}.</div>`);
     return `<div class="song-head">
@@ -514,7 +514,7 @@
       ${v ? `<h3 class="sub">This version (${visible(own).length})</h3>${visible(own).map(id => takeWrap(id, s)).join("") || '<div class="empty-note">No takes of this version yet.</div>'}` : ""}
       ${other.length ? `<details class="panel" ${!visible(own).length || other.some(id => ui.details.get(id)) ? "open" : ""}><summary>Other linked takes (${other.length})</summary>${other.map(id => takeWrap(id, s)).join("")}</details>` : ""}
       ${unlinked.length ? `<details class="panel" open><summary>Takes without a linked draft (${unlinked.length})</summary>${unlinked.map(id => takeWrap(id, s, true)).join("")}</details>` : ""}
-      <div class="hint">${[stems && !ui.showStems ? `${stems} archived stem${stems === 1 ? "" : "s"} hidden` : "", deleted ? `${deleted} deleted on Suno` : ""].filter(Boolean).join(" · ")}</div>
+      <div class="hint">${[stems && !ui.showStems ? `${stems} archived stem${stems === 1 ? "" : "s"} hidden` : "", deleted ? `${deleted} marked deleted in Cleanup` : ""].filter(Boolean).join(" · ")}</div>
     </div>`;
   }
   let pendingSong = false;
@@ -546,7 +546,7 @@
     const decided = c.filter(s => songStatus(s) === "complete").length, counts = sectionCounts();
     return `<div class="home">
       <h1>All your songs in one place</h1>
-      <p class="meta">Pick a song on the left. Its page has every lyric version beside every Suno take, with scores, album status, highlights and notes together.</p>
+      <p class="meta">To rate a take, open a title in Songs or Instrumentals, press Play, then enter a score on the take card. Use Triage to work through takes you still need to sort.</p>
       <div class="stat-grid">
         <button class="stat link" data-view="songs"><b>${counts.songs}</b><span>songs with vocals</span></button>
         <button class="stat link" data-view="instrumentals"><b>${M.songs.filter(s => !s.prompt && !s.archived && isInstrumental(s)).length}</b><span>instrumentals</span></button>
@@ -556,7 +556,7 @@
         <button class="stat link" data-view="cleanup"><b>${fresh.reduce((n, s) => n + s.newTakes, 0)}</b><span>newer Suno takes not on the board</span></button>
         <button class="stat link" data-view="cleanup"><b>${local.length}</b><span>written, never on Suno</span></button>
       </div>
-      <p class="hint">Data: lyrics ${esc((window.STUDIO.sources.lyrics || "").slice(0, 10))}, takes ${esc((window.STUDIO.sources.takes || "").slice(0, 10))}, Studio catalog ${esc((window.STUDIO.sources.catalog || "").slice(0, 10))}. Press <kbd>?</kbd> for keys.</p>
+      <p class="hint">Suno snapshot ${esc((window.STUDIO.sources.catalog || "").slice(0, 10))} · Board takes updated ${esc((window.STUDIO.sources.takes || "").slice(0, 10))} · Lyrics updated ${esc((window.STUDIO.sources.lyrics || "").slice(0, 10))}. Press <kbd>?</kbd> for keys.</p>
     </div>`;
   }
 
@@ -569,7 +569,7 @@
     const counted = list => Object.entries(list.reduce((n, x) => (n[x.title] = (n[x.title] || 0) + 1, n), {})).map(([t, n]) => esc(t) + (n > 1 ? " ×" + n : "")).join(" · ");
     $("cleanupExtras").innerHTML = `
       <h2>On Suno, not on the board yet <small>${fresh.reduce((n, s) => n + s.newTakes, 0)} takes, ${fresh.length} songs</small></h2>
-      <p class="hint">Made after the board snapshot of ${esc((window.STUDIO.sources.takes || "").slice(0, 10))}. Rebuilding the board data brings them in.</p>
+      <p class="hint">These takes were active in the Suno snapshot and are waiting for a board sync.</p>
       <ul class="gap-list">${fresh.map(s => `<li>${songBtn(s)} <span class="badge new">${s.newTakes} new</span><small>${counted(M.newClips(s))}</small></li>`).join("")}</ul>
       <h2>Written, never sent to Suno <small>${local.length} songs</small></h2>
       <ul class="gap-list">${local.map(s => `<li>${songBtn(s)}<small>${versionsOf(s).length} lyric versions${s.cat?.files ? ` · ${s.cat.files} Studio files` : ""}</small></li>`).join("") || "<li>None</li>"}</ul>
@@ -711,8 +711,12 @@
   function songRows(tab) {
     return M.songs.filter(s => inSection(s, tab)).map(s => ({key:s.key, s}));
   }
+  function boardTakeLocation(stem, song) {
+    if (song?.clips.some(c => c.id === stem && c.trashed)) return "Trashed on Suno";
+    return gone(stem) ? "Marked deleted in Cleanup" : "On the board";
+  }
   function takeRows({everything = false} = {}) {
-    const board = Object.values(M.takes).filter(t => everything || t.type !== "Stem" || ui.showStems).map(t => ({key:M.songOfTake[t.stem], stem:t.stem, t, song:M.bySong[M.songOfTake[t.stem]], title:t.title, base:t.baseTitle, type:t.type, writer:t.writer, created:t.createdAt, duration:t.duration, model:t.model, mode:"", where:gone(t.stem) ? "Deleted on Suno" : "On the board"}));
+    const board = Object.values(M.takes).filter(t => everything || t.type !== "Stem" || ui.showStems).map(t => ({key:M.songOfTake[t.stem], stem:t.stem, t, song:M.bySong[M.songOfTake[t.stem]], title:t.title, base:t.baseTitle, type:t.type, writer:t.writer, created:t.createdAt, duration:t.duration, model:t.model, mode:"", where:boardTakeLocation(t.stem, M.bySong[M.songOfTake[t.stem]])}));
     const clips = M.songs.flatMap(s => s.clips.filter(c => !c.onBoard).map(c => ({key:s.key, stem:c.id, clip:c, song:s, title:c.title, base:c.base, type:"", writer:c.writer, created:c.created, duration:c.duration, model:c.model, mode:c.mode || "", where:c.trashed ? "Trashed on Suno" : "Newer on Suno"})));
     return [...board, ...clips];
   }
@@ -798,7 +802,7 @@
   function songDrawer(s) {
     const groups = [...new Set(SONG_COLS.map(c => c[2]))];
     const takes = s.takeIds.filter(id => ui.showStems || !isStem(id)).map(id => { const t = M.takes[id], r = takeRating(id), a = albumOf(id);
-      return `<tr><td>${esc(t.title)}</td><td>${esc(t.type)}</td><td>${esc(t.writer)}</td><td>${esc((t.createdAt || "").slice(0, 10))}</td><td class="num">${esc(dur(t.duration))}</td><td class="num">${esc(r.score ?? "")}</td><td>${esc(a ? a[1].name.split(" ·")[0] + " #" + (a[1].order.indexOf(id) + 1) : "")}</td><td>${esc(gone(id) ? "Deleted on Suno" : "On the board")}</td></tr>`; }).join("");
+      return `<tr><td>${esc(t.title)}</td><td>${esc(t.type)}</td><td>${esc(t.writer)}</td><td>${esc((t.createdAt || "").slice(0, 10))}</td><td class="num">${esc(dur(t.duration))}</td><td class="num">${esc(r.score ?? "")}</td><td>${esc(a ? a[1].name.split(" ·")[0] + " #" + (a[1].order.indexOf(id) + 1) : "")}</td><td>${esc(boardTakeLocation(id, s))}</td></tr>`; }).join("");
     const clips = s.clips.filter(c => !c.onBoard).map(c => `<tr><td>${esc(c.title)}</td><td>${esc(c.mode || "")}</td><td>${esc(c.writer)}</td><td>${esc((c.created || "").slice(0, 10))}</td><td class="num">${esc(dur(c.duration))}</td><td></td><td></td><td>${esc(c.trashed ? "Trashed on Suno" : "Newer on Suno")}</td></tr>`).join("");
     const versions = versionsOf(s).map(v => [M.versionLabel(v), [v.writer, v.session, v.custom ? "my copy" : "", v.chars ? v.chars + " characters" : ""].filter(Boolean).join(" · ")]);
     return `<div class="drawer-head"><div><b>${esc(s.title)}</b><small>${esc(isInstrumental(s) ? "Instrumental" : "Song")}</small></div><div><button class="btn small" data-song="${esc(s.key)}">Open song page</button> <button class="btn small" id="invDrawerCsv" title="Every field of this song as a CSV file">Export this song</button> <button class="btn small" id="invDrawerClose" aria-label="Close details">Close</button></div></div>

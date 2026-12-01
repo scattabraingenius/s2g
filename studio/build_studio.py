@@ -170,6 +170,7 @@ def build(songs_js, tracks_js, catalog_path):
         for cid in c.get("clip_ids") or []:
             clip_song[cid] = ALIASES.get(c["id"], c["id"])
     clips = []
+    deleted_by_song = {}
     for c in catalog.get("clips", []):
         if not UUID.match(c.get("id", "")):
             continue
@@ -178,6 +179,11 @@ def build(songs_js, tracks_js, catalog_path):
         own = tkey(clean_title(c.get("title"))) if take_coded(c.get("title")) else None
         key = take_song.get(c["id"]) or own or clip_song.get(c["id"]) or tkey(clean_title(c.get("base_title") or c.get("title")))
         song(key, c.get("base_title") or c.get("title"))
+        if c.get("deleted") is True:
+            if c["id"] in take_ids:
+                raise ValueError("Permanently deleted takes must be removed from the audio board before building Studio.")
+            deleted_by_song.setdefault(key, set()).add(c["id"])
+            continue
         clips.append({
             "id": c["id"], "title": c.get("title") or "", "base": c.get("base_title") or "", "version": c.get("version") or "",
             "writer": c.get("writer") or "", "duration": c.get("duration") or 0, "created": c.get("created") or "",
@@ -188,8 +194,7 @@ def build(songs_js, tracks_js, catalog_path):
     takes_per_song = {}
     for key in take_song.values():
         takes_per_song[key] = takes_per_song.get(key, 0) + 1
-    # Active means not known to be trashed. A take the catalog never saw counts as active; one Suno no longer
-    # returns keeps its last known state (in practice: trashed, then emptied from the trash).
+    # Keep deleted takes in the private catalog. Their former songs still have Suno history for archiving.
     trashed = {c["id"] for c in clips if c["trashed"]}
     ids_per_song = {}
     for tid, key in take_song.items():
@@ -198,14 +203,15 @@ def build(songs_js, tracks_js, catalog_path):
         ids_per_song.setdefault(c["song"], set()).add(c["id"])
     for entry in songs.values():
         ids = ids_per_song.get(entry["key"], set())
+        deleted = deleted_by_song.get(entry["key"], set())
         entry["activeTakes"] = len(ids - trashed)
         cat = entry["cat"]
         own_clips = [c for c in clips if c["song"] == entry["key"]]
         written = bool(entry["lyrics"]) or bool(cat and cat["files"])
         # Soft archive (hidden until "Show archived songs"): no active Suno take. Either every take is trashed,
         # or the song is an empty catalog entry whose takes all sit under another song. Written-only songs stay.
-        entry["archived"] = "trashed" if ids and not entry["activeTakes"] else "empty" if not ids and not written else ""
-        on_suno = bool(takes_per_song.get(entry["key"])) or bool(own_clips)
+        entry["archived"] = "trashed" if (ids or deleted) and not entry["activeTakes"] else "empty" if not ids and not written else ""
+        on_suno = bool(ids or deleted)
         entry["location"] = "both" if written and on_suno else "local" if written else "suno"
         entry["prompt"] = is_prompt(entry["title"])
         entry["boardTakes"] = takes_per_song.get(entry["key"], 0)
