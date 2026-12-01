@@ -45,10 +45,22 @@ def instrumental_prefix(title):
     return str(title or "").strip()[:2].lower() == "i_" and len(str(title or "").strip()) > 2
 
 
-def take_coded(title):
-    """True for titles that carry an i_ prefix or a take code, which the catalog's older grouping did not understand."""
+# "(Instrumental)" in a Suno title, optionally followed by an extension tag: 'Edge On v2_cue (Instrumental) B ext'.
+# Older takes used this instead of the i_ prefix and were generated without Suno's instrumental switch.
+INSTRUMENTAL_TAG = re.compile(r"\s*\(\s*instrumental\s*\)(?:\s+[A-Z]\s+ext\d*)?\s*$", re.I)
+
+
+def instrumental_title(title):
+    """True for an i_ prefix or an '(Instrumental)' tag at the end of the title."""
     t = str(title or "").strip()
-    return instrumental_prefix(t) or bool(re.search(r"_[A-Z]\d+[A-Z]{1,2}\s+v\d", t))
+    return instrumental_prefix(t) or bool(INSTRUMENTAL_TAG.search(t))
+
+
+def take_coded(title):
+    """True for titles that carry an i_ prefix, an (Instrumental) tag or a take code, which the catalog's older
+    grouping did not understand (it filed 'Edge On v2_cue (Instrumental) B ext' as its own song)."""
+    t = str(title or "").strip()
+    return instrumental_title(t) or bool(re.search(r"_[A-Z]\d+[A-Z]{1,2}\s+v\d", t))
 
 
 def clean_title(title):
@@ -62,6 +74,7 @@ def clean_title(title):
     versioned = False  # the one-letter tag goes only when a version follows it: 'i_Plan_B' keeps its B
     for _ in range(3):
         before = t
+        t = INSTRUMENTAL_TAG.sub("", t)
         t = re.sub(r"\s*\([^)]*\)\s*$", "", t)
         t = re.sub(r"\.i?[CMS]\d+(?:\.\d+)?\.\d+$", "", t)
         if t != before and re.search(r"\.i?[CMS]\d+(?:\.\d+)?\.\d+$", before):
@@ -77,6 +90,15 @@ def clean_title(title):
         if t == before:
             break
     return t.strip() or str(title or "").strip()
+
+
+def clip_mode(clip):
+    """Suno's request mode, except that an instrumental title outranks 'Vocal / unspecified' (Suno's default when
+    the instrumental switch was off). The board reads any mode starting with 'Instrumental' as an instrumental."""
+    mode = clip.get("mode") or ""
+    if not mode.startswith("Instrumental") and instrumental_title(clip.get("title")):
+        return "Instrumental (title)"
+    return mode
 
 
 def display(title):
@@ -159,7 +181,7 @@ def build(songs_js, tracks_js, catalog_path):
         clips.append({
             "id": c["id"], "title": c.get("title") or "", "base": c.get("base_title") or "", "version": c.get("version") or "",
             "writer": c.get("writer") or "", "duration": c.get("duration") or 0, "created": c.get("created") or "",
-            "model": c.get("model") or "", "trashed": bool(c.get("trashed")), "mode": c.get("mode") or "",
+            "model": c.get("model") or "", "trashed": bool(c.get("trashed")), "mode": clip_mode(c),
             "rejected": bool(c.get("rejected")), "song": key, "onBoard": c["id"] in take_ids,
         })
 

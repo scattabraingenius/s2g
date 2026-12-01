@@ -40,6 +40,11 @@ assert.deepEqual(Model.titleIntent('i_Faceless_A v7_cue'), {base:'Faceless', suf
 assert.deepEqual(Model.titleIntent('i_One of One_A v2_cue'), {base:'One of One', suffix:'cue', version:'2', type:'Instrumental', writer:'Cue', prefix:'i_'});
 assert.deepEqual(Model.titleIntent('i_BP01 - Beneath the Stone'), {base:'BP01 - Beneath the Stone', suffix:null, version:null, type:'Instrumental', writer:null, prefix:'i_'});
 assert.deepEqual(Model.titleIntent('i_Fixture v3_inst'), {base:'Fixture', suffix:'inst', version:'3', type:'Instrumental', writer:null, prefix:'i_'}, '_inst still works under i_');
+assert.deepEqual(Model.titleIntent('Edge On v2_cue (Instrumental)'), {base:'Edge On', suffix:'cue', version:'2', type:'Instrumental', writer:'Cue', tag:'(Instrumental)'});
+assert.deepEqual(Model.titleIntent('The Uneven Scale v2_cue (Instrumental) B ext'), {base:'The Uneven Scale', suffix:'cue', version:'2', type:'Instrumental', writer:'Cue', tag:'(Instrumental)'});
+assert.equal(Model.titleIntent('Love is Blind v3_cue (Instrumental) B ext2').type, 'Instrumental');
+assert.deepEqual(Model.titleIntent('Me, Though Thought (Instrumental) A ext'), {base:'Me, Though Thought', suffix:null, version:null, type:'Instrumental', writer:null, tag:'(Instrumental)'});
+assert.equal(Model.titleIntent('Fallen Petals v5 (Backing Vocals)'), null, 'other parentheses are not an instrumental tag');
 assert.equal(Model.titleIntent('i_'), null); assert.equal(Model.titleIntent('Plan_B v1_cue').base, 'Plan_B', 'a one-letter tag is only dropped under i_');
 // Suno take code: names the recording, not the song
 assert.deepEqual(Model.titleIntent('Faceless_C7D v7_cue'), {base:'Faceless', suffix:'cue', version:'7', type:'Vocal', writer:'Cue', code:'C7D'});

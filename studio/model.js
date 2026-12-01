@@ -12,18 +12,23 @@
   // Cue's draft 2. The suffix and version are still read from the right; the prefix and one-letter tag leave the base.
   // A Suno take code before the version ("Faceless_C7D v7_cue": writer letter, version, take letter) names the
   // recording, not the song, so it leaves the base too and is kept as `code`.
+  // "(Instrumental)" at the end, optionally with an extension tag ("Edge On v2_cue (Instrumental) B ext"), is the
+  // older way of naming an instrumental take; it counts the same as i_.
+  const INSTRUMENTAL_TAG = /\s*\(\s*instrumental\s*\)(?:\s+[A-Z]\s+ext\d*)?\s*$/i;
   function titleIntent(title) {
     let text = String(title ?? "").trimEnd();
-    const instrumental = /^i_./i.test(text);
-    if (instrumental) text = text.slice(2);
+    const prefixed = /^i_./i.test(text), tagged = INSTRUMENTAL_TAG.test(text), instrumental = prefixed || tagged;
+    if (prefixed) text = text.slice(2);
+    if (tagged) text = text.replace(INSTRUMENTAL_TAG, "");
+    const mark = prefixed ? {prefix:"i_"} : {tag:"(Instrumental)"};
     const end = /_([a-z]+)$/i.exec(text), suffix = end?.[1].toLowerCase();
     // Legacy dotted form under i_ ("Name.iC2.1": writer letter, version, take number) names no suffix; read it like clean_title does.
     const legacy = instrumental && !Object.hasOwn(SUFFIXES, suffix) ? /^(.*?)\.i?([CMS])(\d+)(?:\.\d+)?\.\d+$/i.exec(text) : null;
     if (legacy) {
       const base = legacy[1].trim().replace(/_[A-Z]$/, "") || legacy[1].trim();
-      return {base, suffix:null, version:String(Number(legacy[3])), type:"Instrumental", writer:{C:"Cue", M:"Misc", S:"Scatta"}[legacy[2].toUpperCase()], prefix:"i_"};
+      return {base, suffix:null, version:String(Number(legacy[3])), type:"Instrumental", writer:{C:"Cue", M:"Misc", S:"Scatta"}[legacy[2].toUpperCase()], ...mark};
     }
-    if (!Object.hasOwn(SUFFIXES, suffix)) return instrumental && text.trim() ? {base:text.trim(), suffix:null, version:null, type:"Instrumental", writer:null, prefix:"i_"} : null;
+    if (!Object.hasOwn(SUFFIXES, suffix)) return instrumental && text.trim() ? {base:text.trim(), suffix:null, version:null, type:"Instrumental", writer:null, ...mark} : null;
     const prefix = text.slice(0, end.index), version = /\s+v(\d+)$/i.exec(prefix);
     let base = (version ? prefix.slice(0, version.index) : prefix).trimEnd(), code = null;
     const coded = version ? /_([A-Z]\d+[A-Z]{1,2})$/.exec(base) : null;
@@ -31,7 +36,7 @@
     else if (instrumental && version) base = base.replace(/_[A-Z]$/, "");
     if (!base) return null;
     const intent = {base, suffix, version:version?.[1] ?? null, ...SUFFIXES[suffix], ...(code ? {code} : {})};
-    return instrumental ? {...intent, type:"Instrumental", prefix:"i_"} : intent;
+    return instrumental ? {...intent, type:"Instrumental", ...mark} : intent;
   }
   // Title sync: a board take shows its current Suno title from the catalog; the published one becomes oldTitle.
   // Mutates the take list in place so the Album planner, which reads the same objects, shows the same title.
@@ -112,7 +117,7 @@
       if (versions.some(v => hasWords(v.custom ? v.suno?.lyrics ?? v.lyrics : v.lyrics ?? v.suno?.lyrics)) ||
           performances.some(t => t.intent?.type === "Vocal" || t.evidence === "Vocal")) return false;
       return s.prompt || performances.some(t => t.intent?.type === "Instrumental" || t.evidence === "Instrumental") ||
-        versions.some(v => !!v.suno?.instrumental) || s.clips.some(c => !c.trashed && c.mode === "Instrumental requested");
+        versions.some(v => !!v.suno?.instrumental) || s.clips.some(c => !c.trashed && String(c.mode || "").startsWith("Instrumental"));
     }
     function newClips(s) { return s.clips.filter(c => !c.onBoard && !c.trashed); }
     function versionLabel(v) {

@@ -10,19 +10,21 @@ const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
 assert.equal(active.size, 515);
 assert.equal(audio.ALBUM_SONGS.length, active.size);
 assert.deepEqual(new Set(Object.keys(studio.takeSong)), active);
-// The 2026-11-30 Suno sort trashed 7 board takes it could not file (suno-sort RUN-RECEIPT section 8). They stay on the
-// board until the next sync drops them; every other board take is active and no active clip is off the board.
+// Board takes trashed on Suno stay on the board until the next sync drops them. The 2026-11-30 Suno sort trashed 7
+// (suno-sort RUN-RECEIPT section 8); by the 2026-12-01 catalog refresh 97 board takes were trashed, and the 471 active
+// clips matched a live Suno library pull clip for clip. Every other board take is active.
 const UNFILED = ['b1740e63', 'ba4a4299', '9af1595b', '9cea20a2', 'aea57c38', '607c8a0d', 'a1b3fda9'];
-const trashedOnBoard = [...studio.clips.filter(c => c.trashed && c.onBoard).map(c => c.id.slice(0, 8))].sort();
-assert.deepEqual(trashedOnBoard, [...UNFILED].sort());
-// The 2026-11-30 23:50 refresh found 73 active clips that are not on the board yet (21 i_ keepers, 35 join sources, 13 take-coded
-// leftovers, 4 older clips). scripts/sync-studio-boards.py refuses to add them while 60 stale ids are unresolved, so they stay
-// "new on Suno" until that clears. Everything else active is on the board.
-const NEW_OFF_BOARD = 73;
+const TRASHED_ON_BOARD = 97;
+const trashedOnBoard = studio.clips.filter(c => c.trashed && c.onBoard).map(c => c.id.slice(0, 8));
+assert.equal(trashedOnBoard.length, TRASHED_ON_BOARD);
+assert(UNFILED.every(id => trashedOnBoard.includes(id)), 'The 7 unfiled takes from the Nov 30 sort are still trashed');
+// Active clips not on the board yet stay "new on Suno" while scripts/sync-studio-boards.py refuses to add them (stale ids
+// unresolved). The Nov 30 23:50 refresh had 73; 20 of those were trashed by the Dec 1 refresh, leaving 53.
+const NEW_OFF_BOARD = 53;
 const offBoard = studio.clips.filter(c => !c.trashed && !c.onBoard);
 assert.equal(offBoard.length, NEW_OFF_BOARD);
 assert(offBoard.every(c => !active.has(c.id)));
-assert.deepEqual(byId(studio.clips.filter(c => !c.trashed && c.onBoard)), new Set([...active].filter(id => !UNFILED.includes(id.slice(0, 8)))));
+assert.deepEqual(byId(studio.clips.filter(c => !c.trashed && c.onBoard)), new Set([...active].filter(id => !trashedOnBoard.includes(id.slice(0, 8)))));
 assert.deepEqual(byId(studio.clips.filter(c => c.onBoard)), active);
 assert.deepEqual(byId(lyric.ALBUM_CLIPS), active);
 const counts = read('lyrics/audio-links.js').LYRIC_AUDIO_COUNTS;
