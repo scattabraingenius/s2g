@@ -569,7 +569,7 @@
     const c = M.songs.filter(s => !s.prompt), local = c.filter(s => s.location === "local"), fresh = c.filter(s => s.newTakes);
     const lyricGaps = c.filter(s => !s.archived && !isInstrumental(s) &&
       (s.takeIds.some(id => M.takes[id].reportedType === "Vocal") || s.cat?.files) &&
-      !versionsOf(s).some(v => M.hasWords(textOf(v))));
+      !versionsOf(s).some(v => StudioModel.hasWords(textOf(v))));
     const stale = window.STUDIO.sources.lyrics !== (window.LYRIC_BUILT || "") ||
       window.STUDIO.sources.takes !== (window.TAKES_BUILT || "");
     const pairs = [], seen = new Set();
