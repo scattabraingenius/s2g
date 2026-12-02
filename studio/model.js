@@ -74,6 +74,22 @@
         type:v.type === "Stem" ? "Stem" : evidence || v.type || "Vocal", stem:s.slug, title:s.title, baseTitle:s.baseTitle || intent?.base || s.title};
     }
 
+    // These two vocal takes have identical Suno lyrics and no matching Studio writing packet.
+    const highHorseSlug = "high-horse";
+    const highHorseTakeIds = ["03b2035d-2dd1-485e-8372-0e316f2fee12", "a1ea0487-d1f6-41ef-b650-35935c340f94"];
+    const highHorseTakes = highHorseTakeIds.map(id => takes[id]).filter(Boolean);
+    const highHorseLyrics = highHorseTakes[0]?.suno?.lyrics ?? highHorseTakes[0]?.lyrics;
+    if (lyricBySlug[highHorseSlug] && hasWords(highHorseLyrics)) {
+      const song = lyricBySlug[highHorseSlug];
+      const version = {stem:"suno-high-horse-v02-cue", slug:highHorseSlug, version:2, writer:"Cue",
+        session:"Suno vocal takes", title:song.title, lyrics:highHorseLyrics};
+      lyricBySlug[highHorseSlug] = {...song, versions:[...song.versions, version]};
+      versionByStem[version.stem] = version;
+      for (const take of highHorseTakes) {
+        if ((take.suno?.lyrics ?? take.lyrics) === highHorseLyrics) take.lyricStem = version.stem;
+      }
+    }
+
     const songs = studio.songs.map(s => ({...s, takeIds:[], clips:[]}));
     const bySong = Object.fromEntries(songs.map(s => [s.key, s]));
     const songOfTake = {};
@@ -84,6 +100,7 @@
     for (const c of studio.clips || []) if (bySong[c.song]) bySong[c.song].clips.push(c);
     const songOfSlug = {};
     for (const s of songs) for (const slug of s.lyrics || []) songOfSlug[slug] = s.key;
+    if (songOfSlug[highHorseSlug]) songOfSlug.highhorse = songOfSlug[highHorseSlug];
     for (const s of songs) {
       s.takeIds.sort((a, b) => (takes[b].createdAt || "").localeCompare(takes[a].createdAt || "") || takes[a].title.localeCompare(takes[b].title));
       s.writers = writersOf(s);

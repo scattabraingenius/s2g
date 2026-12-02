@@ -159,6 +159,16 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
   const probe = boot();
   const data = probe.ctx;
   const MD = Model.create({lyricSongs:data.LYRIC_SONGS, takeSongs:data.TAKE_SONGS, studio:data.STUDIO});
+  const highHorse = MD.bySong.getoffyourhighhorse;
+  const highHorseVersions = MD.versionsOf(highHorse);
+  assert.deepEqual(highHorseVersions.map(v => [v.version, v.writer]), [[1, 'Cue'], [1, 'Misc'], [2, 'Cue']]);
+  assert.equal(highHorse.takeIds.length, 5);
+  const highHorseV2 = highHorseVersions.find(v => v.version === 2);
+  const highHorseVocalTakes = MD.takesForVersion(highHorse, highHorseV2.stem);
+  assert.equal(highHorseVocalTakes.length, 2);
+  assert.ok(highHorseVocalTakes.every(id => MD.takes[id].suno.lyrics === highHorseV2.lyrics));
+  assert.equal(MD.songOfSlug.highhorse, highHorse.key);
+  pass('High Horse shows both writing drafts and the exact shared Suno vocal lyric without splitting the song');
   const instrOf = s => MD.isInstrumental(s);
   // Archived songs (no active Suno take) are hidden by default, so the lists are built from the live ones.
   const live = MD.songs.filter(s => !s.archived), archivedSongs = MD.songs.filter(s => s.archived);
