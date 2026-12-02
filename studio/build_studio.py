@@ -11,7 +11,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DEFAULT_CATALOG = Path(r"D:\SYNCt\01 Studio\98 Working\Studio Track Catalog\data\catalog.json")
-ALIASES = {"methoughthought": "thewakeofhellsbirth"}   # same alias as the catalog's title_key
+ALIASES = {
+    "methoughthought": "thewakeofhellsbirth",
+    "highhorse": "getoffyourhighhorse",
+}
 UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 WRITERS = r"(?:cue|misc|cg|scatta|q|que|claude)"
 
@@ -147,6 +150,8 @@ def build(songs_js, tracks_js, catalog_path):
         key = ALIASES.get(c["id"], c["id"])
         entry = song(key, c["title"])
         home = c.get("home") or None
+        if c["id"] != key and entry["cat"] and entry["cat"]["id"] == key:
+            continue
         if home:
             entry["title"] = display(home.get("title") or entry["title"])
         fields = (home or {}).get("fields") or {}
