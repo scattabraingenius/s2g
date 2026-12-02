@@ -5,7 +5,7 @@ Reads lyrics/songs.js and audio/tracks.js (already published) plus the catalog's
 studio/catalog.js. Only song-level facts and Suno take facts are written; Studio file paths, receipt paths and
 song-home paths stay off the public site (local mode reads them from the catalog server instead).
 """
-import argparse, datetime, json, re, unicodedata
+import argparse, datetime, hashlib, json, re, unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -14,9 +14,15 @@ DEFAULT_CATALOG = Path(r"D:\SYNCt\01 Studio\98 Working\Studio Track Catalog\data
 ALIASES = {
     "methoughthought": "thewakeofhellsbirth",
     "highhorse": "getoffyourhighhorse",
+    "exorcism": "ep2bexorcism",
 }
 UUID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 WRITERS = r"(?:cue|misc|cg|scatta|q|que|claude)"
+LEGACY_TAKE = re.compile(r"\s+(?:v\d+\.\d+|[cms]\d+\.\d+)$", re.I)
+PUBLISHED_LYRIC_IDS = {
+    ("getoffyourhighhorse", "a0fb513f3a917e95c59726d839e2ae9ffbdfe3d90f515bf7321839e8407e2e27"):
+        "suno-high-horse-v02-cue",
+}
 
 
 def window_json(path, name):
@@ -112,42 +118,110 @@ def display(title):
 def is_prompt(title):
     return bool(re.match(r"^\d{2}\s", title or "")) or tkey(title) == "beattastemap"
 
+def lyric_words(text):
+    text = " ".join((text or "").split())
+    content = re.sub(r"\[[^\]]*\]|\([^)]*\)", "", text)
+    return text if re.search(r"[^\W_]", content) and content.strip().lower().strip(".!") not in {
+        "instrumental", "no lyrics", "n/a", "none"
+    } else ""
 
-def build(songs_js, tracks_js, catalog_path):
+
+def vocal_text(take, clip):
+    v = take["versions"][0]
+    if v.get("type") != "Vocal" or instrumental_title(take["title"]) or clip_mode(clip).startswith("Instrumental"):
+        return ""
+    text = (v.get("suno") or {}).get("lyrics")
+    return (text if text is not None else v.get("lyrics") or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def build(songs_js, tracks_js, catalog_path, previous=None):
     lyric_songs = window_json(songs_js, "ALBUM_SONGS")
     takes = window_json(tracks_js, "ALBUM_SONGS")
     catalog = json.loads(Path(catalog_path).read_text(encoding="utf-8")) if catalog_path else {"songs": [], "clips": []}
+    sources = {"lyrics": window_str(songs_js, "ALBUM_BUILT"), "takes": window_str(tracks_js, "ALBUM_BUILT"),
+               "catalog": catalog.get("built", "")}
+    return build_data(lyric_songs, takes, catalog, sources, previous)
 
+
+def build_data(lyric_songs, takes, catalog, sources, previous=None):
     songs = {}
+    old_recordings = {stem for s in (previous or {}).get("songs", [])
+                      for stem in s.get("recordedLyrics", {})}
 
     def song(key, title):
         if key not in songs:
             songs[key] = {"key": key, "title": display(title), "lyrics": [], "cat": None, "bases": []}
         return songs[key]
 
-    by_slug = {}
+    by_slug, writing = {}, {}
     for s in lyric_songs:
         key = tkey(s["slug"])
         entry = song(key, s["title"])
         entry["lyrics"].append(s["slug"])   # e.g. Me, Though Thought and The Wake of Hell's Birth are one song
         by_slug[s["slug"]] = key
+        for v in s["versions"]:
+            for text in {lyric_words(v.get("lyrics")), lyric_words((v.get("suno") or {}).get("lyrics"))} - {""}:
+                writing.setdefault((key, text), []).append(v)
 
     take_song, take_ids = {}, set()
+    catalog_clips = {c["id"]: c for c in catalog.get("clips", []) if c.get("id")}
+    take_lyrics, recorded, candidate_redirects = {}, {}, {}
     for t in takes:
         v = t["versions"][0]
         tid = t["slug"]
         if not UUID.match(tid):
             raise ValueError(f"Invalid take id {tid}")
         take_ids.add(tid)
-        key = by_slug.get(v.get("lyricSlug") or "") or tkey(clean_title(t.get("baseTitle") or t["title"]))
-        entry = song(key, t.get("baseTitle") or t["title"])
         base = t.get("baseTitle") or t["title"]
+        original = tkey(clean_title(base))
+        clip = catalog_clips.get(tid, {})
+        recorded_text = "" if clip.get("trashed") else vocal_text(t, clip)
+        text = lyric_words(recorded_text)
+        key = by_slug.get(v.get("lyricSlug") or "") or original
+        stripped = LEGACY_TAKE.sub("", base)
+        if key == original and stripped != base and text:
+            candidates = [tkey(stripped), tkey("The " + stripped)]
+            exact = {k for k in candidates if (k, text) in writing}
+            if len(exact) == 1:
+                key = next(iter(exact))
+                candidate_redirects.setdefault(original, set()).add(key)
+        entry = song(key, base)
         if base not in entry["bases"]:
             entry["bases"].append(base)
         take_song[tid] = key
+        if text:
+            digest = hashlib.sha256(recorded_text.encode("utf-8")).hexdigest()
+            saved_stem = PUBLISHED_LYRIC_IDS.get((key, digest))
+            generated_stem = f"suno-{key}-{digest[:24]}"
+            if not saved_stem and generated_stem in old_recordings:
+                saved_stem = generated_stem
+            exact = writing.get((key, text), [])
+            if exact and not saved_stem:
+                target = next((x for x in exact if x["stem"] == v.get("lyricStem")), None)
+                if target is None:
+                    target = next((x for x in exact if x.get("writer") == v.get("writer")), exact[0])
+                take_lyrics[tid] = target["stem"]
+            else:
+                recorded.setdefault((key, saved_stem or generated_stem), []).append(tid)
+
+    redirects = {old: next(iter(targets)) for old, targets in candidate_redirects.items()
+                 if len(targets) == 1 and old not in songs}
+    for old, target in (previous or {}).get("songAliases", {}).items():
+        if target in songs and old not in songs:
+            redirects.setdefault(old, target)
+    redirects.update({old: key for old, key in ALIASES.items() if key in songs and old not in songs})
+    for (key, stem), ids in recorded.items():
+        songs[key].setdefault("recordedLyrics", {})[stem] = sorted(ids)
+        take_lyrics.update(dict.fromkeys(ids, stem))
+    file_kinds = {f["id"]: f.get("kind") for f in catalog.get("files", []) if f.get("id")}
 
     for c in catalog.get("songs", []):
-        key = ALIASES.get(c["id"], c["id"])
+        file_ids = c.get("file_ids") or []
+        if file_ids and not c.get("clip_ids") and not c.get("home") and all(
+            file_kinds.get(fid) == "raw_spellmap" for fid in file_ids
+        ):
+            continue
+        key = redirects.get(c["id"], ALIASES.get(c["id"], c["id"]))
         entry = song(key, c["title"])
         home = c.get("home") or None
         if c["id"] != key and entry["cat"] and entry["cat"]["id"] == key:
@@ -165,7 +239,7 @@ def build(songs_js, tracks_js, catalog_path):
             "packets": {"complete": c.get("complete_packets", 0), "incomplete": c.get("incomplete_packets", 0)},
             "home": {"status": fields.get("Status") or "", "chosenLyric": fields.get("Chosen lyric") or "",
                      "chosenAudio": fields.get("Chosen audio") or "", "next": fields.get("Next action") or ""} if home else None,
-            "suggestions": [{"key": ALIASES.get(x["id"], x["id"]), "title": display(x["title"]), "similarity": x.get("similarity")} for x in c.get("suggestions") or []],
+            "suggestions": [{"key": redirects.get(x["id"], ALIASES.get(x["id"], x["id"])), "title": display(x["title"]), "similarity": x.get("similarity")} for x in c.get("suggestions") or []],
             "updated": c.get("updated") or "",
             "archivedOnly": bool(c.get("archived_only")),
         }
@@ -173,7 +247,7 @@ def build(songs_js, tracks_js, catalog_path):
     clip_song = {}
     for c in catalog.get("songs", []):
         for cid in c.get("clip_ids") or []:
-            clip_song[cid] = ALIASES.get(c["id"], c["id"])
+            clip_song[cid] = redirects.get(c["id"], ALIASES.get(c["id"], c["id"]))
     clips = []
     deleted_by_song = {}
     for c in catalog.get("clips", []):
@@ -226,11 +300,18 @@ def build(songs_js, tracks_js, catalog_path):
     ordered = sorted(songs.values(), key=lambda s: (s["title"].lower(), s["key"]))
     return {
         "built": datetime.datetime.now().astimezone().isoformat(timespec="minutes"),
-        "sources": {"lyrics": window_str(songs_js, "ALBUM_BUILT"), "takes": window_str(tracks_js, "ALBUM_BUILT"), "catalog": catalog.get("built", "")},
+        "sources": sources,
         "songs": ordered,
         "takeSong": take_song,
+        "takeLyrics": take_lyrics,
+        "songAliases": redirects,
         "clips": clips,
     }
+
+
+def catalog_script(data):
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return "/* Generated by studio/build_studio.py. Song-level facts only; no Studio file paths. */\nwindow.STUDIO = " + text + ";\n"
 
 
 def main():
@@ -238,9 +319,11 @@ def main():
     parser.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG, help="Studio Track Catalog data/catalog.json")
     parser.add_argument("--out", type=Path, default=HERE / "catalog.js")
     args = parser.parse_args()
-    data = build(ROOT / "lyrics" / "songs.js", ROOT / "audio" / "tracks.js", args.catalog if args.catalog.is_file() else None)
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    args.out.write_text("/* Generated by studio/build_studio.py. Song-level facts only; no Studio file paths. */\nwindow.STUDIO = " + text + ";\n", encoding="utf-8")
+    if not args.catalog.is_file():
+        parser.error("Studio Track Catalog snapshot not found. Set --catalog to its data/catalog.json.")
+    previous = window_json(args.out, "STUDIO") if args.out.is_file() else None
+    data = build(ROOT / "lyrics" / "songs.js", ROOT / "audio" / "tracks.js", args.catalog, previous)
+    args.out.write_text(catalog_script(data), encoding="utf-8")
     songs = data["songs"]
     print(f"{len(songs)} songs ({sum(s['location']=='both' for s in songs)} written and on Suno, "
           f"{sum(s['location']=='local' and not s['prompt'] for s in songs)} written only, {sum(s['location']=='suno' for s in songs)} Suno only, "

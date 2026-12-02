@@ -83,7 +83,10 @@ async function open(browser, synthetic = false) {
       for (const t of newest.filter(t => studio.takeSong[t.slug] === key)) {
         const card = p.locator(`[data-wrap="${t.slug}"]`);
         assert(await card.isVisible(), 'A Nov 20 take must be visible from its Songs page');
-        assert(await card.getByText('Draft not linked', {exact:true}).isVisible());
+        assert(studio.takeLyrics[t.slug], 'A vocal take with text must link to a reviewable lyric');
+        assert.equal(await card.getByText('Draft not linked', {exact:true}).count(), 0);
+        const details = card.getByRole('button', {name:/Take details/});
+        if (await details.getAttribute('aria-expanded') === 'false') await details.click();
         assert(await card.getByText('Generation style', {exact:true}).isVisible());
         assert(await card.getByText('Suno lyrics', {exact:true}).isVisible());
         assert(await card.evaluate((el,id) => {
@@ -96,6 +99,16 @@ async function open(browser, synthetic = false) {
         assert(await card.isVisible(), 'Direct take URL opens the same card');
       }
     }
+    await p.goto(origin + '/studio/?song=familyphotosv31#lyrics');
+    assert.equal(await p.locator('h1').innerText(), 'Family Photos');
+    await p.locator('#lyricText').waitFor();
+    await p.goto(origin + '/studio/?song=wingswithoutwings#lyrics');
+    assert.match(await p.locator('.lyrics-pane .pane-head').innerText(), /Suno vocal takes/);
+    assert(await p.evaluate(() => {
+      const model = StudioModel.create({lyricSongs:LYRIC_SONGS, takeSongs:TAKE_SONGS, studio:STUDIO});
+      return model.songs.filter(s => !s.archived && !model.isInstrumental(s))
+        .every(s => model.versionsOf(s).some(v => StudioModel.hasWords(v.lyrics)));
+    }), 'Each active song card has lyrics in the current data');
     for (const t of horns) {
       await p.goto(origin + '/studio/?t=' + t.slug);
       assert(await p.locator(`[data-wrap="${t.slug}"] .score-in`).isVisible(), 'Ep1 Horns board take can be rated');

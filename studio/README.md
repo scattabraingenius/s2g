@@ -34,12 +34,18 @@ The first three use the old boards' exact record formats, so the old pages read 
 
 ## Updating the song index
 
-`catalog.js` joins `lyrics/songs.js`, `audio/tracks.js` and the Studio Track Catalog's `data/catalog.json` into one song list. Rebuild it after either board's data or the catalog changes:
+`catalog.js` joins `lyrics/songs.js`, `audio/tracks.js` and the Studio Track Catalog's `data/catalog.json` into one song list. The desktop catalog refresh inventories local writing and Suno recordings. The Board refresh uses that snapshot to update both board catalogs and the Studio index together.
+
+Use `scripts/sync-studio-boards.py` with `--studio`, `--catalog` and a `--private-dir` outside the repository. The default dry run writes a private report. Add `--write` to rebuild the lyric catalog, audio catalog, Studio index and offline cache in the checkout. Review the generated changes before publishing.
+
+When updating only the index, run:
 
     python studio/build_studio.py
     python scripts/refresh-board-cache.py
 
-Only song-level facts and Suno take facts are written. Studio file paths, song-home paths and receipt paths stay off the public site.
+The index links a vocal recording to a writing draft when the song identity and lyric text agree. Where no exact draft is available, the Lyrics tab uses the words from the existing Audio Board record. Matching vocal takes share one reviewable version. Its ID stays stable if one take is removed or a writing draft is imported later. The index stores references to the takes. Studio file paths, song-home paths and receipt paths stay off the public site.
+
+Check **Cleanup → Songs missing lyrics** for active song cards that still need a source. Cleanup also shows a notice if the lyric or audio catalog has been refreshed separately from the index.
 
 ## Local mode
 

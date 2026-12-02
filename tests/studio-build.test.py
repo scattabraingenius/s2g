@@ -107,6 +107,34 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(len(data["songs"]), 1)
         self.assertEqual(sorted(data["songs"][0]["lyrics"]), ["me-though-thought", "the-wake-of-hells-birth"])
 
+    def test_legacy_take_joins_only_when_title_and_lyric_agree(self):
+        lyrics = [{"slug": "the-draft", "title": "The Draft", "versions": [{"stem": "writing-v1", "lyrics": "Same words"}]}]
+        takes = [{"slug": T1, "title": "Draft M3.4", "versions": [{"type": "Vocal", "lyrics": "Same\nwords"}]},
+                 {"slug": T2, "title": "Draft v3.1", "versions": [{"type": "Vocal", "lyrics": "Different words"}]}]
+        data = self.build(lyrics, takes, {})
+        self.assertEqual(data["takeSong"], {T1: "thedraft", T2: "draftv31"})
+        self.assertEqual(data["songAliases"], {"draftm34": "thedraft"})
+        self.assertEqual(data["takeLyrics"][T1], "writing-v1")
+
+    def test_recorded_words_are_shared_and_keep_their_review_id(self):
+        takes = [{"slug": T1, "title": "Song v1_cue", "versions": [{"type": "Vocal", "lyrics": "Some words"}]},
+                 {"slug": T2, "title": "Song v1_cue", "versions": [{"type": "Vocal", "lyrics": "Some words"}]},
+                 {"slug": T3, "title": "Song v1_cue (Instrumental)", "versions": [{"type": "Vocal", "lyrics": "Style only"}]}]
+        data = builder.build_data([], takes, {}, {})
+        by_lyric = data["songs"][0]["recordedLyrics"]
+        stem, ids = next(iter(by_lyric.items()))
+        self.assertEqual(ids, [T1, T2])
+        self.assertNotIn("Some words", builder.catalog_script(data))
+        self.assertNotIn(T3, data["takeLyrics"])
+        writing = [{"slug": "song", "title": "Song", "versions": [{"stem": "studio-v1", "lyrics": "Some words"}]}]
+        rebuilt = builder.build_data(writing, takes[1:], {}, {}, data)
+        self.assertEqual(rebuilt["takeLyrics"], {T2: stem})
+
+    def test_analysis_export_does_not_create_a_song(self):
+        catalog = {"songs": [{"id": "results", "title": "Results", "file_ids": ["file:analysis"]}],
+                   "files": [{"id": "file:analysis", "kind": "raw_spellmap"}]}
+        self.assertEqual(self.build([], [], catalog)["songs"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

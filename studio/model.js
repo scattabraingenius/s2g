@@ -74,33 +74,47 @@
         type:v.type === "Stem" ? "Stem" : evidence || v.type || "Vocal", stem:s.slug, title:s.title, baseTitle:s.baseTitle || intent?.base || s.title};
     }
 
-    // These two vocal takes have identical Suno lyrics and no matching Studio writing packet.
-    const highHorseSlug = "high-horse";
-    const highHorseTakeIds = ["03b2035d-2dd1-485e-8372-0e316f2fee12", "a1ea0487-d1f6-41ef-b650-35935c340f94"];
-    const highHorseTakes = highHorseTakeIds.map(id => takes[id]).filter(Boolean);
-    const highHorseLyrics = highHorseTakes[0]?.suno?.lyrics ?? highHorseTakes[0]?.lyrics;
-    if (lyricBySlug[highHorseSlug] && hasWords(highHorseLyrics)) {
-      const song = lyricBySlug[highHorseSlug];
-      const version = {stem:"suno-high-horse-v02-cue", slug:highHorseSlug, version:2, writer:"Cue",
-        session:"Suno vocal takes", title:song.title, lyrics:highHorseLyrics};
-      lyricBySlug[highHorseSlug] = {...song, versions:[...song.versions, version]};
-      versionByStem[version.stem] = version;
-      for (const take of highHorseTakes) {
-        if ((take.suno?.lyrics ?? take.lyrics) === highHorseLyrics) take.lyricStem = version.stem;
-      }
-    }
-
-    const songs = studio.songs.map(s => ({...s, takeIds:[], clips:[]}));
+    const songs = studio.songs.map(s => ({...s, lyrics:[...(s.lyrics || [])], takeIds:[], clips:[]}));
     const bySong = Object.fromEntries(songs.map(s => [s.key, s]));
+    for (const [alias, key] of Object.entries(studio.songAliases || {})) {
+      if (bySong[key]) (bySong[key].aliases ??= []).push(alias);
+    }
     const songOfTake = {};
     for (const [id, key] of Object.entries(studio.takeSong || {})) {
       if (!takes[id] || !bySong[key]) continue;
       bySong[key].takeIds.push(id); songOfTake[id] = key;
     }
     for (const c of studio.clips || []) if (bySong[c.song]) bySong[c.song].clips.push(c);
-    const songOfSlug = {};
+    const songOfSlug = {...studio.songAliases};
+    for (const s of songs) {
+      const versions = [];
+      const slug = s.lyrics[0] || s.key;
+      for (const [stem, ids] of Object.entries(s.recordedLyrics || {})) {
+        const take = ids.map(id => takes[id]).find(t => t && songOfTake[t.stem] === s.key);
+        const lyrics = String(take?.suno?.lyrics ?? take?.lyrics ?? "").replace(/\r\n?/g, "\n");
+        if (!hasWords(lyrics)) continue;
+        const version = Number(take.packetVersion) || 0;
+        const writer = take.writer || "Unknown";
+        const versionLabel = version ? "" : `Suno recording · ${writer}`;
+        const entry = {stem, slug, version, versionLabel, writer, recorded:true, session:"Suno vocal takes",
+          title:s.title, lyrics, suno:{...take.suno, title:s.title, lyrics}};
+        versions.push(entry);
+        versionByStem[stem] = entry;
+      }
+      if (!versions.length) continue;
+      const previous = lyricBySlug[slug];
+      lyricBySlug[slug] = {slug, title:s.title, ...previous, versions:[...(previous?.versions || []), ...versions]};
+      if (!previous) s.lyrics.push(slug);
+    }
+    for (const [id, stem] of Object.entries(studio.takeLyrics || {})) {
+      const version = versionByStem[stem];
+      if (takes[id] && version && bySong[songOfTake[id]]?.lyrics.includes(version.slug)) {
+        takes[id].lyricStem = stem;
+        takes[id].lyricSlug = version.slug;
+        takes[id].match = version.recorded ? "Lyrics from the Suno recording" : "Exact text match to a Studio draft";
+      }
+    }
     for (const s of songs) for (const slug of s.lyrics || []) songOfSlug[slug] = s.key;
-    if (songOfSlug[highHorseSlug]) songOfSlug.highhorse = songOfSlug[highHorseSlug];
     for (const s of songs) {
       s.takeIds.sort((a, b) => (takes[b].createdAt || "").localeCompare(takes[a].createdAt || "") || takes[a].title.localeCompare(takes[b].title));
       s.writers = writersOf(s);
@@ -145,6 +159,7 @@
     // Compact chip label: "v05 Cue", "v00 full Scatta", "Anchor Cue", "Unthings Lyric Book Misc".
     function shortVersionLabel(v, songTitle = "") {
       if (v.custom) return v.label || "My copy";
+      if (v.recorded) return v.version ? `Suno v${v.version} ${v.writer}` : `Suno · ${v.writer}`;
       if (!v.versionLabel) return `v${String(v.version).padStart(2, "0")} ${v.writer}`;
       const m = /\bv(\d+[a-z]?(?:\.\d+)?(?:\s(?:full|short|alt|edit))?)\b/i.exec(v.versionLabel);
       if (m) return `v${m[1]} ${v.writer}`;

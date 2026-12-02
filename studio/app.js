@@ -73,10 +73,14 @@
   const lyricRating = stem => stores.lyric().ratings[stem] || {};
   const takeRating = stem => stores.audio().ratings?.[stem] || {};
   const plan = () => stores.planner();
-  const decision = key => stores.studio().songs[key] || {};
+  const decision = key => {
+    const state = stores.studio();
+    if (state.songs[key] || state._sync?.records?.[StudioSync.keyOf("song", key)]) return state.songs[key] || {};
+    return (M.bySong[key]?.aliases || []).map(alias => state.songs[alias]).find(Boolean) || {};
+  };
   const songStatus = s => decision(s.key).status || "needs_review";
   function saveSong(key, values) {
-    stores.setSong(key, values);
+    stores.setSong(key, {...decision(key), ...values});
     if (L.enabled) L.mirrorDecision(M.bySong[key]?.cat?.id, decision(key));
   }
   const gone = stem => !!plan().considered?.[stem]?.delDone;
@@ -86,7 +90,7 @@
   const typeOk = stem => isStem(stem) ? ui.showStems : ["all", "listen", "Stem"].includes(ui.takeType) || (M.takes[stem]?.type || "Vocal") === ui.takeType;
   const stemCount = () => Object.values(M.takes).filter(t => t.type === "Stem").length;
   const versionsOf = s => M.versionsOf(s, stores.lyric().custom || {});
-  const textOf = v => v ? (v.custom ? (v.suno?.lyrics ?? v.lyrics ?? "") : (v.lyrics || "")) : "";
+  const textOf = v => v ? (v.custom ? (v.suno?.lyrics ?? v.lyrics ?? "") : (v.lyrics || v.suno?.lyrics || "")) : "";
   const dur = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
   const scoreClass = n => n == null || n === "" ? "" : n >= 80 ? "hi" : n >= 50 ? "mid" : "";
   function bestScore(s) {
@@ -368,7 +372,7 @@
   }
   function versionChips(s, versions, current) {
     if (isInstrumental(s)) return versions.length > 1 ? chipsHtml(s, versions, current, "Prompt versions") : "";
-    if (!versions.length) return `<div class="empty-note">No lyric versions on the Lyric Board for this song yet.${s.cat?.versions?.length ? " The Studio has " + esc(s.cat.versions.join(", ")) + "." : ""}</div>`;
+    if (!versions.length) return `<div class="empty-note">No reviewable lyrics in the current Studio or Suno board data.${s.cat?.versions?.length ? " Check the Studio files for " + esc(s.cat.versions.join(", ")) + "." : ""}</div>`;
     return chipsHtml(s, versions, current, "Lyric versions");
   }
   function chipsHtml(s, versions, current, label) {
@@ -563,11 +567,19 @@
   // ---------- Cleanup and Sessions additions ----------
   function renderCleanupExtras() {
     const c = M.songs.filter(s => !s.prompt), local = c.filter(s => s.location === "local"), fresh = c.filter(s => s.newTakes);
+    const lyricGaps = c.filter(s => !s.archived && !isInstrumental(s) &&
+      (s.takeIds.some(id => M.takes[id].reportedType === "Vocal") || s.cat?.files) &&
+      !versionsOf(s).some(v => M.hasWords(textOf(v))));
+    const stale = window.STUDIO.sources.lyrics !== (window.LYRIC_BUILT || "") ||
+      window.STUDIO.sources.takes !== (window.TAKES_BUILT || "");
     const pairs = [], seen = new Set();
     for (const s of c) for (const x of s.cat?.suggestions || []) { const id = [s.key, x.key].sort().join("|"); if (M.bySong[x.key] && !seen.has(id)) { seen.add(id); pairs.push([s, M.bySong[x.key], x.similarity]); } }
     const songBtn = s => `<button class="linkish" data-song="${esc(s.key)}">${esc(s.title)}</button>`;
     const counted = list => Object.entries(list.reduce((n, x) => (n[x.title] = (n[x.title] || 0) + 1, n), {})).map(([t, n]) => esc(t) + (n > 1 ? " ×" + n : "")).join(" · ");
     $("cleanupExtras").innerHTML = `
+      ${stale ? '<p class="callout quiet">The song index and the lyric or take catalog are from different refreshes. Rebuild the Studio Board index.</p>' : ""}
+      <h2>Songs missing lyrics <small>${lyricGaps.length}</small></h2>
+      <ul class="gap-list">${lyricGaps.map(s => `<li>${songBtn(s)}</li>`).join("") || "<li>None</li>"}</ul>
       <h2>On Suno, not on the board yet <small>${fresh.reduce((n, s) => n + s.newTakes, 0)} takes, ${fresh.length} songs</small></h2>
       <p class="hint">These takes were active in the Suno snapshot and are waiting for a board sync.</p>
       <ul class="gap-list">${fresh.map(s => `<li>${songBtn(s)} <span class="badge new">${s.newTakes} new</span><small>${counted(M.newClips(s))}</small></li>`).join("")}</ul>
