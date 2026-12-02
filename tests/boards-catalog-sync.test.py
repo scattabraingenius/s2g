@@ -75,6 +75,9 @@ class CatalogSyncTest(unittest.TestCase):
         take = sync.read_js(self.repo/'audio/tracks.js')[0]['versions'][0]
         self.assertEqual(take['lyricStem'], 'legacy-song-v1')
         self.assertEqual(take['packetVersion'], '1')
+        index = sync.read_js(self.repo/'studio/catalog.js', 'STUDIO')
+        self.assertEqual(index['takeLyrics'], {self.cid: 'legacy-song-v1'})
+        self.assertEqual(set(index['sources'].values()), {self.dataset['built']})
         clear = next(s for s in songs if s['slug']=='clear')
         self.assertTrue(clear['versions'][0]['versionLabel'].startswith('v01b Cue'))
         self.assertEqual(len(r['duplicates']), 1)

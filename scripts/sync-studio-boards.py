@@ -17,7 +17,8 @@ import runpy
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
-instrumental_title = runpy.run_path(str(ROOT/'studio/build_studio.py'))['instrumental_title']
+STUDIO_INDEX = runpy.run_path(str(ROOT/'studio/build_studio.py'))
+instrumental_title = STUDIO_INDEX['instrumental_title']
 PACKET = re.compile(r'^(?P<slug>.+?)_v(?P<version>[^_]+)_(?P<writer>[^_]+)_lyrics(?P<variant>.*)\.md$', re.I)
 ALIASES = {'horns': 'ep1-horns', 'exorcism': 'ep2b-exorcism',
            'me-though-thought-the-wake-of-hells-birth': 'the-wake-of-hells-birth'}
@@ -339,6 +340,10 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     for name, data in [('ALBUM_BUILT', dataset['built']), ('ALBUM_SESSIONS', aus), ('ALBUM_SONGS', audio)]:
         audio_js += encode_js(name, data)
     links_js = encode_js('LYRIC_AUDIO_COUNTS', {k: len(v) for k, v in review_links.items()})
+    index_path = ROOT/'studio/catalog.js'
+    previous_index = read_js(index_path, 'STUDIO') if index_path.is_file() else None
+    index = STUDIO_INDEX['build_data'](lyrics, audio, dataset,
+                                      dict.fromkeys(('lyrics', 'takes', 'catalog'), dataset['built']), previous_index)
     # Verify sources have not changed while preparing the update.
     for rel, digest in inputs.items():
         if hashlib.sha256((studio/rel).read_bytes()).hexdigest() != digest:
@@ -350,17 +355,20 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
                   lyric_versions_added=sorted(set(by_id)-original_ids), audio_added=sorted(set(clips)-set(old_audio)), audio_removed=sorted(set(old_audio)-set(clips)),
                   audio_changed=sorted(s['slug'] for s in audio if s['slug'] in old_audio and s != old_audio[s['slug']]),
                   unmatched_titles=sorted(set(unmatched_titles)), unmatched_versions=sorted(set(unmatched_versions)),
+                  studio_recorded_lyric_versions=sum(len(s.get('recordedLyrics', {})) for s in index['songs']),
                   duplicates=duplicates, excluded_working_drafts=excluded, rule_flags=flags, source_hashes=inputs,
                   coverage=coverage, existing_lyric_ids_preserved=len(original_ids))
     private_dir.mkdir(parents=True, exist_ok=True)
     (private_dir/'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     if write:
-        for rel, content in [('lyrics/songs.js', lyric_js), ('audio/tracks.js', audio_js), ('lyrics/audio-links.js', links_js)]:
+        for rel, content in [('lyrics/songs.js', lyric_js), ('audio/tracks.js', audio_js), ('lyrics/audio-links.js', links_js),
+                             ('studio/catalog.js', STUDIO_INDEX['catalog_script'](index))]:
             path = ROOT/rel
             backup = private_dir/'before'/rel
             backup.parent.mkdir(parents=True, exist_ok=True)
-            if not backup.exists():
+            if path.exists() and not backup.exists():
                 backup.write_bytes(path.read_bytes())
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding='utf-8', newline='\n')
         runpy.run_path(str(ROOT/'scripts/refresh-board-cache.py'), run_name='__main__')
     print(json.dumps({k: v for k, v in report.items() if k not in {'source_hashes', 'coverage', 'duplicates', 'excluded_working_drafts', 'audio_removed', 'audio_added', 'audio_changed', 'lyric_versions_added', 'lyric_songs_changed', 'rule_flags'}}, ensure_ascii=True))
