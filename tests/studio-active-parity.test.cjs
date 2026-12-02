@@ -109,6 +109,8 @@ async function open(browser, synthetic = false) {
       return model.songs.filter(s => !s.archived && !model.isInstrumental(s))
         .every(s => model.versionsOf(s).some(v => StudioModel.hasWords(v.lyrics)));
     }), 'Each active song card has lyrics in the current data');
+    await p.goto(origin + '/studio/?view=cleanup');
+    await p.locator('#cleanupExtras h2').filter({hasText:/Songs missing lyrics\s*0/}).waitFor();
     for (const t of horns) {
       await p.goto(origin + '/studio/?t=' + t.slug);
       assert(await p.locator(`[data-wrap="${t.slug}"] .score-in`).isVisible(), 'Ep1 Horns board take can be rated');
