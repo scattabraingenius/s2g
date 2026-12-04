@@ -1,13 +1,47 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const w=require('../dash/usage-widgets.js');
 const now=Date.parse('2026-11-06T16:00:00Z');
-test('Antigravity is optional and shows separate remaining quota windows without guessing',()=>{
- const sample={observedAt:new Date(now).toISOString(),windows:{weekly:{remainingPercent:84.5,resetsAt:'2026-11-11T10:40:42Z'},fiveHour:{remainingPercent:0}}};
- const tile=w.antigravityTile(sample,now);
- assert.match(tile,/shared Gemini pool/);assert.match(tile,/84.5% left/);assert.match(tile,/>0% left/);assert.match(tile,/Reset unavailable/);
- assert.equal(w.antigravityTile(null,now),'');assert.doesNotMatch(w.antigravityTile(sample,now,true),/% left/);
- assert.match(w.antigravityTile(sample,now+1800001),/Stale reading/);
- sample.windows.weekly.resetsAt = sample.observedAt;
- assert.match(w.antigravityTile(sample,now),/Reset due/);assert.doesNotMatch(w.antigravityTile(sample,now),/84.5% left/);
+const antigravitySample={observedAt:new Date(now).toISOString(),windows:{
+ weekly:{remainingPercent:84.5,resetsAt:'2026-11-11T10:40:42Z'},
+ fiveHour:{remainingPercent:62,resetsAt:'2026-11-06T18:00:00Z'}
+}};
+test('Antigravity uses a weekly headline, reset and used bar with a separate five-hour meter',()=>{
+ const tile=w.antigravityTile(antigravitySample,now);
+ assert.match(tile,/shared Gemini pool/);
+ assert.match(tile,/class="big">84\.5%<small> left<\/small><\/div>\s*<div class="reset">Resets [^<]+ · in [^<]+/);
+ assert.match(tile,/class="pbar " role="img" aria-label="15\.5% used"><div class="fill" style="width:15\.5%"/);
+ assert.match(tile,/class="pbar-cap"><span>used 15\.5%/);
+ assert.match(tile,/class="mini"><div class="mini-row"><span><b>Five-hour<\/b> 38% used<\/span><span>resets [^<]+/);
+ assert.match(tile,/class="pbar thin" role="img" aria-label="38% used"><div class="fill" style="width:38%"/);
+ assert.doesNotMatch(tile,/class="tick"|Budget|forecast/i);
+});
+test('A measured 0% left is shown as 100% used, even when reset time is unavailable',()=>{
+ const zero={...antigravitySample,windows:{weekly:{remainingPercent:0},fiveHour:{remainingPercent:0}}};
+ const tile=w.antigravityTile(zero,now);
+ assert.match(tile,/class="big">0%<small> left/);
+ assert.match(tile,/class="reset">Reset unavailable/);
+ assert.equal((tile.match(/aria-label="100% used"/g)||[]).length,2);
+});
+test('Antigravity hides percentages and bars for absent, stale, expired and failed readings',()=>{
+ const expired={...antigravitySample,windows:{
+  weekly:{...antigravitySample.windows.weekly,resetsAt:antigravitySample.observedAt},
+  fiveHour:{...antigravitySample.windows.fiveHour,resetsAt:antigravitySample.observedAt}
+ }};
+ for(const [tile,reason] of [
+  [w.antigravityTile(null,now),/no reading/],
+  [w.antigravityTile({observedAt:antigravitySample.observedAt,windows:{}},now),/no reading/],
+  [w.antigravityTile(antigravitySample,now+1800001),/stale reading/],
+  [w.antigravityTile(antigravitySample,now-60001),/stale reading/],
+  [w.antigravityTile(expired,now),/reset due/],
+  [w.antigravityTile(antigravitySample,now,true),/feed unavailable/]
+ ]){
+  assert.match(tile,reason);
+  assert.match(tile,/Weekly quota unavailable/);
+  assert.match(tile,/Five-hour<\/b> quota unavailable/);
+  assert.doesNotMatch(tile,/%|class="pbar/);
+ }
+ const partial=w.antigravityTile({...expired,windows:{...expired.windows,fiveHour:antigravitySample.windows.fiveHour}},now);
+ assert.match(partial,/Weekly quota unavailable · reset due/);
+ assert.match(partial,/class="pbar thin"/);
 });
 const win={key:'secondary',label:'Weekly',usedPercent:32,windowMinutes:10080,resetsAt:'2026-11-11T10:40:42Z',pace:{deltaPercent:1}};
 const p={id:'codex',name:'Codex',updatedAt:'2026-11-06T15:55:00Z',windows:[win]};
