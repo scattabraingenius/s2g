@@ -9,7 +9,13 @@
   const title = get('Title'), done = get('Done'), undo = get('Undo'), add = get('Add');
   const form = get('Form'), input = get('Input'), details = get('Details');
   const summary = get('Summary'), list = get('List'), empty = get('Empty'), status = get('Status');
-  let adding = false, busy = false, writable = false;
+  let adding = false, busy = false, writable = false, quiet = 0;
+  // Confirmations fade so the strip returns to one calm line.
+  function say(message) {
+    status.textContent = message;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { status.textContent = ''; }, 6000);
+  }
   const valid = t => t && typeof t.id === 'string' && typeof t.title === 'string' && t.title.length <= 120;
   function read() {
     const raw = localStorage.getItem(key);
@@ -73,34 +79,45 @@
       const result = navigator.locks ? await navigator.locks.request(key, commit) : commit();
       if (!result) {
         refresh();
-        status.textContent = 'Tasks changed in another tab.';
+        say('Tasks changed in another tab.');
         return;
       }
       onSave?.();
       paint(result);
-      status.textContent = message;
+      say(message);
       after?.(result);
     } catch {
-      status.textContent = 'Couldn’t save. Nothing was changed.';
+      say('Couldn’t save. Nothing was changed.');
     } finally { busy = false; }
   }
+  // After a list row is completed or restored, keep keyboard and screen-reader users in the list.
+  const rowButton = index => list.children[index]?.querySelector('button');
   function finish(id, fromList) {
     if (!id) return;
+    let removed = -1;
     mutate(s => {
       const index = s.open.findIndex(task => task.id === id);
       if (index < 0) return null;
+      removed = index;
       const [task] = s.open.splice(index, 1);
       return {...s, last: {task, index}};
-    }, 'Task completed.', () => (fromList ? summary : undo).focus());
+    }, 'Task completed.', () => {
+      const target = fromList && details.open
+        ? rowButton(removed) || rowButton(removed - 1) || summary
+        : undo;
+      target.focus();
+    });
   }
   done.addEventListener('click', () => finish(done.dataset.id, false));
   undo.addEventListener('click', () => {
     const id = undo.dataset.id;
+    let restored = -1;
     mutate(s => {
       if (!s.last || s.last.task.id !== id) return null;
-      s.open.splice(s.last.index, 0, s.last.task);
+      restored = Math.min(s.last.index, s.open.length);
+      s.open.splice(restored, 0, s.last.task);
       return {...s, last: null};
-    }, 'Task restored.', () => (details.open ? summary : done).focus());
+    }, 'Task restored.', () => (details.open ? rowButton(restored) || summary : done).focus());
   });
   add.addEventListener('click', () => {
     adding = !adding;
