@@ -320,18 +320,33 @@ function tokenChart(model,W=600){
 }
 
 // A quota-only tile. No inferred window start, pace, forecast or Gemini app usage.
+function antigravityWindow(w,now,unavailable){
+ if(unavailable)return {reason:unavailable};
+ const end=when(w?.resetsAt),left=w?.remainingPercent;
+ if(end&&end<=now)return {reason:'reset due · waiting for a fresh reading'};
+ if(!pct(left))return {reason:'no reading'};
+ return {end,left,used:Number((100-left).toFixed(2))};
+}
+function quotaBar(used,cls=''){
+ return `<div class="pbar ${cls}" role="img" aria-label="${used}% used"><div class="fill" style="width:${used}%"></div></div>`;
+}
 function antigravityTile(data,now=Date.now(),failed=false){
- if(data==null)return '';
- const t=when(data.observedAt),stale=!!t&&(now-t>1800000||t>now+60000);
- const quality=failed?'Feed unavailable':stale?'Stale reading':t?`Read ${fmtWhen(t)}`:'Reading unavailable';
- let html=`<article class="rw-prov" data-provider="antigravity" style="--pc:#9eecc9"><div class="prov-top"><span class="pname"><i></i>Antigravity <span>shared Gemini pool</span></span></div><p class="reset">${esc(quality)}</p>`;
- for(const [key,label] of [['weekly','Weekly'],['fiveHour','Five-hour']]){
-  const w=data.windows?.[key],n=w?.remainingPercent,end=when(w?.resetsAt),expired=!!end&&end<=now;
-  const show=!!t&&!stale&&!failed&&!expired&&pct(n);
-  const reset=failed||stale||!t||!end?'Reset unavailable':expired?'Reset due · waiting for a fresh reading':`Resets ${fmtWhen(end)}`;
-  html+=`<div class="mini"><div class="mini-row"><b>${label}</b><span>${show?`${n}% left`:'Unavailable'}</span></div><div class="reset">${esc(reset)}</div></div>`;
- }
- return html+'</article>';
+ const observedAt=when(data?.observedAt);
+ const stale=observedAt&&(now-observedAt>1800000||observedAt>now+60000);
+ const unavailable=failed?'feed unavailable':!observedAt?'no reading':stale?'stale reading':'';
+ const weekly=antigravityWindow(data?.windows?.weekly,now,unavailable);
+ const session=antigravityWindow(data?.windows?.fiveHour,now,unavailable);
+ const weeklyQuota=weekly.reason
+  ? `<div class="empty">Weekly quota unavailable · ${weekly.reason}</div>`
+  : `<div class="big">${weekly.left}%<small> left</small></div>
+     <div class="reset">${weekly.end?`Resets ${esc(fmtWhen(weekly.end))} · in ${span$(weekly.end-now)}`:'Reset unavailable'}</div>
+     ${quotaBar(weekly.used)}<div class="pbar-cap"><span>used ${weekly.used}%</span></div>`;
+ const sessionQuota=session.reason
+  ? `<div class="mini-row"><span><b>Five-hour</b> quota unavailable · ${session.reason}</span></div>`
+  : `<div class="mini-row"><span><b>Five-hour</b> ${session.used}% used</span><span>${session.end?`resets ${esc(fmtClock(session.end))}`:'reset unavailable'}</span></div>
+     ${quotaBar(session.used,'thin')}`;
+ return `<article class="rw-prov" data-provider="antigravity" style="--pc:#9eecc9"><div class="prov-top"><span class="pname"><i></i>Antigravity <span>weekly</span></span><span class="reset">shared Gemini pool</span></div>
+  ${weeklyQuota}<div class="mini">${sessionQuota}</div></article>`;
 }
 
 const api={esc,colors,valid,pct,left,when,rounded,status,quota,points,graph,windowRows,money,tokens,costChart,card,countdown,

@@ -221,18 +221,19 @@ function renderUsage(){
   if(typeof G?.usageModel !== "function") return;
   usageModel = G.usageModel(feed, now, !!feedError);
   const show = usageShow();
-  const antigravity = show === 'both' && typeof G.antigravityTile === 'function' ? G.antigravityTile(feed?.antigravity, now, !!feedError) : '';
+  const antigravity = show === 'both' && (feed || feedError) && typeof G.antigravityTile === 'function' ? G.antigravityTile(feed?.antigravity, now, !!feedError) : '';
+  const tiles = $('usageTiles');
+  tiles.classList.toggle('single', show !== "both" || usageModel.ids.length + Number(!!antigravity) < 2);
   for(const b of document.querySelectorAll?.("[data-show]") || []) b.setAttribute("aria-pressed", String(b.dataset.show === show));
   if(!usageModel.ready){
     $('usageVerdict').textContent = feedError ? 'Usage feed unavailable. Try Refresh.' : feed ? 'No provider data in the feed.' : 'Loading usage…';
     for(const id of ['runway','runwayLegend','usageInsights','dailyChart','tokenChart']) $(id).innerHTML = '';
-    $('usageTiles').innerHTML = antigravity;
+    tiles.innerHTML = antigravity;
     return;
   }
   $('usageVerdict').innerHTML = G.verdict(usageModel);
   drawRunway();
-  $('usageTiles').innerHTML = usageModel.ids.filter(id => show === "both" || show === id).map(id => G.tile(usageModel, id)).join('') + antigravity;
-  $('usageTiles').classList.toggle('single', show !== "both" || usageModel.ids.length + Number(!!antigravity) < 2);
+  tiles.innerHTML = usageModel.ids.filter(id => show === "both" || show === id).map(id => G.tile(usageModel, id)).join('') + antigravity;
   $('usageInsights').innerHTML = G.insightsHtml(usageModel);
   $('dailyChart').innerHTML = G.dailyChart(usageModel, widthOf('dailyChart'));
   $('tokenChart').innerHTML = G.tokenChart(usageModel, widthOf('tokenChart'));
