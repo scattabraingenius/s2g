@@ -49,6 +49,28 @@ body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 .chip{font:inherit;font-size:12px;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:3px 10px;cursor:pointer}
 .chip:hover{color:var(--ink)}
 
+/* Task strip stays in view without changing the user's saved card order. */
+.up-next{margin-bottom:14px;padding:10px 16px;border:1px solid #59417c;border-radius:16px;background:linear-gradient(105deg,#26183c,var(--card) 72%);min-width:0}
+.up-next [hidden],.up-next[hidden],.up-next-status:empty{display:none}
+.up-next-row,.up-next-actions,.up-next-form{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.up-next h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--signal-dim);margin:0}
+#upNextTitle{flex:1;min-width:9ch;margin:0;font-weight:650;overflow-wrap:anywhere}
+.up-next .chip,.up-next input{min-height:44px}
+.up-next .chip{color:var(--ink);padding:0 12px}
+.up-next .up-next-done{background:#243c33;color:#baf1d5;border-color:#467a64;font-weight:700}
+.up-next-form{margin-top:8px}
+.up-next input{font:inherit;flex:1;min-width:0;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
+.up-next-form small{flex-basis:100%;color:var(--muted);font-size:12px}
+.up-next :focus-visible{outline:2px solid var(--signal-dim);outline-offset:2px}
+.up-next details{margin-top:6px}
+.up-next summary{color:var(--signal-dim);cursor:pointer;width:fit-content;padding:10px 0;min-height:44px;font-size:14px}
+.up-next ul{margin:0;padding:0;list-style:none}
+.up-next li{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
+.up-next li span{min-width:0;overflow-wrap:anywhere}
+.up-next-status,.up-next #upNextEmpty{margin:4px 0 0;color:var(--muted);font-size:13px}
+@media(max-width:570px){.up-next h2{flex-basis:100%}.up-next-row{gap:8px}}
+@media print{.up-next{display:none}}
+
 /* Clock */
 /* The clock fills its tile: the time scales with the tile's own width and height. */
 .clock{display:flex;align-items:center;justify-content:center;container-type:size;padding:12px 14px}
