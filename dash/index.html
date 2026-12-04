@@ -10,7 +10,7 @@
 <meta name="application-name" content="SB2G Dashboard">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261112-clock1">
+<link rel="stylesheet" href="dashboard.css?v=20261203-upnext2">
 </head>
 <body>
 <div class="wrap">
@@ -25,6 +25,29 @@
     </div>
   </header>
   <div class="layout-bar" id="layoutBar" hidden></div>
+
+  <section class="up-next" id="upNext" aria-labelledby="upNextHeading" hidden>
+    <div class="up-next-row">
+      <h2 id="upNextHeading">Up next</h2>
+      <p id="upNextTitle" dir="auto" aria-live="polite"></p>
+      <div class="up-next-actions">
+        <button type="button" class="chip up-next-done" id="upNextDone" hidden>✓ Done</button>
+        <button type="button" class="chip" id="upNextUndo" hidden>Undo</button>
+        <button type="button" class="chip" id="upNextAdd" aria-controls="upNextForm" aria-expanded="false" hidden>+ Add</button>
+      </div>
+    </div>
+    <form id="upNextForm" class="up-next-form" hidden>
+      <input id="upNextInput" type="text" aria-label="Next action" aria-describedby="upNextHelp" placeholder="What’s the next action?" maxlength="120" required autocomplete="off">
+      <button class="chip" type="submit">Add task</button>
+      <small id="upNextHelp">On this browser only. Other people using this browser can see it.</small>
+    </form>
+    <details id="upNextDetails" hidden>
+      <summary id="upNextSummary">All tasks</summary>
+      <ul id="upNextList"></ul>
+      <p id="upNextEmpty" hidden>No open tasks.</p>
+    </details>
+    <p id="upNextStatus" class="up-next-status" role="status"></p>
+  </section>
 
   <main class="grid">
     <section class="tile clock" data-card="clock" aria-label="Clock">
@@ -94,5 +117,6 @@
 <script src="layout.js?v=20261112-clock1"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
 <script src="dashboard.js?v=20261203-antigravity2"></script>
+<script src="up-next.js?v=20261203-upnext2"></script>
 </body>
 </html>
