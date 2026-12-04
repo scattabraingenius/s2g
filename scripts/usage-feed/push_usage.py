@@ -9,12 +9,13 @@ short it only pushes when the numbers changed or HEARTBEAT has passed since the 
   push_usage.py            fetch, record and push
   push_usage.py --dry-run  fetch and print the payload, change nothing
 """
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("GRIND_USAGE_HOME", Path.home() / "Library/Application Support/GrindUsage"))
 CONFIG = STATE_DIR / "config.json"    # {"gist_id": "..."}
+PUBLIC_ANTIGRAVITY = STATE_DIR / "publish-antigravity"  # explicit per-install opt-in
 STATE = STATE_DIR / "state.json"      # history and the last pushed payload
 CODEXBAR = os.environ.get("CODEXBAR", "/opt/homebrew/bin/codexbar")
 GH = os.environ.get("GH", "/opt/homebrew/bin/gh")
@@ -113,6 +114,47 @@ def sample_of(providers):
             for p in providers if p.get("windows")}
 
 
+def antigravity_windows(raw):
+    """Allowlist the shared Gemini group. Never forward the envelope or error text."""
+    try:
+        cmd = raw["command"]
+        if cmd["name"] != "usage":
+            return {}
+        groups = [g for g in cmd["data"]["groups"] if isinstance(g, dict) and g.get("name") == "Gemini Models"]
+        if len(groups) != 1 or not isinstance(groups[0]["buckets"], list):
+            return {}
+    except (KeyError, TypeError):
+        return {}
+    windows = {}
+    for key, label in (("weekly", "Weekly Limit Remaining"), ("fiveHour", "Five Hour Limit Remaining")):
+        rows = [b for b in groups[0]["buckets"] if isinstance(b, dict) and b.get("name") == label]
+        if len(rows) != 1:
+            continue
+        n = rows[0].get("remaining_fraction")
+        if not isinstance(n, (int, float)) or isinstance(n, bool) or not 0 <= n <= 1:
+            continue
+        reset = rows[0].get("reset_time")
+        try:
+            if not isinstance(reset, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z", reset) or reset.startswith("1970-"):
+                raise ValueError
+            parse_iso(reset)
+        except ValueError:
+            reset = None
+        windows[key] = {"remainingPercent": round(n * 100, 2), "resetsAt": reset}
+    return windows
+
+
+def fetch_antigravity():
+    try:
+        out = subprocess.run([str(Path.home() / ".local/bin/agy"), "usage", "--json"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             timeout=30, check=True, cwd=STATE_DIR)
+        windows = antigravity_windows(json.loads(out.stdout))
+    except (ValueError, OSError, subprocess.SubprocessError):
+        windows = {}
+    return {"observedAt": now_iso(), "windows": windows} if windows else {"windows": {}}
+
+
 def main():
     dry = "--dry-run" in sys.argv
     raw = fetch()
@@ -136,11 +178,16 @@ def main():
                               for p in providers}})
 
     payload = {"v": 2, "checkedAt": now_iso(), "providers": providers, "history": history}
+    antigravity = fetch_antigravity() if PUBLIC_ANTIGRAVITY.is_file() else None
+    if antigravity is not None:
+        payload["antigravity"] = antigravity
     if dry:
         print(json.dumps(payload, indent=1))
         return
 
     changed = state.get("lastProviders") != providers or state.get("lastHistoryLen") != len(history)
+    ag_windows = antigravity["windows"] if antigravity is not None else None
+    changed = changed or state.get("lastAntigravityWindows") != ag_windows
     due = now - state.get("lastPushAt", 0) >= HEARTBEAT
     if changed or due:
         gist_id = json.loads(CONFIG.read_text())["gist_id"]
@@ -150,7 +197,7 @@ def main():
         if res.returncode:
             raise SystemExit(f"gist update failed: {res.stderr.strip()[:300]}")
         state["lastPushAt"] = now
-    state.update(history=history, lastProviders=providers, lastHistoryLen=len(history))
+    state.update(history=history, lastProviders=providers, lastHistoryLen=len(history), lastAntigravityWindows=ag_windows)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state))
     print(f"{now_iso()} {'pushed' if changed or due else 'unchanged'}: "

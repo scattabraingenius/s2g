@@ -319,7 +319,22 @@ function tokenChart(model,W=600){
  return html;
 }
 
+// A quota-only tile. No inferred window start, pace, forecast or Gemini app usage.
+function antigravityTile(data,now=Date.now(),failed=false){
+ if(data==null)return '';
+ const t=when(data.observedAt),stale=!!t&&(now-t>1800000||t>now+60000);
+ const quality=failed?'Feed unavailable':stale?'Stale reading':t?`Read ${fmtWhen(t)}`:'Reading unavailable';
+ let html=`<article class="rw-prov" data-provider="antigravity" style="--pc:#9eecc9"><div class="prov-top"><span class="pname"><i></i>Antigravity <span>shared Gemini pool</span></span></div><p class="reset">${esc(quality)}</p>`;
+ for(const [key,label] of [['weekly','Weekly'],['fiveHour','Five-hour']]){
+  const w=data.windows?.[key],n=w?.remainingPercent,end=when(w?.resetsAt),expired=!!end&&end<=now;
+  const show=!!t&&!stale&&!failed&&!expired&&pct(n);
+  const reset=failed||stale||!t||!end?'Reset unavailable':expired?'Reset due · waiting for a fresh reading':`Resets ${fmtWhen(end)}`;
+  html+=`<div class="mini"><div class="mini-row"><b>${label}</b><span>${show?`${n}% left`:'Unavailable'}</span></div><div class="reset">${esc(reset)}</div></div>`;
+ }
+ return html+'</article>';
+}
+
 const api={esc,colors,valid,pct,left,when,rounded,status,quota,points,graph,windowRows,money,tokens,costChart,card,countdown,
- sameReset,observed,forecast,usageModel,verdict,insights,insightsHtml,runway,runwayTip,runwayLegend,tile,dailyPoints,dailyChart,tokenChart};
+ sameReset,observed,forecast,usageModel,verdict,insights,insightsHtml,runway,runwayTip,runwayLegend,tile,dailyPoints,dailyChart,tokenChart,antigravityTile};
 if(typeof module!=='undefined')module.exports=api;else root.GrindWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

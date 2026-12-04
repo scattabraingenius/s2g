@@ -1,5 +1,14 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const w=require('../dash/usage-widgets.js');
 const now=Date.parse('2026-11-06T16:00:00Z');
+test('Antigravity is optional and shows separate remaining quota windows without guessing',()=>{
+ const sample={observedAt:new Date(now).toISOString(),windows:{weekly:{remainingPercent:84.5,resetsAt:'2026-11-11T10:40:42Z'},fiveHour:{remainingPercent:0}}};
+ const tile=w.antigravityTile(sample,now);
+ assert.match(tile,/shared Gemini pool/);assert.match(tile,/84.5% left/);assert.match(tile,/>0% left/);assert.match(tile,/Reset unavailable/);
+ assert.equal(w.antigravityTile(null,now),'');assert.doesNotMatch(w.antigravityTile(sample,now,true),/% left/);
+ assert.match(w.antigravityTile(sample,now+1800001),/Stale reading/);
+ sample.windows.weekly.resetsAt = sample.observedAt;
+ assert.match(w.antigravityTile(sample,now),/Reset due/);assert.doesNotMatch(w.antigravityTile(sample,now),/84.5% left/);
+});
 const win={key:'secondary',label:'Weekly',usedPercent:32,windowMinutes:10080,resetsAt:'2026-11-11T10:40:42Z',pace:{deltaPercent:1}};
 const p={id:'codex',name:'Codex',updatedAt:'2026-11-06T15:55:00Z',windows:[win]};
 test('quota uses remaining, not pace delta',()=>{assert.equal(w.quota(win,now).left,68);assert.match(w.card(p,'burn',{},now),/68%/);assert.match(w.card(p,'history',{},now),/68%/)});
