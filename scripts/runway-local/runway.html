@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src SCRIPT_HASH; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>S2G Runway · Mac-local</title><style>
+/* DASH_CSS */
+:root { color-scheme: dark; }
+.local-tools { display:flex; align-items:start; flex-direction:column; gap:.5rem; margin-bottom:1rem; }
+.local-tools input { max-width:100%; }
+#gemini article { margin-block:.8rem; }
+#gemini strong { float:right; }
+#gemini progress { display:block; width:100%; accent-color:#8ae5b7; }
+#gemini progress[hidden] { display:none; }
+</style></head><body><main class="wrap">
+<header class="top"><div><div class="eyebrow">S2G · Mac-local</div><h1>Runway</h1></div></header>
+<div class="local-tools"><label for="snapshot">Load <strong>Current Runway.json</strong></label><input type="file" id="snapshot" accept=".json,application/json">
+<span class="small muted">To update the snapshot, run Refresh Runway.command, then select the file again. Nothing is uploaded.</span></div>
+<section class="usage-cc" aria-label="AI usage"><div class="tile-head">AI usage</div>
+<p class="verdict" id="summary" role="status">Choose a local snapshot.</p><div class="runway-wrap"><div id="chart"></div></div><div class="legend" id="legend"></div>
+<div class="prov-grid" id="providers"></div><div id="gemini" class="tile" style="margin-top:1rem"><div class="tile-head">Antigravity · Gemini Models</div>
+<p id="quota-status" class="small muted" role="status">Waiting for a local snapshot.</p><div id="quota-rows"></div></div></section>
+</main><script>
+/* GRIND_WIDGETS */
+const $ = id => document.getElementById(id);
+const clock = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+let snapshot = null, revision = 0;
+function render(now = Date.now()) {
+  if (!snapshot) return;
+  const g = globalThis.GrindWidgets;
+  try {
+    const model = g.usageModel(snapshot.feed, now);
+    // Reuse the Runway widget renderers. The hashed CSP blocks injected scripts and handlers.
+    $('summary').innerHTML = model.ready ? g.verdict(model) : 'Codex and Claude feed unavailable.';
+    $('providers').innerHTML = model.ids.map(id=>g.tile(model,id)).join('');
+    $('chart').innerHTML = model.ready ? g.runway(model, Math.max(300,$('chart').clientWidth)).svg : '';
+    $('legend').innerHTML = model.ready ? g.runwayLegend(model,'both') : '';
+  } catch {
+    $('summary').textContent = 'Codex and Claude feed unavailable.';
+    for (const id of ['providers','chart','legend']) $(id).replaceChildren();
+  }
+  const ag = snapshot.antigravity;
+  const observed = Date.parse(ag?.observedAt);
+  const entries = [['fiveHour','Five-hour'], ['weekly','Weekly']];
+  const valid = n => Number.isFinite(n) && n >= 0 && n <= 100;
+  const available = Number.isFinite(observed) && observed <= now && entries.some(([k])=>valid(ag?.windows?.[k]?.remainingPercent));
+  const stale = available && now - observed > 30 * 60_000;
+  $('quota-status').textContent = !available ? 'Unavailable · refresh the snapshot' : stale ? 'Stale · refresh the snapshot' : `Read ${clock.format(observed)}`;
+  $('quota-rows').replaceChildren(...entries.map(([key,label])=>{
+    const row = document.createElement('article');
+    const w = ag?.windows?.[key];
+    const end = Date.parse(w?.resetsAt);
+    const expired = Number.isFinite(end) && end <= now;
+    const n = w?.remainingPercent;
+    const show = available && !stale && !expired && valid(n);
+    row.append(label, Object.assign(document.createElement('strong'), {textContent:show ? `${n.toFixed(2)}% left` : 'Unavailable'}));
+    const meter = Object.assign(document.createElement('progress'),{max:100,value:show ? n : 0,hidden:!show});
+    meter.setAttribute('aria-label',label+' quota remaining');
+    const reset = !available || stale || !Number.isFinite(end) ? 'Reset unavailable' : expired ? 'Reset due · refresh' : `Resets ${clock.format(end)}`;
+    row.append(meter,Object.assign(document.createElement('small'),{textContent:reset}));
+    return row;
+  }));
+}
+$('snapshot').addEventListener('change',async e=>{
+  const seq = ++revision;
+  const file = e.target.files[0];
+  e.target.value = '';
+  try {
+    if (!file || file.size > 4 * 1024 * 1024) throw Error();
+    const next = JSON.parse(await file.text());
+    if (next?.v !== 1) throw Error();
+    if (seq !== revision) return;
+    snapshot = next;
+  } catch {
+    if (seq !== revision) return;
+    snapshot = {v:1};
+    render();
+    $('summary').textContent = 'Snapshot could not be loaded. Choose a refreshed Runway JSON file.';
+    return;
+  }
+  render();
+});
+setInterval(render, 60_000);
+addEventListener('resize',()=>render());
+</script></body></html>
