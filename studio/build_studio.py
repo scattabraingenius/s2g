@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-DEFAULT_CATALOG = Path(r"D:\SYNCt\01 Studio\98 Working\Studio Track Catalog\data\catalog.json")
+DEFAULT_CATALOG = Path(r"D:\SYNCt\01 LOWER EDUCATION\98 Working\Studio Track Catalog\data\catalog.json")
 ALIASES = {
     "methoughthought": "thewakeofhellsbirth",
     "highhorse": "getoffyourhighhorse",

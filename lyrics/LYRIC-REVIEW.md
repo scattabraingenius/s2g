@@ -26,7 +26,7 @@ The private manifest records input SHA-256 hashes and every candidate's disposit
 
 ## Studio file growth
 
-    python -B scripts/studio-growth.py "D:/SYNCt/01 Studio" --output test-artifacts/studio-growth.json
+    python -B scripts/studio-growth.py "D:/SYNCt/01 LOWER EDUCATION" --output test-artifacts/studio-growth.json
 
 This reads file metadata and hashes same-size files to identify byte-identical copies. The private report contains source paths and is ignored by Git. Duplicate bytes are a theoretical upper bound, not an approved deletion list: filing histories, exports and backups may have legitimate separate purposes.
 

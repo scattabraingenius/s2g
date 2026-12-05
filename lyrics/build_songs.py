@@ -88,7 +88,7 @@ def main(argv=None):
     p.add_argument('--studio', action='store_true', help='Import the reorganized Studio, retaining the current catalogue IDs')
     args = p.parse_args(argv)
     if args.source is None:
-        args.source = (HERE.parents[4]/'01 Studio') if args.studio else HERE.joinpath('../../../../../SBGLP/02 Album Project/Writing Sessions').resolve()
+        args.source = (HERE.parents[4]/'01 LOWER EDUCATION') if args.studio else HERE.joinpath('../../../../../SBGLP/02 Album Project/Writing Sessions').resolve()
     try:
         if args.studio:
             from studio_import import build_studio, catalogue, audio_index
