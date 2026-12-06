@@ -25,7 +25,14 @@ const [SONG, TAKES] = Object.entries(bySong).find(([k, l]) => l.length >= 3 && l
   const errors = [];
   try {
     const context = await browser.newContext({viewport:{width:390, height:844}, colorScheme:'dark', hasTouch:true});
-    await context.route(/gstatic\.com|firebaseio\.com|googleapis\.com|suno\.com|suno\.ai/, r => r.abort());
+    await context.route(/gstatic\.com|firebaseio\.com|googleapis\.com/, r => r.abort());
+    await context.route(/suno\.com|suno\.ai/, r => r.fulfill({status:200, contentType:'text/html', body:'<!doctype html><title>Suno embed stand-in</title>'}));   // no Suno call leaves the machine
+    // The Suno embed is cross-origin; swapping its source under a fake clock trips a Playwright frame-tracking assertion in
+    // Chrome for Testing. So the test points the iframe at about:blank#<take> (still ending in the take id) and nothing goes to Suno.
+    await context.addInitScript(() => {
+      const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+      Object.defineProperty(HTMLIFrameElement.prototype, 'src', {configurable:true, get:d.get, set(v) { d.set.call(this, 'about:blank#' + String(v).split('/').pop()); }});
+    });
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
     await page.clock.install({time:0});
