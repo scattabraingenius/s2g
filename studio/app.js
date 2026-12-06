@@ -85,10 +85,12 @@
   }
   const gone = stem => !!plan().considered?.[stem]?.delDone;
   const albumOf = stem => Object.entries(plan().albums || {}).find(([, a]) => (a.order || []).includes(stem));
-  const isStem = stem => M.takes[stem]?.type === "Stem";
-  // Stem takes are archived: hidden everywhere until "Show archived stems" is on. Nothing is deleted.
+  // Archived takes: stems, and takes the sync archived (a join part, reject or unused extension from a run receipt, or a
+  // board take since trashed or deleted on Suno). They stay under their song, hidden until "Show archived takes" is on.
+  // Nothing is deleted and no rating is touched.
+  const isStem = stem => M.takes[stem]?.type === "Stem" || !!M.takes[stem]?.archived;
   const typeOk = stem => isStem(stem) ? ui.showStems : ["all", "listen", "Stem"].includes(ui.takeType) || (M.takes[stem]?.type || "Vocal") === ui.takeType;
-  const stemCount = () => Object.values(M.takes).filter(t => t.type === "Stem").length;
+  const stemCount = () => Object.values(M.takes).filter(t => isStem(t.stem)).length;
   const versionsOf = s => M.versionsOf(s, stores.lyric().custom || {});
   const textOf = v => v ? (v.custom ? (v.suno?.lyrics ?? v.lyrics ?? "") : (v.lyrics || v.suno?.lyrics || "")) : "";
   const dur = s => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -509,7 +511,7 @@
     const stems = s.takeIds.filter(isStem).length, deleted = s.takeIds.filter(gone).length, fresh = M.newClips(s);
     const considered = new Set(Object.keys(plan().considered || {}));
     const types = [["listen", "Vocals and instrumentals"], ["Vocal", "Vocals"], ["Instrumental", "Instrumentals"]];
-    const stemChoice = stems ? `<label class="check stems-toggle"><input type="checkbox" id="showStems"${ui.showStems ? " checked" : ""}> Show archived stems (${stems})</label>` : "";
+    const stemChoice = stems ? `<label class="check stems-toggle"><input type="checkbox" id="showStems"${ui.showStems ? " checked" : ""}> Show archived takes (${stems})</label>` : "";
     const target = plan().albums?.[P().ui.album];
     return `<div class="pane takes-pane">
       <div class="pane-head"><div><b>Takes</b><small>Status buttons apply to ${esc(target?.name || "the album")} (change it at the bottom)</small></div>
@@ -518,7 +520,7 @@
       ${v ? `<h3 class="sub">This version (${visible(own).length})</h3>${visible(own).map(id => takeWrap(id, s)).join("") || '<div class="empty-note">No takes of this version yet.</div>'}` : ""}
       ${other.length ? `<details class="panel" ${!visible(own).length || other.some(id => ui.details.get(id)) ? "open" : ""}><summary>Other linked takes (${other.length})</summary>${other.map(id => takeWrap(id, s)).join("")}</details>` : ""}
       ${unlinked.length ? `<details class="panel" open><summary>Takes without a linked draft (${unlinked.length})</summary>${unlinked.map(id => takeWrap(id, s, true)).join("")}</details>` : ""}
-      <div class="hint">${[stems && !ui.showStems ? `${stems} archived stem${stems === 1 ? "" : "s"} hidden` : "", deleted ? `${deleted} marked deleted in Cleanup` : ""].filter(Boolean).join(" · ")}</div>
+      <div class="hint">${[stems && !ui.showStems ? `${stems} archived take${stems === 1 ? "" : "s"} hidden` : "", deleted ? `${deleted} marked deleted in Cleanup` : ""].filter(Boolean).join(" · ")}</div>
     </div>`;
   }
   let pendingSong = false;
@@ -650,7 +652,7 @@
     ["activeTakes", "Active takes", "Suno takes", "num", false, s => liveTakes(s).length],
     ["vocalTakes", "Vocal takes", "Suno takes", "num", false, s => count(s.takeIds, id => M.takes[id].type === "Vocal")],
     ["instrTakes", "Instrumental takes", "Suno takes", "num", false, s => count(s.takeIds, id => M.takes[id].type === "Instrumental")],
-    ["stemTakes", "Archived stem takes", "Suno takes", "num", false, s => count(s.takeIds, isStem)],
+    ["stemTakes", "Archived takes", "Suno takes", "num", false, s => count(s.takeIds, isStem)],
     ["newTakes", "New on Suno", "Suno takes", "num", false, s => s.newTakes],
     ["trashedTakes", "Trashed on Suno", "Suno takes", "num", false, s => s.trashedTakes],
     ["rejectedTakes", "Rejected on Suno", "Suno takes", "num", false, s => count(s.clips, c => c.rejected)],
@@ -724,11 +726,14 @@
     return M.songs.filter(s => inSection(s, tab)).map(s => ({key:s.key, s}));
   }
   function boardTakeLocation(stem, song) {
-    if (song?.clips.some(c => c.id === stem && c.trashed)) return "Trashed on Suno";
+    const why = M.takes[stem]?.archived;
+    if (why === "deleted") return "Deleted on Suno (archived)";
+    if (why === "trashed" || song?.clips.some(c => c.id === stem && c.trashed)) return "Trashed on Suno";
+    if (why) return "Archived (" + why.replace(/-/g, " ") + ")";
     return gone(stem) ? "Marked deleted in Cleanup" : "On the board";
   }
   function takeRows({everything = false} = {}) {
-    const board = Object.values(M.takes).filter(t => everything || t.type !== "Stem" || ui.showStems).map(t => ({key:M.songOfTake[t.stem], stem:t.stem, t, song:M.bySong[M.songOfTake[t.stem]], title:t.title, base:t.baseTitle, type:t.type, writer:t.writer, created:t.createdAt, duration:t.duration, model:t.model, mode:"", where:boardTakeLocation(t.stem, M.bySong[M.songOfTake[t.stem]])}));
+    const board = Object.values(M.takes).filter(t => everything || !isStem(t.stem) || ui.showStems).map(t => ({key:M.songOfTake[t.stem], stem:t.stem, t, song:M.bySong[M.songOfTake[t.stem]], title:t.title, base:t.baseTitle, type:t.type, writer:t.writer, created:t.createdAt, duration:t.duration, model:t.model, mode:"", where:boardTakeLocation(t.stem, M.bySong[M.songOfTake[t.stem]])}));
     const clips = M.songs.flatMap(s => s.clips.filter(c => !c.onBoard).map(c => ({key:s.key, stem:c.id, clip:c, song:s, title:c.title, base:c.base, type:"", writer:c.writer, created:c.created, duration:c.duration, model:c.model, mode:c.mode || "", where:c.trashed ? "Trashed on Suno" : "Newer on Suno"})));
     return [...board, ...clips];
   }
@@ -843,7 +848,7 @@
       <h1>Inventory</h1>
       <p class="hint">Everything the Studio knows about each song, in one table. Choose the columns, sort by any of them, click a row for all of its data. Lyric text is never shown or exported here. Column choices stay on this device.</p>
       <div class="tools"><div class="seg-tabs" role="tablist">${invTabs()}</div>
-        ${tab === "takes" && stemCount() ? `<label class="check stems-toggle"><input type="checkbox" id="showStems"${ui.showStems ? " checked" : ""}> Show archived stems (${stemCount()})</label>` : ""}
+        ${tab === "takes" && stemCount() ? `<label class="check stems-toggle"><input type="checkbox" id="showStems"${ui.showStems ? " checked" : ""}> Show archived takes (${stemCount()})</label>` : ""}
         ${tab === "instrumentals" ? `<label class="check stems-toggle"><input type="checkbox" id="fPrompts"${ui.prompts ? " checked" : ""}> Show beat prompts</label>` : ""}
         ${(tab === "songs" || tab === "instrumentals") && archivedIn(tab) ? `<label class="check stems-toggle"><input type="checkbox" id="fArchived"${ui.archived ? " checked" : ""}> Show archived songs (${archivedIn(tab)})</label>` : ""}
         <input type="search" id="invQ" value="${esc(ui.invQ)}" placeholder="Filter rows (searches every field)" aria-label="Filter rows">
