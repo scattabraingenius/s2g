@@ -29,7 +29,9 @@
     if (!C || !app?.audio) return null;
     const audio = app.audio, P = () => app.planner();
     const doc = root.document;
-    let q = null, isOpen = false, undoToken = null, undoTimer = null, pendingSeek = null, sheet = null, statusText = "";
+    // sheetStem: the take an open sheet was opened for. Its actions (Delete, score, note, album, file) act on that take
+    // even if the queue moves on while the sheet is open.
+    let q = null, isOpen = false, undoToken = null, undoTimer = null, pendingSeek = null, sheet = null, sheetStem = null, statusText = "";
 
     const el = doc.createElement("div");
     el.id = "pmRoot"; el.className = "pm"; el.hidden = true;
@@ -99,8 +101,15 @@
       const rep = q?.repeat || "off";
       $("pmRepeat").dataset.mode = rep; $("pmRepeat").setAttribute("aria-label", {off:"Repeat off", all:"Repeat queue", one:"Repeat this take"}[rep]);
       $("pmRepeat").querySelector("i").textContent = rep === "one" ? "1" : "";
-      renderPlay(); renderTime(); placeEmbed();
+      renderPlay(); renderTime(); placeEmbed(); renderSheetNote();
       $("pmStatus").textContent = statusText;
+    }
+    // An open sheet keeps naming its own take; when playback has moved on, say so in the sheet.
+    function renderSheetNote() {
+      const n = $("pmSheetNote"); if (!n) return;
+      const s = stem(), moved = !!(sheetStem && s && s !== sheetStem);
+      n.hidden = !moved;
+      n.textContent = moved ? `Now playing ${app.titleOf(s)}. This sheet still changes ${app.titleOf(sheetStem)}.` : "";
     }
     function renderPlay() {
       if (!isOpen) return;
@@ -206,58 +215,83 @@
 
     // ---------- Delete with Undo ----------
     function clearUndo() { clearTimeout(undoTimer); undoToken = null; if ($("pmUndo")) $("pmUndo").hidden = true; }
-    function tagDelete() {
-      const s = stem(), pl = P(); if (!s || !pl) return;
+    // Tags the take the ⋯ sheet was opened for. If that take is no longer the one playing (the queue moved on while
+    // the sheet was open), it is tagged and taken out of the queue, and playback carries on untouched.
+    function tagDelete(s = sheetStem || stem()) {
+      const pl = P(); if (!s || !pl) return;
       closeSheet();
-      if (!q) q = C.createQueue([s], {source:null});
-      const time = audio.hidden ? 0 : audio.currentTime, name = app.titleOf(s);
-      const token = C.deleteTake(pl, q, s, {time});
+      const playing = app.current() === s;
+      if (!q && playing) q = C.createQueue([s], {source:null});
+      const time = playing && !audio.hidden ? audio.currentTime : 0, name = app.titleOf(s);
+      const token = C.deleteTake(pl, q, s, {time, playing});
       if (!token) { statusText = "Couldn't tag that take."; return render(); }
       undoToken = token;
       $("pmUndoText").textContent = `Tagged ${name} to delete on Suno (Cleanup list).`;
       $("pmUndo").hidden = false;
       clearTimeout(undoTimer); undoTimer = setTimeout(clearUndo, C.UNDO_MS);
+      app.refresh();
+      if (!playing) { statusText = ""; return render(); }
       const nextStem = token.saved?.nextStem;
       if (nextStem) playStem(nextStem); else { audio.pause(); statusText = "That was the last take in the queue."; render(); }
     }
+    // Undo puts back only this Delete (see player-core.js undoDelete); any other plan edit since then is kept.
     function undoDelete() {
       const pl = P(); if (!pl || !undoToken) return;
-      const back = C.undoDelete(pl, q, undoToken);
+      const res = C.undoDelete(pl, q, undoToken);
       clearUndo();
-      if (!back) { statusText = "Too late to undo here. Remove the tag from Cleanup."; return render(); }
-      playStem(back.stem, {seek:back.time});
+      if (!res.ok) {
+        statusText = res.reason === "deleted" ? "That take was marked deleted on Suno meanwhile, so it stays off."
+          : res.reason === "failed" ? "Couldn't remove the Delete tag here. Remove it from Cleanup." : "Too late to undo here. Remove the tag from Cleanup.";
+        return render();
+      }
+      app.refresh();
+      const notes = [res.others ? "Your other plan changes since are kept." : "", res.albumKept ? `It wasn't put back on ${res.albumKept} because that tracklist changed. Add it again with Add to album.` : ""].filter(Boolean);
+      statusText = notes.length ? `Put back ${app.titleOf(res.stem)}. ` + notes.join(" ") : "";
+      if (res.resume) { const keep = statusText; playStem(res.stem, {seek:res.time}); statusText = keep; }
+      render();
     }
 
     // ---------- sheets ----------
-    function openSheet(kind, html, title) {
-      sheet = kind;
-      $("pmSheet").innerHTML = `<div class="pm-grab" aria-hidden="true"></div><h2 id="pmSheetTitle">${esc(title)}</h2>${html}<button class="pm-sheet-done" type="button" data-pm="sheet-close">Done</button>`;
+    function openSheet(kind, html, title, forStem = null) {
+      sheet = kind; sheetStem = forStem;
+      $("pmSheet").innerHTML = `<div class="pm-grab" aria-hidden="true"></div><h2 id="pmSheetTitle">${esc(title)}</h2><p class="pm-hint pm-sheet-note" id="pmSheetNote" role="status" hidden></p>${html}<button class="pm-sheet-done" type="button" data-pm="sheet-close">Done</button>`;
       $("pmSheet").hidden = false; $("pmScrim").hidden = false;
+      renderSheetNote();
       ($("pmSheet").querySelector("input, [data-focus]") || $("pmSheet").querySelector("button"))?.focus();
     }
-    function closeSheet() { sheet = null; $("pmSheet").hidden = true; $("pmScrim").hidden = true; $("pmSheet").innerHTML = ""; }
-    function openScoreSheet() {
-      const s = stem(); if (!s) return;
+    function closeSheet() {
+      // A score or note typed but not yet committed (Escape, Done, a tap on the scrim) is saved for the sheet's take.
+      if (sheet === "score" && sheetStem) {
+        const sc = $("pmScoreIn"), nt = $("pmNoteIn");
+        if (sc) commitScore(sc.value);
+        if (nt && C.noteTake(P(), sheetStem, nt.value)) app.refresh();
+      }
+      sheet = null; sheetStem = null; $("pmSheet").hidden = true; $("pmScrim").hidden = true; $("pmSheet").innerHTML = "";
+    }
+    function openScoreSheet(s = stem()) {
+      if (!s) return;
       const r = P().rating(s), chips = [40, 50, 60, 70, 75, 80, 85, 90, 95];
       openSheet("score", `<div class="pm-score-row"><input id="pmScoreIn" type="number" min="0" max="100" step="1" inputmode="numeric" value="${r.score ?? ""}" placeholder="–" aria-label="Score, 0 to 100">
         <button type="button" class="pm-btn" data-pm="score-clear">Clear</button></div>
         <div class="pm-chips">${chips.map(n => `<button type="button" class="pm-btn${r.score === n ? " on" : ""}" data-score="${n}">${n}</button>`).join("")}</div>
         <label class="pm-note">Note<textarea id="pmNoteIn" rows="3" maxlength="20000" placeholder="Listening note for this take">${esc(r.note || "")}</textarea></label>
-        <p class="pm-hint">Same score and note as the take card on the board.</p>`, "Score " + app.titleOf(s));
+        <p class="pm-hint">Same score and note as the take card on the board.</p>`, "Score " + app.titleOf(s), s);
     }
+    // Only while the score sheet is open, for its take: a late change event (the input losing focus as the sheet
+    // closes) must not fall through to whatever is playing now.
     function commitScore(raw) {
-      const s = stem(); if (!s) return;
+      const s = sheet === "score" ? sheetStem : null; if (!s) return;
       const res = C.scoreTake(P(), s, raw);
       const input = $("pmScoreIn"); if (input) input.value = res.value ?? "";
       for (const b of $("pmSheet").querySelectorAll("[data-score]")) b.classList.toggle("on", Number(b.dataset.score) === res.value);
       if (res.changed) app.refresh();
       render();
     }
-    function openAlbumSheet() {
-      const s = stem(), pl = P(); if (!s || !pl) return;
+    function openAlbumSheet(s = stem()) {
+      const pl = P(); if (!s || !pl) return;
       const albums = Object.entries(pl.state.albums).sort(([, x], [, y]) => x.created - y.created);
       openSheet("album", `<div class="pm-list">${albums.map(([id, a]) => { const n = a.order.indexOf(s); return `<button type="button" class="pm-row${n >= 0 ? " on" : ""}" data-album="${esc(id)}"${n >= 0 ? ' aria-disabled="true"' : ""}><b>${esc(a.name)}</b><small>${n >= 0 ? "On it, track " + (n + 1) : a.order.length + " tracks"}</small></button>`; }).join("")}</div>
-        <p class="pm-hint">Adds it the same way the board does. If the song already has a take on that album, the board asks first.</p>`, "Add " + app.titleOf(s) + " to");
+        <p class="pm-hint">Adds it the same way the board does. If the song already has a take on that album, the board asks first.</p>`, "Add " + app.titleOf(s) + " to", s);
     }
     function openQueueSheet() {
       const pl = P(); if (!pl) return;
@@ -275,15 +309,15 @@
         ${sessions.map(([id, x]) => src("Session: " + x.name, {kind:"session", id})).join("")}</div>`, "Queue");
       $("pmSheet").querySelector(".pm-row.now")?.scrollIntoView?.({block:"center"});
     }
-    function openMoreSheet(title) {
-      const s = stem(); if (!s) return;
+    function openMoreSheet(title, s = stem()) {
+      if (!s) return;
       const pl = P(), tagged = pl.tagged(s);
       openSheet("more", `<div class="pm-list">
         <button type="button" class="pm-row" data-pm="open-song"><b>Open the song page</b><small>${esc(app.songTitle(app.songOf(s)))}</small></button>
         <a class="pm-row" href="${esc(app.sunoUrl(s))}" target="_blank" rel="noopener"><b>Open in Suno ↗</b><small>Opens the take on suno.com</small></a>
         <button type="button" class="pm-row" data-pm="file"><b>Play a file instead</b><small>An audio file on this device, for this take</small></button>
         ${tagged ? `<p class="pm-hint">This take is already tagged Delete. Remove the tag from Cleanup.</p>` : `<button type="button" class="pm-row pm-danger" data-pm="delete" data-focus><b>Delete</b><small>Tags it for the Suno cleanup list and skips to the next take. Nothing is deleted on Suno from here.</small></button>`}
-      </div>`, title || app.titleOf(s));
+      </div>`, title || app.titleOf(s), s);
     }
 
     // ---------- open / close ----------
@@ -331,12 +365,12 @@
       if (act === "undo") return undoDelete();
       if (act === "delete") return tagDelete();
       if (act === "score-clear") return commitScore("");
-      if (act === "file") { closeSheet(); return app.pickFile(); }
-      if (act === "open-song") { const s = stem(); close({keepHistory:true}); return app.openSong(app.songOf(s), s); }
+      if (act === "file") { const s = sheetStem || stem(); closeSheet(); return app.pickFile(s); }
+      if (act === "open-song") { const s = sheetStem || stem(); close({keepHistory:true}); return app.openSong(app.songOf(s), s); }
       if (t.dataset.score) return commitScore(t.dataset.score);
       if (t.dataset.album && t.getAttribute("aria-disabled") !== "true") {
-        const s = stem(); clearUndo();   // another plan change would make the planner's one-step undo point elsewhere
-        P().placeTake(s, t.dataset.album); app.refresh(); return openAlbumSheet();
+        const s = sheetStem || stem(); if (!s) return;
+        P().placeTake(s, t.dataset.album); app.refresh(); return openAlbumSheet(s);
       }
       if (t.dataset.jump) { closeSheet(); C.jump(q, t.dataset.jump); return playStem(t.dataset.jump); }
       if (t.dataset.source) { closeSheet(); return setQueue(JSON.parse(t.dataset.source)); }
@@ -344,7 +378,7 @@
     $("pmScrim").addEventListener("click", closeSheet);
     el.addEventListener("change", e => {
       if (e.target.id === "pmScoreIn") commitScore(e.target.value);
-      if (e.target.id === "pmNoteIn") { const s = stem(); if (s && C.noteTake(P(), s, e.target.value)) app.refresh(); }
+      if (e.target.id === "pmNoteIn") { const s = sheet === "score" ? sheetStem : null; if (s && C.noteTake(P(), s, e.target.value)) app.refresh(); }
     });
     el.addEventListener("keydown", e => { if (e.target.id === "pmScoreIn" && e.key === "Enter") { e.preventDefault(); commitScore(e.target.value); closeSheet(); } });
     const seek = $("pmSeek");

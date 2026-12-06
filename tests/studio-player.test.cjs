@@ -67,6 +67,7 @@ function fakePlanner(plan, audio = {ratings:{}}) {
       i.del = true; for (const a of Object.values(plan.albums)) a.order = a.order.filter(m => m !== s);
     },
     undo() { p.calls.push(['undo']); if (!snap) return; for (const k of Object.keys(plan)) delete plan[k]; Object.assign(plan, clone(snap)); snap = null; },
+    save() { p.calls.push(['save']); },
   };
   return p;
 }
@@ -84,17 +85,17 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   assert.deepEqual(q.items, [A, Cc]); assert.equal(token.saved.nextStem, Cc, 'skips to the next take');
   assert.equal(C.current(q), Cc);
   assert.deepEqual(pl.calls.map(c => c[0]), ['toggleDelete'], 'Delete only goes through planner.toggleDelete');
-  assert.equal(C.undoDelete(pl, q, token, {now:1000 + C.UNDO_MS + 1}), null, 'no undo after the window');
-  token.used = false;
+  assert.deepEqual(C.undoDelete(pl, q, token, {now:1000 + C.UNDO_MS + 1}), {ok:false, reason:'late'}, 'no undo after the window');
   const back = C.undoDelete(pl, q, token, {now:1000 + C.UNDO_MS - 1});
-  assert.deepEqual(back, {stem:B, time:42.5}, 'undo hands back the take and position to resume');
+  assert.deepEqual(back, {ok:true, stem:B, time:42.5, resume:true, others:false, albumKept:null}, 'undo hands back the take and position to resume');
+  assert.ok(!pl.calls.some(c => c[0] === 'undo'), 'never the planner\'s one-step undo');
   assert.equal(plan.considered[B].del, undefined, 'the Delete tag is gone');
   assert.deepEqual(plan.albums, before.albums, 'the album place is back');
   // planner.toggleDelete creates the take's planner record before its snapshot, so undo keeps {added} (the board's
   // own Delete button + Undo behaves the same way).
   assert.deepEqual(Object.keys(plan.considered[B]), ['added']);
   assert.deepEqual(q.items, [A, B, Cc]); assert.equal(C.current(q), B, 'the queue has the take back where it was, playing');
-  assert.equal(C.undoDelete(pl, q, token, {now:1001}), null, 'one undo per token');
+  assert.deepEqual(C.undoDelete(pl, q, token, {now:1001}), {ok:false, reason:'used'}, 'one undo per token');
   // The last take in the queue: nothing comes after it unless repeat all.
   const q2 = C.createQueue([A, B], {start:B}); const t2 = C.deleteTake(fakePlanner({albums:{}, sessions:{}, considered:{}}), q2, B, {now:1});
   assert.equal(t2.saved.nextStem, null);
@@ -112,6 +113,57 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   C.undoDelete(pl5, q5, t5, {now:2});
   assert.deepEqual(q5.order.map(i => q5.items[i]), order5); assert.equal(C.current(q5), playing5);
   pass('Delete sets the planner Delete tag and skips; Undo restores the tag, album place, take and position');
+}
+
+// ---- Undo only reverses the player's own Delete (Tripwire PR #34 finding 2) ----
+{
+  // Player Delete C, then another planner action tags A (overwriting the planner's one-step undo), then player Undo.
+  const plan = {albums:{debut:{name:'Album 1', order:[A, B, Cc], cut:[]}}, sessions:{}, considered:{}};
+  const pl = fakePlanner(plan), q = C.createQueue([A, B, Cc, D], {start:Cc});
+  const token = C.deleteTake(pl, q, Cc, {time:5, now:0});
+  pl.toggleDelete(A);   // the competing board edit
+  const res = C.undoDelete(pl, q, token, {now:1});
+  assert.equal(res.ok, true); assert.equal(res.others, true, 'reports that another plan change happened');
+  assert.equal(pl.tagged(Cc), false, 'C (the player\'s Delete) is restored');
+  assert.equal(pl.tagged(A), true, 'A keeps its tag (the unrelated edit is preserved)');
+  assert.ok(!pl.calls.some(c => c[0] === 'undo'), 'planner.undo is never called');
+  assert.deepEqual(plan.albums.debut.order, [B], 'A left the album with its own tag; C stays off because that tracklist changed');
+  assert.equal(res.albumKept, 'Album 1', 'and the player says C was not put back on that album');
+  assert.deepEqual(q.items, [A, B, Cc, D]); assert.equal(C.current(q), Cc);
+
+  // Album unchanged since: C goes back to its exact track number.
+  const plan2 = {albums:{debut:{name:'Album 1', order:[A, Cc, B], cut:[]}}, sessions:{s:{name:'x', members:[D]}}, considered:{}};
+  const pl2 = fakePlanner(plan2), t2 = C.deleteTake(pl2, null, Cc, {now:0});
+  plan2.sessions.s.note = 'edited elsewhere';   // a plan change that does not touch the album
+  const r2 = C.undoDelete(pl2, null, t2, {now:1});
+  assert.deepEqual(plan2.albums.debut.order, [A, Cc, B]); assert.equal(r2.albumKept, null); assert.equal(r2.others, true);
+  assert.equal(plan2.sessions.s.note, 'edited elsewhere'); assert.ok(pl2.calls.some(c => c[0] === 'save'));
+
+  // Someone already took C's tag off (e.g. the board's own Undo or Cleanup): nothing else is touched.
+  const plan3 = {albums:{}, sessions:{}, considered:{}}, pl3 = fakePlanner(plan3), t3 = C.deleteTake(pl3, null, Cc, {now:0});
+  pl3.toggleDelete(Cc); pl3.toggleDelete(A); const n3 = pl3.calls.length;
+  assert.equal(C.undoDelete(pl3, null, t3, {now:1}).ok, true);
+  assert.equal(pl3.calls.length, n3, 'no write when the tag is already gone'); assert.equal(pl3.tagged(A), true);
+
+  // Marked deleted on Suno meanwhile: refuse without writing.
+  const plan4 = {albums:{}, sessions:{}, considered:{}}, pl4 = fakePlanner(plan4), t4 = C.deleteTake(pl4, null, Cc, {now:0});
+  plan4.considered[Cc].delDone = 9; const n4 = pl4.calls.length;
+  assert.deepEqual(C.undoDelete(pl4, null, t4, {now:1}), {ok:false, reason:'deleted'}); assert.equal(pl4.calls.length, n4);
+  pass('player Undo reverses only its own Delete, keeps other edits, and refuses when the take was deleted on Suno');
+}
+
+// ---- Delete of a take that is no longer playing (sheet opened for A, queue moved on to B) ----
+{
+  const plan = {albums:{}, sessions:{}, considered:{}}, pl = fakePlanner(plan);
+  const q = C.createQueue([A, B, Cc]); C.next(q, {auto:true});   // A ended, B plays
+  const token = C.deleteTake(pl, q, A, {time:0, playing:false});
+  assert.equal(pl.tagged(A), true); assert.equal(pl.tagged(B), false, 'B is not tagged');
+  assert.equal(C.current(q), B, 'B keeps playing'); assert.deepEqual(q.items, [B, Cc]);
+  C.next(q, {auto:true});   // B ends, C plays, then Undo
+  const res = C.undoDelete(pl, q, token, {now:token.at + 1});
+  assert.equal(res.resume, false, 'Undo does not interrupt playback for a take that was not playing');
+  assert.deepEqual(q.items, [A, B, Cc]); assert.equal(C.current(q), Cc, 'the queue keeps its place (no rewind)');
+  pass('Delete pinned to a take that is no longer playing tags that take and leaves playback alone');
 }
 
 // ---- score writes go where the board reads them ----
@@ -138,7 +190,7 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   has(planner, /const AUDIO_KEY = "grind\.audio\.v1";/, 'planner audio store key');
   has(planner, /function commitScore[\s\S]*?setRating\(stem, \{score:n\}\);/, 'take card score box writes setRating(stem, {score:n})');
   const exported = /window\.PlannerApp = \{([\s\S]*?)\n\};/.exec(planner)[1];
-  for (const fn of ['setRating', 'rating', 'placeTake', 'toggleDelete', 'undo', 'tagged', 'item']) has(exported, new RegExp(`\\b${fn}\\b`), 'PlannerApp exports ' + fn);
+  for (const fn of ['setRating', 'rating', 'placeTake', 'toggleDelete', 'save', 'tagged', 'item']) has(exported, new RegExp(`\\b${fn}\\b`), 'PlannerApp exports ' + fn);
   pass('a player score goes through planner.setRating into the Audio Board ratings the take cards read');
 }
 

@@ -105,7 +105,10 @@
   // The player lives outside the rendered song and planner views so ratings and navigation cannot restart it.
   const clipById = new Map(window.STUDIO.clips.map(c => [c.id, c]));
   const playerAudio = $("playerAudio"), playerEmbed = $("playerEmbed");
-  let playerTake = null, localAudioUrl = null;
+  // localFiles: audio files picked on this device with "Play a file", kept per take (stem -> {url, name}) until the
+  // player is closed, so moving to another take and back (or Player mode's Delete + Undo) plays the same file again.
+  let playerTake = null, localAudioUrl = null, fileFor = null;
+  const localFiles = new Map();
   const sunoSongUrl = stem => "https://suno.com/song/" + encodeURIComponent(stem);
   function resetPlayerMedia() {
     playerAudio.hidden = true;
@@ -114,8 +117,17 @@
     playerAudio.load();
     playerEmbed.hidden = true;
     playerEmbed.removeAttribute("src");
-    if (localAudioUrl) URL.revokeObjectURL(localAudioUrl);
     localAudioUrl = null;
+  }
+  function forgetLocalFiles() { for (const f of localFiles.values()) URL.revokeObjectURL(f.url); localFiles.clear(); }
+  function playLocal(stem) {
+    const f = localFiles.get(stem);
+    resetPlayerMedia();
+    localAudioUrl = f.url;
+    $("playerStatus").textContent = f.name;
+    playerAudio.src = f.url;
+    playerAudio.hidden = false;
+    startPlayerAudio();
   }
   function showSunoPlayer() {
     resetPlayerMedia();
@@ -144,7 +156,8 @@
     $("studioPlayer").hidden = false;
     $("playerTitle").textContent = take ? P().nameOf(stem) : clip.title;
     $("playerSuno").href = sunoSongUrl(stem);
-    if (take?.audioUrl) {
+    if (localFiles.has(stem)) playLocal(stem);
+    else if (take?.audioUrl) {
       resetPlayerMedia();
       $("playerStatus").textContent = "";
       playerAudio.src = take.audioUrl;
@@ -156,15 +169,16 @@
   $("playerClose").addEventListener("click", () => {
     playerTake = null;
     resetPlayerMedia();
+    forgetLocalFiles();
     $("studioPlayer").hidden = true;
     playerMode?.stopped();
   });
-  $("playerFileButton").addEventListener("click", () => $("playerFile").click());
+  $("playerFileButton").addEventListener("click", () => { fileFor = null; $("playerFile").click(); });
   // Player mode (studio/player-mode.js): a full-screen view of this same player with a queue. It only reads the board
   // through these functions and writes through the hosted planner (score, album, Delete tag).
   const playerMode = window.StudioPlayerMode?.mount({
     audio:playerAudio, embed:playerEmbed, planner:() => P(),
-    play:(stem, opts) => playTake(stem, opts), current:() => playerTake, pickFile:() => $("playerFile").click(),
+    play:(stem, opts) => playTake(stem, opts), current:() => playerTake, pickFile:stem => { fileFor = stem || null; $("playerFile").click(); },
     take:stem => M.takes[stem] || null, titleOf:stem => M.takes[stem] ? P().nameOf(stem) : clipById.get(stem)?.title || stem,
     songOf:stem => M.songOfTake[stem] || null, songTitle:key => M.bySong[key]?.title || "", currentSong:() => ui.song,
     sunoUrl:sunoSongUrl,
@@ -177,15 +191,13 @@
   }) || null;
   for (const id of ["playerModeOpen", "playerModeRail"]) $(id)?.addEventListener("click", () => playerMode?.open());
   $("playerFile").addEventListener("change", e => {
-    const file = e.target.files[0];
-    e.target.value = "";
-    if (!file || !playerTake) return;
-    resetPlayerMedia();
-    localAudioUrl = URL.createObjectURL(file);
-    $("playerStatus").textContent = file.name;
-    playerAudio.src = localAudioUrl;
-    playerAudio.hidden = false;
-    startPlayerAudio();
+    // The file belongs to the take it was picked for (Player mode's sheet can name a take that is no longer playing).
+    const file = e.target.files[0], stem = fileFor || playerTake;
+    e.target.value = ""; fileFor = null;
+    if (!file || !stem) return;
+    if (localFiles.has(stem)) URL.revokeObjectURL(localFiles.get(stem).url);
+    localFiles.set(stem, {url:URL.createObjectURL(file), name:file.name});
+    if (stem === playerTake) playLocal(stem); else playTake(stem);   // playTake picks the file up from localFiles
   });
 
   // ---------- navigation ----------

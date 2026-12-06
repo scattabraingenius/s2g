@@ -4,7 +4,9 @@
      scoreTake     the board's score rule (0 to 100, whole numbers, empty clears) written through planner.setRating,
                    the same call the take cards' score box makes, so it lands in the same Audio Board ratings key
      deleteTake    sets the planner's existing Delete tag through planner.toggleDelete (nothing happens on Suno)
-     undoDelete    puts the tag state back through planner.undo and returns the take and position to resume
+     undoDelete    takes that one tag off again through planner.toggleDelete and puts the take back on the album it
+                   left, without planner.undo (the planner keeps one undo step for any edit, so by then it may belong
+                   to a different change). Other plan changes made in between are kept.
    Writes only go through the planner functions passed in; this file never touches storage itself. */
 (function (root, factory) {
   const api = factory();
@@ -85,10 +87,17 @@
     saved.nextStem = !q.items.length ? null : saved.wasCurrent && saved.atEnd && q.repeat !== "all" ? null : current(q);
     return saved;
   }
-  function restore(q, saved) {
+  // Put a removed take back at its listed and play-order places. The queue may have moved on (or been shuffled) since,
+  // so this does not rewind to the old position: it keeps what plays now, unless resume asks for the take back.
+  function restore(q, saved, {resume = true} = {}) {
     if (!saved || q.items.includes(saved.stem)) return;
-    q.items.splice(saved.item, 0, saved.stem);
-    q.order = saved.order; q.pos = saved.pos;
+    const playing = current(q), i = Math.max(0, Math.min(saved.item, q.items.length));
+    q.items.splice(i, 0, saved.stem);
+    const order = q.order.map(x => x >= i ? x + 1 : x), at = saved.order.indexOf(saved.item);
+    order.splice(at < 0 ? order.length : Math.min(at, order.length), 0, i);
+    q.order = order;
+    const p = indexOf(q, resume || playing == null ? saved.stem : playing);
+    q.pos = p < 0 ? 0 : p;
   }
 
   // ---------- writes, only through the planner ----------
@@ -112,25 +121,42 @@
     planner.setRating(stem, {note:v});
     return true;
   }
+  // The plan without its sync bookkeeping, to tell whether anything else changed it between Delete and Undo.
+  const planPrint = planner => { const {_sync, ...plan} = planner.state || {}; return JSON.stringify(plan); };
+  const albumWith = (planner, stem) => Object.entries(planner.state?.albums || {}).find(([, a]) => a.order?.includes(stem));
   // Tag the take with the planner's Delete tag and take it out of the queue. The planner's own toggleDelete also takes
-  // it off any album tracklist, exactly as the Delete button on a take card does. Returns an undo token.
-  function deleteTake(planner, q, stem, {time = 0, now = Date.now()} = {}) {
+  // it off any album tracklist, exactly as the Delete button on a take card does. Returns an undo token recording what
+  // this one Delete changed. playing: it is the take playing now, so Undo plays it again from time.
+  function deleteTake(planner, q, stem, {time = 0, now = Date.now(), playing = true} = {}) {
     if (!stem || planner.tagged(stem) || planner.item(stem).delDone) return null;
+    const on = albumWith(planner, stem), place = on ? {id:on[0], index:on[1].order.indexOf(stem)} : null;
     planner.toggleDelete(stem);
     if (!planner.tagged(stem)) return null;
-    const saved = q ? remove(q, stem) : null;
-    return {stem, time, saved, at:now, until:now + UNDO_MS, used:false};
+    if (place) place.after = [...(planner.state.albums[place.id]?.order || [])];
+    const saved = q && q.items.includes(stem) ? remove(q, stem) : null;
+    return {stem, time, saved, place, playing:!!playing, print:planPrint(planner), at:now, until:now + UNDO_MS, used:false};
   }
-  // Undo within the window: the planner's undo restores the plan snapshot it took just before the tag (tag and album
-  // places), then the queue gets the take back at its old place. Returns {stem, time} to resume, or null.
+  // Undo within the window, for this take only: toggleDelete takes its tag off (only if it still has it), and it goes
+  // back to the album place it left if that tracklist hasn't changed since. Other plan edits stay as they are.
+  // Returns {ok:true, stem, time, resume, others, albumKept} or {ok:false, reason} (none, used, late, deleted, failed).
   function undoDelete(planner, q, token, {now = Date.now()} = {}) {
-    if (!token || token.used || now > token.until) return null;
+    if (!token) return {ok:false, reason:"none"};
+    if (token.used) return {ok:false, reason:"used"};
+    if (now > token.until) return {ok:false, reason:"late"};
     token.used = true;
-    if (planner.tagged(token.stem)) planner.undo();
-    if (planner.tagged(token.stem)) return null;   // something else changed the plan in between; leave it alone
-    if (q) restore(q, token.saved);
-    if (q) jump(q, token.stem);
-    return {stem:token.stem, time:token.time};
+    const stem = token.stem;
+    if (planner.item(stem).delDone) return {ok:false, reason:"deleted"};   // marked deleted on Suno meanwhile: leave it
+    const others = planPrint(planner) !== token.print;   // some other plan change happened in between
+    if (planner.tagged(stem)) planner.toggleDelete(stem);
+    if (planner.tagged(stem)) return {ok:false, reason:"failed"};
+    let albumKept = null;
+    const p = token.place, a = p && planner.state.albums[p.id];
+    if (p && a && !albumWith(planner, stem) && JSON.stringify(a.order) === JSON.stringify(p.after)) {
+      a.order.splice(Math.min(p.index, a.order.length), 0, stem);
+      planner.save(false);
+    } else if (p && !albumWith(planner, stem)) albumKept = a ? a.name || p.id : p.id;   // tracklist changed or album gone
+    if (q) restore(q, token.saved, {resume:token.playing});
+    return {ok:true, stem, time:token.time, resume:token.playing, others, albumKept};
   }
   return {SOURCES, REPEATS, UNDO_MS, buildQueue, createQueue, current, indexOf, next, prev, jump, setShuffle, cycleRepeat, remove, restore, cleanScore, scoreTake, noteTake, deleteTake, undoDelete};
 });

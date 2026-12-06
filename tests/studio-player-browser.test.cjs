@@ -189,6 +189,92 @@ const AUDIO = Object.fromEntries(TAKES.map((t, i) => [t, `/__player_test/${i}.wa
     await page.waitForSelector('#pmRoot', {state:'hidden'});
     pass('closing the player keeps the audio going; the song page card shows the same score');
 
+    // ---- Tripwire PR #34 regressions: a sheet opened for A keeps acting on A after A ends and B plays ----
+    const [A0, B0, C0] = TAKES;
+    const audioState = () => page.evaluate(() => { const a = document.getElementById('playerAudio'), e = document.getElementById('playerEmbed');
+      return {src:a.getAttribute('src'), time:a.currentTime, paused:a.paused, audioVisible:!a.hidden, embedVisible:!e.hidden}; });
+    const fresh = async () => {
+      await page.evaluate(() => localStorage.clear()); await page.reload({waitUntil:'load'});
+      await page.waitForFunction(() => window.StudioApp && window.PlannerApp && document.getElementById('pmRoot'));
+      await page.evaluate(() => document.getElementById('playerModeRail').click());
+      await page.waitForSelector('#pmRoot:not([hidden])');
+    };
+    // Start A paused, open a sheet for it, then let A end so the queue moves to B while the sheet is still open.
+    const sheetThenAdvance = async (button, ready) => {
+      await fresh();
+      await page.click('[data-pm="play"]');
+      await page.waitForFunction(() => document.getElementById('playerAudio').readyState >= 1);
+      await page.evaluate(() => document.getElementById('playerAudio').pause());
+      await page.click(`[data-pm="${button}"]`); await page.waitForSelector(ready);
+      const title = await page.textContent('#pmSheetTitle');
+      await page.evaluate(() => { const a = document.getElementById('playerAudio'); a.currentTime = Math.max(0, a.duration - 0.05); a.play(); });
+      await page.waitForFunction(src => document.getElementById('playerAudio').getAttribute('src') === src, AUDIO[B0], {timeout:8000});
+      assert.equal(await page.textContent('#pmSheetTitle'), title, 'the sheet still names A');
+      assert.equal(await page.isVisible('#pmSheetNote'), true, 'and says playback moved on');
+      assert.match(await page.textContent('#pmSheetNote'), /still changes/);
+    };
+    await sheetThenAdvance('more', '#pmSheet [data-pm="delete"]');
+    await page.click('[data-pm="delete"]');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), A0), true, 'Delete tags A, the take the sheet named');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), B0), false, 'B is not tagged');
+    let st = await audioState();
+    assert.equal(st.src, AUDIO[B0], 'B keeps playing'); assert.equal(st.paused, false);
+    await page.click('[data-pm="undo"]');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), A0), false, 'Undo clears A');
+    assert.equal((await audioState()).src, AUDIO[B0], 'Undo of a take that was not playing leaves B playing');
+    pass('Delete from a sheet opened for A tags A (not B) after A ends; Undo puts A back without interrupting B');
+
+    await sheetThenAdvance('score', '#pmScoreIn');
+    await page.fill('#pmScoreIn', '73'); await page.press('#pmScoreIn', 'Enter');
+    assert.deepEqual(await page.evaluate(([a, b]) => [a, b].map(s => window.PlannerApp.rating(s).score ?? null), [A0, B0]), [73, null], 'score 73 lands on A');
+    await sheetThenAdvance('score', '#pmNoteIn');
+    await page.fill('#pmNoteIn', 'note for A'); await page.click('[data-pm="sheet-close"]');
+    assert.deepEqual(await page.evaluate(([a, b]) => [a, b].map(s => window.PlannerApp.rating(s).note ?? null), [A0, B0]), ['note for A', null], 'note lands on A');
+    // A note typed and then closed with Escape is kept, for the sheet's take (now B, the take playing).
+    await page.click('[data-pm="score"]'); await page.fill('#pmNoteIn', 'escape note'); await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#pmSheet'), false);
+    assert.deepEqual(await page.evaluate(([a, b]) => [a, b].map(s => window.PlannerApp.rating(s).note ?? null), [A0, B0]), ['note for A', 'escape note']);
+    await sheetThenAdvance('album', '#pmSheet [data-album]');
+    const alb = await page.getAttribute('#pmSheet [data-album]', 'data-album');
+    await page.click(`#pmSheet [data-album="${alb}"]`);
+    if (await page.isVisible('#replaceDialog[open]')) await page.click('#replaceBoth');
+    assert.deepEqual(await page.evaluate(([a, b, id]) => [a, b].map(s => window.PlannerApp.state.albums[id].order.includes(s)), [A0, B0, alb]), [true, false], 'Add to album places A');
+    pass('Score, Note and Add to album from a sheet opened for A act on A after the queue moves to B');
+
+    // ---- Player Undo with a competing planner edit in between keeps that edit ----
+    await fresh();
+    await page.click('[data-pm="play"]');
+    await page.waitForFunction(src => document.getElementById('playerAudio').getAttribute('src') === src, AUDIO[C0], {timeout:8000});
+    await page.click('[data-pm="more"]'); await page.click('[data-pm="delete"]');
+    await page.evaluate(s => window.PlannerApp.toggleDelete(s), A0);   // another planner action inside the Undo window
+    await page.click('[data-pm="undo"]');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), A0), true, 'A keeps its tag');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), C0), false, 'C is restored');
+    assert.equal((await audioState()).src, AUDIO[C0], 'C plays again');
+    assert.match(await page.textContent('#pmStatus'), /other plan changes since are kept/);
+    pass('player Undo restores its own Delete and keeps a planner edit made in between');
+
+    // ---- Undo restores a local file and its position for a take with no direct audio ----
+    const [M0, N0] = Object.keys(typeOf).filter(s => !TAKES.includes(s) && typeOf[s] !== 'Stem' && ctx.window.STUDIO.takeSong[s]).slice(0, 2);
+    await fresh();
+    await page.evaluate(([m, n]) => { const p = window.PlannerApp, id = Object.keys(p.state.albums)[0]; p.state.albums[id].order = [m, n]; p.save(false); }, [M0, N0]);
+    await page.click('[data-pm="queue"]'); await page.locator('#pmSheet [data-source]').filter({hasText:'Album:'}).first().click();
+    assert.equal((await audioState()).embedVisible, true, 'no direct audio: the Suno embed (blocked in this test) is shown');
+    await page.locator('#playerFile').setInputFiles({name:'local.wav', mimeType:'audio/wav', buffer:wav(30)});
+    await page.waitForFunction(() => document.getElementById('playerAudio').readyState >= 1);
+    const blob = (await audioState()).src; assert.ok(blob.startsWith('blob:'));
+    await page.evaluate(() => { document.getElementById('playerAudio').currentTime = 9; });
+    await page.waitForTimeout(200);
+    await page.click('[data-pm="more"]'); await page.click('[data-pm="delete"]');
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), M0), true);
+    await page.click('[data-pm="undo"]');
+    await page.waitForFunction(() => document.getElementById('playerAudio').readyState >= 1 && document.getElementById('playerAudio').currentTime > 5);
+    st = await audioState();
+    assert.equal(await page.evaluate(s => window.PlannerApp.tagged(s), M0), false);
+    assert.equal(st.src, blob, 'the same local file plays again'); assert.equal(st.audioVisible, true); assert.equal(st.embedVisible, false);
+    assert.ok(Math.abs(st.time - 9) < 1.5, `position restored (${st.time.toFixed(1)})`);
+    pass('Undo brings back a local file and its position for a take with no direct audio');
+
     assert.deepEqual(errors, [], 'no page errors');
     console.log('Screenshot: ' + path.join(OUT, 'studio-player-dark.png'));
   } finally { await browser.close(); }
