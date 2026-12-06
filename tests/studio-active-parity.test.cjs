@@ -7,7 +7,19 @@ const read = file => { const c = {window:{}}; vm.runInNewContext(fs.readFileSync
 const byId = xs => new Set(xs.map(x => x.id));
 const audio = read('audio/tracks.js'), lyric = read('lyrics/songs.js'), studio = read('studio/catalog.js').STUDIO;
 const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
-assert.equal(active.size, 471);
+assert.equal(active.size, 475);
+// Archived: the 16 join parts from the Nov 30 Talkback receipts, under their songs; the 16 vocal leftovers carry no voice label.
+const archived = audio.ALBUM_SONGS.filter(t => t.versions[0].archived);
+assert.deepEqual([...new Set(archived.map(t => t.versions[0].archived))], ['join-source']);
+assert.equal(archived.length, 16);
+assert(archived.every(t => t.versions[0].type === 'Instrumental' && !/\(Instrumental\)|ext\d*$/.test(studio.takeSong[t.slug])));
+const roles = JSON.parse(fs.readFileSync(path.join(root, 'audio/take-roles.json'), 'utf8')).takes;
+const undecided = Object.keys(roles).filter(id => roles[id].voice === 'undecided');
+assert.equal(undecided.length, 16);
+assert(undecided.every(id => { const v = audio.ALBUM_SONGS.find(t => t.slug === id).versions[0]; return !v.voiceName && !v.personalVoice && !v.voiceChecked; }));
+const wlu = audio.ALBUM_SONGS.filter(t => t.versions[0].createdAt.startsWith('2026-12-06'));
+assert.equal(wlu.length, 4);
+assert(wlu.every(t => studio.takeSong[t.slug] === 'thewordsleftunsaid' && !t.versions[0].archived), 'the four Dec 6 takes, v1 style included, are rateable under The Words Left Unsaid');
 assert.equal(audio.ALBUM_SONGS.length, active.size);
 assert.deepEqual(new Set(Object.keys(studio.takeSong)), active);
 assert.equal(studio.clips.filter(c => c.trashed && c.onBoard).length, 0);
@@ -122,7 +134,7 @@ async function open(browser, synthetic = false) {
     assert(await p.evaluate(ids => SONGS.length === ids.length && SONGS.every(s => ids.includes(s.slug)), [...active]), 'Classic catalogue must match the active ID set');
     assert.equal(real.errors.length, 0, 'Real-data offline pages had a JS error');
     await real.context.close();
-    console.log('PASS: 471 active IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
+    console.log('PASS: 475 active IDs (16 archived join parts under their songs, 4 Dec 6 takes under The Words Left Unsaid) and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
 
     const fake = await open(browser, true), q = fake.page;
     await q.goto(origin + '/studio/?song=fixture');

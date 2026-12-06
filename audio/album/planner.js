@@ -134,8 +134,11 @@ const isCut = (stem, id = ui.album) => statusOf(stem, id) === "cut";
 const tagged = stem => !!item(stem).del && !item(stem).delDone;
 const eligible = stem => !item(stem).delDone && !isCut(stem) && !tagged(stem);
 const albumOf = stem => Object.entries(state.albums).find(([, a]) => a.order.includes(stem));
-const catalog = () => Object.keys(TAKES).filter(s => !item(s).delDone);
-const pool = () => ui.only ? [...new Set([...catalog(), ...live()])] : live();   // a link to one take can reach any catalogue take
+// An archived take (a join part, reject or unused extension from a run receipt, or a board take since trashed or deleted
+// on Suno) is not offered for sorting or rating. A take Scatta already has a record on stays where it is: nothing is dropped.
+const rateable = s => !TAKES[s]?.archived || !!state.considered[s];
+const catalog = () => Object.keys(TAKES).filter(s => !item(s).delDone && rateable(s));
+const pool = () => ui.only ? [...new Set([...Object.keys(TAKES).filter(s => !item(s).delDone), ...live()])] : live();   // a link to one take can reach any catalogue take
 const typeOk = s => ui.type === "all" || (take(s).type || "Vocal") === ui.type;
 const ensure = stem => { if (!state.considered[stem]) state.considered[stem] = {added:Date.now()}; return state.considered[stem]; };
 const lyricHtml = text => esc(text).replace(/^(\[[^\]\n]+\])/gm, '<span class="tag">$1</span>');

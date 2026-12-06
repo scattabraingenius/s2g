@@ -81,6 +81,20 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(by["written"]["archived"], "", "a written song with no take yet stays")
         self.assertEqual(len(by), 4, "archiving deletes nothing")
 
+    def test_a_deleted_board_take_builds_only_when_the_sync_archived_it(self):
+        catalog = {"songs": [{"id": "song", "title": "Song", "file_ids": [], "clip_ids": [T1, T2], "home": None, "status": "", "location": "suno", "suggestions": []}],
+                   "clips": [{"id": T1, "title": "Song v1_cue", "base_title": "Song", "trashed": True, "deleted": True},
+                             {"id": T2, "title": "Song v2_cue", "base_title": "Song", "trashed": False}]}
+        take = lambda tid, **v: {"slug": tid, "title": "Song v1_cue", "baseTitle": "Song", "versions": [v]}
+        with self.assertRaisesRegex(ValueError, "removed from the audio board or archived"):
+            self.build([], [take(T1), take(T2)], catalog)
+        data = self.build([], [take(T1, archived="deleted"), take(T2)], catalog)
+        self.assertEqual(data["takeSong"], {T1: "song", T2: "song"}, "the archived take keeps its song, so its ratings keep their take")
+        song = next(s for s in data["songs"] if s["key"] == "song")
+        self.assertEqual((song["activeTakes"], song["archived"]), (1, ""), "an archived deleted take is not counted active")
+        only = self.build([], [take(T1, archived="deleted")], {**catalog, "clips": catalog["clips"][:1]})
+        self.assertEqual(next(s for s in only["songs"] if s["key"] == "song")["archived"], "trashed")
+
     def test_joins_and_privacy(self):
         songs = [{"slug": "clear", "title": "Clear", "versions": []}, {"slug": "carried", "title": "Carried", "versions": []}]
         takes = [{"slug": T1, "title": "Clear v01_cue-10-08", "baseTitle": "Clear", "versions": [{"lyricSlug": "clear"}]}]

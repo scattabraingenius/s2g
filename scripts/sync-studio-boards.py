@@ -83,6 +83,34 @@ def session_label(folder):
     return folder
 
 
+def unavailable_reason(clip):
+    """Archive label for a board take Suno no longer serves: 'deleted' (gone for good) or 'trashed'."""
+    return 'deleted' if clip.get('deleted') is True else 'trashed'
+
+
+ROLE_KEYS = {'song', 'role', 'type', 'voice', 'receipt', 'note'}
+ROLES = {'join-source', 'reject', 'unused-extension'}
+
+
+def take_roles(known_ids):
+    """Clip facts from run receipts that Suno metadata does not carry (audio/take-roles.json, ids and titles only).
+
+    song: the song the take belongs under, when its Suno title does not group ('<Song> v2_cue (Instrumental) A ext').
+    role: join-source, reject or unused-extension: archived under its song and hidden from rating.
+    type: the board take type when the title alone does not say it.
+    voice: 'undecided' means the user has not said whether the take uses his voice, so the board shows no voice label.
+    """
+    path = ROOT/'audio/take-roles.json'
+    roles = json.loads(path.read_text(encoding='utf-8-sig')).get('takes', {}) if path.is_file() else {}
+    for cid, role in roles.items():
+        if cid not in known_ids:
+            raise ValueError('A take role names a clip the catalog does not know: ' + cid)
+        if set(role) - ROLE_KEYS or role.get('role', 'join-source') not in ROLES or role.get('voice', 'undecided') != 'undecided' \
+                or role.get('type', 'Vocal') not in {'Vocal', 'Instrumental'}:
+            raise ValueError('Unknown take role field or value: ' + cid)
+    return roles
+
+
 def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False):
     studio, catalog_dir, private_dir = Path(studio).resolve(), Path(catalog_dir).resolve(), Path(private_dir).resolve()
     if private_dir.is_relative_to(ROOT.resolve()) or private_dir.is_relative_to(studio):
@@ -110,11 +138,12 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     before_lyrics = read_js(ROOT/'lyrics/songs.js')
     before_audio = read_js(ROOT/'audio/tracks.js')
     current_clips = {c['id']: c for c in dataset['clips']}
-    removals = {s['slug'] for s in before_audio if s['slug'] not in clips}
-    if removals and not remove_unavailable:
-        raise ValueError('Board removals require user GO. No board files were changed.')
-    if any(not (current_clips.get(cid, {}).get('trashed') is True or current_clips.get(cid, {}).get('deleted') is True) for cid in removals):
-        raise ValueError('A board take was not verified as trashed or deleted. No board files were changed.')
+    unavailable = {s['slug'] for s in before_audio if s['slug'] not in clips}
+    if any(not (current_clips.get(cid, {}).get('trashed') is True or current_clips.get(cid, {}).get('deleted') is True) for cid in unavailable):
+        raise ValueError('A board take was not verified as trashed or deleted. Board removals require user GO. No board files were changed.')
+    # A board take verified trashed or deleted on Suno stays on the board, archived and hidden from rating, so
+    # ratings and album picks keyed to its id keep their take. Dropping it needs --remove-unavailable (user GO).
+    retired = {cid: unavailable_reason(current_clips[cid]) for cid in sorted(unavailable)} if not remove_unavailable else {}
     songs = {s['slug']: copy.deepcopy(s) for s in before_lyrics}
     original_ids = {v['stem'] for s in before_lyrics for v in s['versions']}
     by_id = {v['stem']: (s, v) for s in songs.values() for v in s['versions']}
@@ -280,6 +309,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     old_audio = {s['slug']: s for s in before_audio}
     audio, unmatched_titles, unmatched_versions, review_links = [], [], [], collections.defaultdict(list)
     profiles = json.loads((ROOT/'audio/voice-personas.json').read_text(encoding='utf-8-sig')).get('personas', {})
+    roles = take_roles(current_clips)
     for cid, c in clips.items():
         raw = raw_clips[cid]
         meta = raw.get('metadata') or {}
@@ -293,7 +323,10 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
+        role = roles.get(cid, {})
+        if role.get('song'):
+            base = role['song']
+        kind = role['type'] if role.get('type') else 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:
@@ -318,13 +351,25 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
                  personalVoice=bool(persona_id == 'a51442f3-be46-4d4d-adaf-28d74f71b0ec' or previous.get('personalVoice')),
                  sources=copy.deepcopy(previous.get('sources', [])), lyricSlug=target[0]['slug'] if target else None,
                  lyricStem=target[1]['stem'] if target else None, header='', model=c.get('model') or '')
+        if role.get('role'):
+            v['archived'] = role['role']
+        if role.get('voice') == 'undecided':
+            # No voice label until the user decides, whatever the Suno persona says.
+            v.update(voiceName='', voiceChecked=False, personalVoice=False)
         audio.append(dict(slug=cid, title=title, baseTitle=base, session=session, ep=False, latest=cid, versions=[v]))
         if target:
             review_links[target[1]['stem']].append(dict(id=cid, title=title, writer=writer, match='Title, writer, version and identical generation words'))
+    for cid, reason in retired.items():
+        entry = copy.deepcopy(old_audio[cid])
+        entry['versions'][0]['archived'] = reason
+        audio.append(entry)
+        v = entry['versions'][0]
+        if v.get('lyricStem') in by_id:
+            review_links[v['lyricStem']].append(dict(id=cid, title=entry['title'], writer=v.get('writer', ''), match=v.get('match', '')))
     audio.sort(key=lambda s: (s['title'].casefold(), s['slug']))
     for song in songs.values():
         for v in song['versions']:
-            v['clips'] = [dict(id=t['id'], title=t['title'], oldTitle='', result='active') for t in review_links.get(v['stem'], [])]
+            v['clips'] = [dict(id=t['id'], title=t['title'], oldTitle='', result=retired.get(t['id'], 'active')) for t in review_links.get(v['stem'], [])]
     lyrics = list(songs.values())
     lyrics.sort(key=lambda s: s['title'].lower())
     lyrics.sort(key=lambda s: max((v.get('folder', '') if re.match(r'^\d{4}-\d{2}', v.get('folder', '')) else '') for v in s['versions']), reverse=True)
@@ -332,7 +377,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     folders = {v['session']: v.get('folder', '') for s in lyrics for v in s['versions']}
     ls = [dict(label=k, folder=folders[k], versions=n) for k, n in sorted(lyric_sessions.items())]
     aus = [dict(label=name, versions=sum(s['session'] == name for s in audio)) for name in ('Vocals', 'Instrumentals', 'Stems', 'Other') if any(s['session'] == name for s in audio)]
-    public_clips = [dict(id=s['slug'], title=s['title'], oldTitle=s['versions'][0]['oldTitle'], result='active') for s in audio]
+    public_clips = [dict(id=s['slug'], title=s['title'], oldTitle=s['versions'][0].get('oldTitle', ''), result=retired.get(s['slug'], 'active')) for s in audio]
     lyric_js = '// Generated by scripts/sync-studio-boards.py. Studio sources are read only.\n'
     for name, data in [('ALBUM_BUILT', dataset['built']), ('ALBUM_SESSIONS', ls), ('ALBUM_SONGS', lyrics), ('ALBUM_CLIPS', public_clips), ('LYRIC_REVIEW_TAKES', review_links)]:
         lyric_js += encode_js(name, data)
@@ -352,7 +397,10 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     report = dict(catalog_built=dataset['built'], before=dict(lyric_songs=len(before_lyrics), lyric_versions=len(original_ids), audio_takes=len(before_audio)),
                   after=dict(lyric_songs=len(lyrics), lyric_versions=sum(len(s['versions']) for s in lyrics), audio_takes=len(audio), audio_titles=len({s['baseTitle'] for s in audio})),
                   lyric_songs_added=[s['title'] for s in lyrics if s['slug'] not in old_lyrics], lyric_songs_changed=[s['title'] for s in lyrics if s['slug'] in old_lyrics and s != old_lyrics[s['slug']]], lyric_songs_removed=[],
-                  lyric_versions_added=sorted(set(by_id)-original_ids), audio_added=sorted(set(clips)-set(old_audio)), audio_removed=sorted(set(old_audio)-set(clips)),
+                  lyric_versions_added=sorted(set(by_id)-original_ids), audio_added=sorted(set(clips)-set(old_audio)), audio_removed=sorted(set(old_audio)-{s['slug'] for s in audio}),
+                  audio_kept_archived=retired,
+                  take_roles_applied=dict(collections.Counter(r.get('role') or ('voice ' + r['voice'] if r.get('voice') else 'song') for cid, r in roles.items() if cid in clips)),
+                  take_roles_not_active=sorted(cid for cid in roles if cid not in clips),
                   audio_changed=sorted(s['slug'] for s in audio if s['slug'] in old_audio and s != old_audio[s['slug']]),
                   unmatched_titles=sorted(set(unmatched_titles)), unmatched_versions=sorted(set(unmatched_versions)),
                   studio_recorded_lyric_versions=sum(len(s.get('recordedLyrics', {})) for s in index['songs']),
@@ -371,7 +419,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding='utf-8', newline='\n')
         runpy.run_path(str(ROOT/'scripts/refresh-board-cache.py'), run_name='__main__')
-    print(json.dumps({k: v for k, v in report.items() if k not in {'source_hashes', 'coverage', 'duplicates', 'excluded_working_drafts', 'audio_removed', 'audio_added', 'audio_changed', 'lyric_versions_added', 'lyric_songs_changed', 'rule_flags'}}, ensure_ascii=True))
+    print(json.dumps({k: v for k, v in report.items() if k not in {'source_hashes', 'coverage', 'duplicates', 'excluded_working_drafts', 'audio_removed', 'audio_added', 'audio_changed', 'lyric_versions_added', 'lyric_songs_changed', 'rule_flags', 'audio_kept_archived'}}, ensure_ascii=True))
     return report
 
 

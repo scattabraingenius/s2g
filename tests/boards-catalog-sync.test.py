@@ -131,6 +131,44 @@ class CatalogSyncTest(unittest.TestCase):
         self.assertEqual([t['slug'] for t in sync.read_js(self.repo/'audio/tracks.js')], [self.cid])
         self.assertTrue(all(cid not in path.read_text(encoding='utf-8') for cid in retired))
 
+    def test_trashed_and_deleted_board_takes_stay_archived_by_default(self):
+        retired = ['22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']
+        self.dataset['clips'].extend(dict(id=cid, title='Old take', base_title='Song', trashed=True, deleted=deleted) for cid, deleted in zip(retired, (False, True)))
+        self.save_catalog()
+        old = [{'slug':cid, 'title':'Old take', 'baseTitle':'Song', 'session':'Vocals', 'versions':[{'stem':cid, 'type':'Vocal', 'writer':'Cue', 'oldTitle':'', 'lyricStem':'legacy-song-v1', 'match':'m'}]} for cid in retired]
+        (self.repo/'audio/tracks.js').write_text(sync.encode_js('ALBUM_SONGS', old), encoding='utf-8')
+        report = sync.sync(self.studio, self.catalog, self.private, write=True)
+        audio = {s['slug']:s for s in sync.read_js(self.repo/'audio/tracks.js')}
+        self.assertEqual(set(audio), {self.cid, *retired}, 'nothing is removed, so ratings keyed to the ids keep their take')
+        self.assertEqual([audio[cid]['versions'][0]['archived'] for cid in retired], ['trashed', 'deleted'])
+        self.assertNotIn('archived', audio[self.cid]['versions'][0])
+        self.assertEqual(report['audio_removed'], [])
+        self.assertEqual(report['audio_kept_archived'], dict(zip(retired, ['trashed', 'deleted'])))
+        clips = {c['id']:c['result'] for c in sync.read_js(self.repo/'lyrics/songs.js', 'ALBUM_CLIPS')}
+        self.assertEqual(clips, {self.cid:'active', retired[0]:'trashed', retired[1]:'deleted'})
+        linked = {c['id']:c['result'] for s in sync.read_js(self.repo/'lyrics/songs.js') for v in s['versions'] for c in v['clips']}
+        self.assertEqual({cid:linked.get(cid) for cid in retired}, {retired[0]:'trashed', retired[1]:'deleted'}, 'still linked to its lyric version')
+        first = (self.repo/'audio/tracks.js').read_bytes()
+        sync.sync(self.studio, self.catalog, self.private/'again', write=True)
+        self.assertEqual(first, (self.repo/'audio/tracks.js').read_bytes(), 'a re-run is stable')
+
+    def test_take_roles_group_archive_and_clear_the_voice_label(self):
+        roles = {self.cid: dict(song='Legacy Song', role='join-source', type='Instrumental', voice='undecided', receipt='r.md')}
+        (self.repo/'audio/take-roles.json').write_text(json.dumps(dict(takes=roles)), encoding='utf-8')
+        report = sync.sync(self.studio, self.catalog, self.private, write=True)
+        take = sync.read_js(self.repo/'audio/tracks.js')[0]
+        v = take['versions'][0]
+        self.assertEqual((take['baseTitle'], take['session'], v['type'], v['archived']), ('Legacy Song', 'Instrumentals', 'Instrumental', 'join-source'))
+        self.assertEqual((v['voiceName'], v['voiceChecked'], v['personalVoice']), ('', False, False), 'no voice label until Scatta decides')
+        self.assertEqual(report['take_roles_applied'], {'join-source': 1})
+        for bad in (dict(role='keeper'), dict(voice='mine'), dict(lyrics='x'), dict(type='Stem')):
+            (self.repo/'audio/take-roles.json').write_text(json.dumps(dict(takes={self.cid: bad})), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Unknown take role'):
+                sync.sync(self.studio, self.catalog, self.private/'bad')
+        (self.repo/'audio/take-roles.json').write_text(json.dumps(dict(takes={'99999999-9999-4999-8999-999999999999': {}})), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'does not know'):
+            sync.sync(self.studio, self.catalog, self.private/'bad')
+
     def test_disagreeing_blueprint_and_export_stop_before_board_writes(self):
         (self.batch/'song_v02_Cue_blueprint.md').write_text('### Suno Style\n\n```text\nOne style\n```', encoding='utf-8')
         (self.batch/'Suno Pass/song_v02_Cue_suno-style.txt').write_text('Different style', encoding='utf-8')

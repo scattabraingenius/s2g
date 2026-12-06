@@ -163,7 +163,7 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
             for text in {lyric_words(v.get("lyrics")), lyric_words((v.get("suno") or {}).get("lyrics"))} - {""}:
                 writing.setdefault((key, text), []).append(v)
 
-    take_song, take_ids = {}, set()
+    take_song, take_ids, archived_takes = {}, set(), {}
     catalog_clips = {c["id"]: c for c in catalog.get("clips", []) if c.get("id")}
     take_lyrics, recorded, candidate_redirects = {}, {}, {}
     for t in takes:
@@ -172,6 +172,8 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
         if not UUID.match(tid):
             raise ValueError(f"Invalid take id {tid}")
         take_ids.add(tid)
+        if v.get("archived"):
+            archived_takes[tid] = v["archived"]
         base = t.get("baseTitle") or t["title"]
         original = tkey(clean_title(base))
         clip = catalog_clips.get(tid, {})
@@ -259,8 +261,9 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
         key = take_song.get(c["id"]) or own or clip_song.get(c["id"]) or tkey(clean_title(c.get("base_title") or c.get("title")))
         song(key, c.get("base_title") or c.get("title"))
         if c.get("deleted") is True:
-            if c["id"] in take_ids:
-                raise ValueError("Permanently deleted takes must be removed from the audio board before building Studio.")
+            # A deleted take may stay on the board only archived by the sync (ratings keep their take).
+            if c["id"] in take_ids and archived_takes.get(c["id"]) not in ("deleted", "trashed"):
+                raise ValueError("Permanently deleted takes must be removed from the audio board or archived before building Studio.")
             deleted_by_song.setdefault(key, set()).add(c["id"])
             continue
         clips.append({
@@ -274,7 +277,8 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
     for key in take_song.values():
         takes_per_song[key] = takes_per_song.get(key, 0) + 1
     # Keep deleted takes in the private catalog. Their former songs still have Suno history for archiving.
-    trashed = {c["id"] for c in clips if c["trashed"]}
+    # A board take archived as trashed or deleted on Suno is not active either.
+    trashed = {c["id"] for c in clips if c["trashed"]} | {t for t, why in archived_takes.items() if why in ("trashed", "deleted")}
     ids_per_song = {}
     for tid, key in take_song.items():
         ids_per_song.setdefault(key, set()).add(tid)
