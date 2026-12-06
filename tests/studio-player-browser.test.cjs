@@ -275,6 +275,21 @@ const AUDIO = Object.fromEntries(TAKES.map((t, i) => [t, `/__player_test/${i}.wa
     assert.ok(Math.abs(st.time - 9) < 1.5, `position restored (${st.time.toFixed(1)})`);
     pass('Undo brings back a local file and its position for a take with no direct audio');
 
+    // ---- Phone-gate fixture: files picked on the device for takes with no direct audio play as a native queue ----
+    // (Scatta's own exported audio, attached with "Play a file"; no Suno stream or API is used.)
+    await page.click('[data-pm="next"]');
+    await page.waitForFunction(() => !document.getElementById('playerEmbed').hidden);
+    await page.locator('#playerFile').setInputFiles({name:'second.wav', mimeType:'audio/wav', buffer:wav(30)});
+    await page.waitForFunction(() => document.getElementById('playerAudio').getAttribute('src')?.startsWith('blob:') && document.getElementById('playerAudio').readyState >= 1);
+    const blobN = (await audioState()).src; assert.notEqual(blobN, blob);
+    await page.click('[data-pm="prev"]');
+    await page.waitForFunction(b => document.getElementById('playerAudio').getAttribute('src') === b && document.getElementById('playerAudio').readyState >= 1, blob);
+    await page.evaluate(() => { const a = document.getElementById('playerAudio'); a.currentTime = a.duration - 0.05; a.play(); });
+    await page.waitForFunction(b => document.getElementById('playerAudio').getAttribute('src') === b, blobN, {timeout:8000});
+    await page.waitForFunction(() => !document.getElementById('playerAudio').paused);
+    assert.equal((await audioState()).embedVisible, false);
+    pass('takes with files picked on the device advance by themselves like direct audio (phone-gate fixture)');
+
     assert.deepEqual(errors, [], 'no page errors');
     console.log('Screenshot: ' + path.join(OUT, 'studio-player-dark.png'));
   } finally { await browser.close(); }
