@@ -255,3 +255,4 @@ body:not([data-view="songs"]) .songs-col { display:none; }
 .sort-row .btn { white-space:nowrap; }
 .stems-toggle { padding:2px 0; }
 .prompt-pane .note-label { display:block; margin-top:10px; }
+.queue-add { margin-left:6px; }

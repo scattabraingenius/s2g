@@ -32,6 +32,13 @@
     // sheetStem: the take an open sheet was opened for. Its actions (Delete, score, note, album, file) act on that take
     // even if the queue moves on while the sheet is open.
     let q = null, isOpen = false, undoToken = null, undoTimer = null, pendingSeek = null, sheet = null, sheetStem = null, statusText = "";
+    // batch: how many unscored takes the Unscored queue takes (10 / 20 / 50 / all). In memory, per page load.
+    // embedNote: what the status line says while a take plays in the Suno embed. tapState: "resume" when the browser
+    // refused to start the audio by itself and a tap is needed.
+    let batch = C.DEFAULT_BATCH, embedNote = "", tapState = "", countdown = null;
+    // Load next: the take plays in the Suno embed, which can't tell this page when it ends and can't be scripted. After the
+    // take's known length + 3 s of visible, un-paused time the next take is loaded in the dock, ready for a tap on Play.
+    const loadNext = C.createLoadNext({hidden:() => !!doc.hidden, onFire:() => fireLoadNext()});
 
     const el = doc.createElement("div");
     el.id = "pmRoot"; el.className = "pm"; el.hidden = true;
@@ -74,7 +81,9 @@
     // ---------- the take on screen ----------
     const stem = () => q ? C.current(q) : app.current();
     const sourceLabel = src => !src ? "" : src.kind === "song" ? app.songTitle(src.key) + " · takes" : src.kind === "album" ? (P()?.state.albums[src.id]?.name || "Album")
-      : src.kind === "session" ? (P()?.state.sessions[src.id]?.name || "Session") : "Unscored takes";
+      : src.kind === "session" ? (P()?.state.sessions[src.id]?.name || "Session")
+      : src.kind === "custom" ? "Your queue" : "Unscored takes · " + batchText(src.batch);
+    const batchText = b => { const n = C.batchOf(b); return n === "all" ? "all" : "next " + n; };
     function hue(text) { let h = 0; for (const c of String(text)) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
     function artHtml(s) {
       const t = app.take(s), img = t?.imageUrl || t?.image;
@@ -102,7 +111,12 @@
       $("pmRepeat").dataset.mode = rep; $("pmRepeat").setAttribute("aria-label", {off:"Repeat off", all:"Repeat queue", one:"Repeat this take"}[rep]);
       $("pmRepeat").querySelector("i").textContent = rep === "one" ? "1" : "";
       renderPlay(); renderTime(); placeEmbed(); renderSheetNote();
-      $("pmStatus").textContent = statusText;
+      showStatus();
+    }
+    function showStatus() {
+      const t = $("pmStatus"); if (!t) return;
+      const left = loadNext.active ? " Load next " + (loadNext.paused ? "is paused." : "in " + clock(loadNext.remainingMs() / 1000) + ".") : "";
+      t.textContent = statusText || (tapState === "resume" ? "Tap to resume. The browser didn't start the audio by itself." : embedNote ? embedNote + left : "");
     }
     // An open sheet keeps naming its own take; when playback has moved on, say so in the sheet.
     function renderSheetNote() {
@@ -113,9 +127,12 @@
     }
     function renderPlay() {
       if (!isOpen) return;
-      const playing = !audio.hidden && !audio.paused;
+      // A take in the Suno embed: this button pauses and resumes Load next (the Suno player has its own Pause button).
+      const embed = audio.hidden && app.embed && !app.embed.hidden && loadNext.active;
+      const playing = embed ? !loadNext.paused : !audio.hidden && !audio.paused;
       $("pmPlay").innerHTML = playing ? ICON.pause : ICON.play;
-      $("pmPlay").setAttribute("aria-label", playing ? "Pause" : "Play");
+      $("pmPlay").setAttribute("aria-label", embed ? (playing ? "Pause Load next" : "Resume Load next") : playing ? "Pause" : tapState === "resume" ? "Tap to resume" : "Play");
+      $("pmPlay").classList.toggle("tap", tapState === "resume" && !playing);
     }
     let seeking = false;
     function renderTime() {
@@ -132,7 +149,7 @@
       const on = isOpen && app.embed && !app.embed.hidden;
       doc.body.classList.toggle("pm-embed", on);
       $("pmEmbedSlot").hidden = !on;
-      statusText = on ? "No direct audio for this take on the board, so it plays in the Suno player here. It can't move on to the next take by itself." : statusText.startsWith("No direct audio") ? "" : statusText;
+      embedNote = on ? "No direct audio for this take, so it plays in the Suno player here." + (loadNext.active ? "" : " Load next isn't set for it.") : "";
       if (!on) { app.embed?.style.removeProperty("--pm-top"); return; }
       const r = $("pmEmbedSlot").getBoundingClientRect();
       for (const [k, v] of Object.entries({"--pm-top":r.top + "px", "--pm-left":r.left + "px", "--pm-width":r.width + "px", "--pm-height":r.height + "px"})) app.embed.style.setProperty(k, v);
@@ -142,19 +159,48 @@
     function playStem(s, {seek = null} = {}) {
       if (!s) return false;
       pendingSeek = seek;
+      tapState = ""; statusText = "";
       const ok = app.play(s, {fromPlayer:true});
       if (ok && seek != null && !audio.hidden && audio.readyState >= 1) { audio.currentTime = seek; pendingSeek = null; }
-      statusText = ""; render(); updateMedia();
+      syncLoadNext(); render(); updateMedia();
       return ok;
     }
+    // ---------- Load next ----------
+    // Set (or clear) the timer for the take now on screen: only for a take playing in the Suno embed, only when the queue
+    // has something after it, and only when its length is known. Called again for the same take it does nothing.
+    function syncLoadNext() {
+      const s = app.current(), embed = !!s && audio.hidden && app.embed && !app.embed.hidden;
+      const hasNext = !!q && (q.items.length > 1 || q.repeat !== "off");
+      if (!embed || !hasNext || C.current(q) !== s) { loadNext.cancel(); stopCountdown(); return; }
+      if (loadNext.stem === s && loadNext.active) return;
+      if (loadNext.start(s, app.durationOf?.(s))) startCountdown(); else stopCountdown();
+    }
+    function startCountdown() { stopCountdown(); countdown = setInterval(() => { if (isOpen && !doc.hidden) { showStatus(); } }, 1000); }
+    function stopCountdown() { if (countdown) clearInterval(countdown); countdown = null; }
+    // The take's time is up: load the next take in the dock. It is not started for you ("Tap Play"): the Suno player and
+    // the browser both want a tap. With repeat one the same take is shown again for a tap.
+    function fireLoadNext() {
+      stopCountdown();
+      if (!q) return;
+      const before = C.current(q), s = C.next(q, {auto:true});
+      if (!s) { statusText = "End of the queue."; return render(); }
+      if (s === before) { statusText = "Repeat one: tap Play in the Suno player to hear it again."; return render(); }
+      playStem(s);
+      statusText = "Loaded next: " + app.titleOf(s) + ". Tap Play.";
+      render();
+    }
+    doc.addEventListener("visibilitychange", () => { loadNext.setHidden(doc.hidden); if (!doc.hidden) { if (loadNext.active) startCountdown(); showStatus(); renderPlay(); } });
     function go(dir, {auto = false} = {}) {
       if (!q) return;
       if (dir < 0 && !audio.hidden && audio.currentTime > 3) { audio.currentTime = 0; return; }
       const before = C.current(q), s = dir < 0 ? C.prev(q) : C.next(q, {auto});
       if (!s) { if (auto) { statusText = "End of the queue."; render(); } return; }
-      if (s === before && !audio.hidden) { audio.currentTime = 0; audio.play().catch(() => {}); render(); return; }
+      if (s === before && !audio.hidden) { audio.currentTime = 0; playAudio(); render(); return; }
       playStem(s);
     }
+    // audio.play(), where a refusal by the browser (NotAllowedError: no tap yet) shows "Tap to resume" instead of a silent stall.
+    function playAudio() { audio.play().catch(err => { if (err?.name === "NotAllowedError") needsTap(); }); }
+    function needsTap() { if (audio.hidden) return; tapState = "resume"; render(); }
     function setQueue(source, {start = null, play = true} = {}) {
       const pl = P(); if (!pl) return;
       const items = C.buildQueue(source, app.queueData());
@@ -162,12 +208,19 @@
       if (!items.length) { q = null; statusText = "Nothing to play in " + sourceLabel(source) + "."; render(); return; }
       const keep = q ? {shuffle:q.shuffle, repeat:q.repeat} : {};
       q = C.createQueue(items, {start:start && items.includes(start) ? start : 0, source, ...keep});
-      if (play) playStem(C.current(q)); else render();
+      if (play) playStem(C.current(q)); else { syncLoadNext(); render(); }
     }
     function togglePlay() {
       if (!stem()) return openQueueSheet();
-      if (audio.hidden) { if (app.current() !== stem()) playStem(stem()); else statusText = "Use the Suno player's own Play button."; return render(); }
-      if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+      if (audio.hidden) {
+        if (app.current() !== stem()) return playStem(stem());
+        // In the Suno embed this button is the Load next pause: it can't pause the Suno player itself.
+        if (loadNext.active) {
+          if (loadNext.paused) { loadNext.resume(); statusText = ""; } else { loadNext.pause(); statusText = "Load next paused. Pause the Suno player too if it is playing."; }
+        } else statusText = "Use the Suno player's own Play button.";
+        return render();
+      }
+      if (audio.paused) { tapState = ""; playAudio(); render(); } else audio.pause();
     }
 
     // ---------- Media Session (lock screen, headset and car controls) ----------
@@ -183,7 +236,7 @@
     }
     function setHandler(action, fn) { try { MS.setActionHandler(action, fn); } catch (err) {} }   // unsupported actions throw
     if (MS) {
-      setHandler("play", () => { if (!audio.hidden) audio.play().catch(() => {}); });
+      setHandler("play", () => { if (!audio.hidden) { tapState = ""; playAudio(); } });
       setHandler("pause", () => audio.pause());
       setHandler("previoustrack", () => q ? go(-1) : (audio.currentTime = 0));
       setHandler("nexttrack", () => { if (q) go(1); });
@@ -200,7 +253,7 @@
     audio.addEventListener("ended", () => { if (q && C.current(q) === app.current()) go(1, {auto:true}); });
     audio.addEventListener("loadedmetadata", () => { if (pendingSeek != null) { try { audio.currentTime = pendingSeek; } catch (err) {} pendingSeek = null; } positionState(); renderTime(); });
     audio.addEventListener("timeupdate", renderTime);
-    audio.addEventListener("play", () => { if (MS) MS.playbackState = "playing"; renderPlay(); });
+    audio.addEventListener("play", () => { if (MS) MS.playbackState = "playing"; if (tapState) { tapState = ""; showStatus(); } renderPlay(); });
     audio.addEventListener("pause", () => { if (MS) MS.playbackState = "paused"; renderPlay(); });
     audio.addEventListener("durationchange", () => { positionState(); renderTime(); });
     audio.addEventListener("seeked", positionState);
@@ -209,9 +262,9 @@
     function boardPlayed(s) {
       if (q && !q.items.includes(s)) { q = null; clearUndo(); }
       else if (q) C.jump(q, s);
-      updateMedia(); render();
+      tapState = ""; syncLoadNext(); updateMedia(); render();
     }
-    function stopped() { q = null; clearUndo(); if (MS) { try { MS.metadata = null; MS.playbackState = "none"; } catch (err) {} } render(); }
+    function stopped() { q = null; tapState = ""; loadNext.cancel(); stopCountdown(); clearUndo(); if (MS) { try { MS.metadata = null; MS.playbackState = "none"; } catch (err) {} } render(); }
 
     // ---------- Delete with Undo ----------
     function clearUndo() { clearTimeout(undoTimer); undoToken = null; if ($("pmUndo")) $("pmUndo").hidden = true; }
@@ -232,7 +285,7 @@
       app.refresh();
       if (!playing) { statusText = ""; return render(); }
       const nextStem = token.saved?.nextStem;
-      if (nextStem) playStem(nextStem); else { audio.pause(); statusText = "That was the last take in the queue."; render(); }
+      if (nextStem) playStem(nextStem); else { audio.pause(); loadNext.cancel(); stopCountdown(); statusText = "That was the last take in the queue."; render(); }
     }
     // Undo puts back only this Delete (see player-core.js undoDelete); any other plan edit since then is kept.
     function undoDelete() {
@@ -256,6 +309,7 @@
       sheet = kind; sheetStem = forStem;
       $("pmSheet").innerHTML = `<div class="pm-grab" aria-hidden="true"></div><h2 id="pmSheetTitle">${esc(title)}</h2><p class="pm-hint pm-sheet-note" id="pmSheetNote" role="status" hidden></p>${html}<button class="pm-sheet-done" type="button" data-pm="sheet-close">Done</button>`;
       $("pmSheet").hidden = false; $("pmScrim").hidden = false;
+      doc.body.classList.add("pm-sheet");   // the Suno embed sits above the player, so it steps aside while a sheet is open
       renderSheetNote();
       ($("pmSheet").querySelector("input, [data-focus]") || $("pmSheet").querySelector("button"))?.focus();
     }
@@ -266,7 +320,7 @@
         if (sc) commitScore(sc.value);
         if (nt && C.noteTake(P(), sheetStem, nt.value)) app.refresh();
       }
-      sheet = null; sheetStem = null; $("pmSheet").hidden = true; $("pmScrim").hidden = true; $("pmSheet").innerHTML = "";
+      sheet = null; sheetStem = null; doc.body.classList.remove("pm-sheet"); $("pmSheet").hidden = true; $("pmScrim").hidden = true; $("pmSheet").innerHTML = "";
     }
     function openScoreSheet(s = stem()) {
       if (!s) return;
@@ -299,12 +353,22 @@
       const albums = Object.entries(pl.state.albums).sort(([, x], [, y]) => x.created - y.created);
       const sessions = Object.entries(pl.state.sessions || {}).sort(([, x], [, y]) => (y.created || 0) - (x.created || 0));
       const count = src => C.buildQueue(src, app.queueData()).length;
-      const src = (label, source) => { const n = count(source); return `<button type="button" class="pm-row" data-source='${esc(JSON.stringify(source))}'${n ? "" : " disabled"}><b>${esc(label)}</b><small>${n} take${n === 1 ? "" : "s"}</small></button>`; };
+      const src = (label, source, note = "") => { const n = count(source); return `<button type="button" class="pm-row" data-source='${esc(JSON.stringify(source))}'${n ? "" : " disabled"}><b>${esc(label)}</b><small>${n} take${n === 1 ? "" : "s"}${note ? " · " + esc(note) : ""}</small></button>`; };
+      // Your queue: takes added with "Add to queue" on the board. Play queue starts it; Clear queue empties it.
+      const mine = C.buildQueue({kind:"custom"}, app.queueData());
+      const mineRows = mine.map(x => `<div class="pm-crow"><span><b>${esc(app.titleOf(x))}</b><small>${esc(app.songTitle(app.songOf(x)))}</small></span><button type="button" class="pm-btn" data-custom-remove="${esc(x)}" aria-label="Remove ${esc(app.titleOf(x))} from your queue">Remove</button></div>`).join("");
+      const unscoredAll = count({kind:"unscored", batch:"all"});
+      const batchBtns = C.BATCH_SIZES.map(b => `<button type="button" class="pm-btn${C.batchOf(batch) === b ? " on" : ""}" data-batch="${b}" aria-pressed="${C.batchOf(batch) === b}">${b === "all" ? "All" : b}</button>`).join("");
       const upNext = q ? q.order.map((i, p) => { const x = q.items[i]; return `<button type="button" class="pm-row${p === q.pos ? " now" : ""}" data-jump="${esc(x)}"><b>${p === q.pos ? "▶ " : ""}${esc(app.titleOf(x))}</b><small>${esc(app.songTitle(app.songOf(x)))}</small></button>`; }).join("") : "";
       openSheet("queue", `${q ? `<h3>Up next</h3><div class="pm-list pm-upnext">${upNext}</div>` : ""}
+        <h3>Your queue</h3>
+        ${mine.length ? `<div class="pm-list pm-mine">${mineRows}</div>` : `<p class="pm-hint">Empty. Use Add to queue on a take card or a take row on the board.</p>`}
+        <div class="pm-chips"><button type="button" class="pm-btn" data-pm="play-queue"${mine.length ? "" : " disabled"}>Play queue (${mine.length})</button><button type="button" class="pm-btn" data-pm="clear-queue"${mine.length ? "" : " disabled"}>Clear queue</button></div>
+        <h3>Unscored batch</h3>
+        <div class="pm-chips" role="group" aria-label="Unscored batch size">${batchBtns}</div>
         <h3>Play from</h3><div class="pm-list">
         ${song ? src(app.songTitle(song) + ": all takes", {kind:"song", key:song}) : ""}
-        ${src("Unscored takes", {kind:"unscored"})}
+        ${src("Unscored takes · " + batchText(batch), {kind:"unscored", batch}, unscoredAll > count({kind:"unscored", batch}) ? unscoredAll + " unscored in all" : "")}
         ${albums.map(([id, a]) => src("Album: " + a.name, {kind:"album", id})).join("")}
         ${sessions.map(([id, x]) => src("Session: " + x.name, {kind:"session", id})).join("")}</div>`, "Queue");
       $("pmSheet").querySelector(".pm-row.now")?.scrollIntoView?.({block:"center"});
@@ -319,6 +383,29 @@
         ${tagged ? `<p class="pm-hint">This take is already tagged Delete. Remove the tag from Cleanup.</p>` : `<button type="button" class="pm-row pm-danger" data-pm="delete" data-focus><b>Delete</b><small>Tags it for the Suno cleanup list and skips to the next take. Nothing is deleted on Suno from here.</small></button>`}
       </div>`, title || app.titleOf(s), s);
     }
+
+    // ---------- your queue (the list lives in app.js: memory + sessionStorage only) ----------
+    // A take added while the custom queue is playing joins the end of it.
+    function queueAdded(s) {
+      if (q?.source?.kind === "custom" && C.append(q, s)) { if (isOpen) render(); if (sheet === "queue") openQueueSheet(); }
+    }
+    function removeCustom(s) {
+      app.custom.remove(s);
+      if (q?.source?.kind === "custom" && q.items.includes(s)) {
+        const wasCurrent = C.current(q) === s, saved = C.remove(q, s);
+        if (!q.items.length) { q = null; loadNext.cancel(); stopCountdown(); }
+        else if (wasCurrent) { if (saved.nextStem) playStem(saved.nextStem); else { audio.pause(); loadNext.cancel(); stopCountdown(); statusText = "That was the last take in the queue."; } }
+      }
+      render(); if (sheet === "queue") openQueueSheet();
+    }
+    function clearCustom() {
+      app.custom.clear();
+      // What is playing keeps playing; it just isn't in a queue any more.
+      if (q?.source?.kind === "custom") { q = null; loadNext.cancel(); stopCountdown(); }
+      render(); if (sheet === "queue") openQueueSheet();
+    }
+    // The dock's media changed under the queue (a file was picked, or a direct audio failed over to the Suno embed).
+    function mediaChanged() { syncLoadNext(); render(); }
 
     // ---------- open / close ----------
     function open(source = null) {
@@ -346,6 +433,7 @@
     }
     root.addEventListener("popstate", () => { if (isOpen && !root.history.state?.playerMode) close({fromHistory:true}); });
     root.addEventListener("resize", placeEmbed);
+    el.addEventListener("scroll", placeEmbed, {passive:true});   // on a short screen the player scrolls; the embed follows its slot
 
     // ---------- input ----------
     el.addEventListener("click", e => {
@@ -362,6 +450,8 @@
       if (act === "queue") return openQueueSheet();
       if (act === "more") return openMoreSheet();
       if (act === "sheet-close") return closeSheet();
+      if (act === "play-queue") { closeSheet(); return setQueue({kind:"custom"}); }
+      if (act === "clear-queue") return clearCustom();
       if (act === "undo") return undoDelete();
       if (act === "delete") return tagDelete();
       if (act === "score-clear") return commitScore("");
@@ -372,6 +462,8 @@
         const s = sheetStem || stem(); if (!s) return;
         P().placeTake(s, t.dataset.album); app.refresh(); return openAlbumSheet(s);
       }
+      if (t.dataset.batch) { batch = C.batchOf(t.dataset.batch); return openQueueSheet(); }
+      if (t.dataset.customRemove) return removeCustom(t.dataset.customRemove);
       if (t.dataset.jump) { closeSheet(); C.jump(q, t.dataset.jump); return playStem(t.dataset.jump); }
       if (t.dataset.source) { closeSheet(); return setQueue(JSON.parse(t.dataset.source)); }
     });
@@ -420,7 +512,7 @@
     art.addEventListener("contextmenu", e => { e.preventDefault(); if (press) { clearTimeout(press.timer); press = null; } openMoreSheet(); });
     art.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "ContextMenu") { e.preventDefault(); openMoreSheet(); } });
 
-    return {open, close, boardPlayed, stopped, get queue() { return q; }, get isOpen() { return isOpen; }, setQueue, render, tagDelete, undoDelete, get undoToken() { return undoToken; }};
+    return {open, close, boardPlayed, stopped, queueAdded, mediaChanged, needsTap, get loadNext() { return loadNext; }, get queue() { return q; }, get isOpen() { return isOpen; }, setQueue, render, tagDelete, undoDelete, get undoToken() { return undoToken; }};
   }
   root.StudioPlayerMode = {mount};
 })(typeof window === "object" ? window : globalThis);

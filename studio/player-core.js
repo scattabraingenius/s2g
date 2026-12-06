@@ -7,6 +7,9 @@
      undoDelete    takes that one tag off again through planner.toggleDelete and puts the take back on the album it
                    left, without planner.undo (the planner keeps one undo step for any edit, so by then it may belong
                    to a different change). Other plan changes made in between are kept.
+     batch         the Unscored queue is the next 10 / 20 / 50 / all unscored takes (default 20); repeat all loops that batch only
+     custom queue  takes added with "Add to queue" (customAdd / customRemove / customClear on a plain list of stems)
+     loadNext      the Load next timer for takes that only play in the Suno embed (no ended event to listen for)
    Writes only go through the planner functions passed in; this file never touches storage itself. */
 (function (root, factory) {
   const api = factory();
@@ -14,11 +17,15 @@
   else root.StudioPlayerCore = api;
 })(typeof window === "object" ? window : globalThis, function () {
   "use strict";
-  const SOURCES = ["song", "album", "session", "unscored"];
+  const SOURCES = ["song", "album", "session", "unscored", "custom"];
+  const BATCH_SIZES = [10, 20, 50, "all"], DEFAULT_BATCH = 20;
+  const LOAD_NEXT_GRACE_MS = 3000;
   const REPEATS = ["off", "all", "one"];
   const UNDO_MS = 5000;
 
-  // data: {songTakes(key) -> stems, allTakes() -> stems, plan, ratings, known(stem) -> bool, playable(stem) -> bool}
+  // The batch an Unscored source asks for: 10, 20, 50 or "all". Anything else is the default (20).
+  const batchOf = b => BATCH_SIZES.includes(b) ? b : BATCH_SIZES.includes(Number(b)) ? Number(b) : DEFAULT_BATCH;
+  // data: {songTakes(key) -> stems, allTakes() -> stems, custom() -> stems, plan, ratings, known(stem) -> bool, playable(stem) -> bool}
   // A take tagged Delete, or marked deleted on Suno, never enters a new queue.
   function buildQueue(source, data) {
     const plan = data.plan || {}, ratings = data.ratings || {}, item = s => plan.considered?.[s] || {};
@@ -30,9 +37,13 @@
       case "album": stems = plan.albums?.[source.id]?.order || []; break;
       case "session": stems = plan.sessions?.[source.id]?.members || []; break;
       case "unscored": stems = (data.allTakes ? data.allTakes() : []).filter(s => !Number.isFinite(ratings[s]?.score)); break;
+      case "custom": stems = data.custom ? data.custom() : []; break;
       default: return [];
     }
-    return uniq(stems.filter(keep));
+    const out = uniq(stems.filter(keep));
+    if (source.kind !== "unscored") return out;
+    const n = batchOf(source.batch);   // the next N unscored takes that can play, in the list's order
+    return n === "all" ? out : out.slice(0, n);
   }
 
   // ---------- queue ----------
@@ -100,6 +111,48 @@
     q.pos = p < 0 ? 0 : p;
   }
 
+  // ---------- custom queue (a plain list of stems; kept in memory or sessionStorage by the page, never synced) ----------
+  const customAdd = (list, stem) => (!stem || list.includes(stem)) ? {list, added:false} : {list:[...list, stem], added:true};
+  const customRemove = (list, stem) => ({list:list.filter(x => x !== stem), removed:list.includes(stem)});
+  const customClear = () => [];
+  // Put one more take at the end of a running queue (also last in play order, so shuffle doesn't move what plays next).
+  function append(q, stem) {
+    if (!q || q.items.includes(stem)) return false;
+    q.items.push(stem); q.order.push(q.items.length - 1);
+    return true;
+  }
+
+  // ---------- Load next ----------
+  // Takes that only play in the Suno embed give the page no ended event, and nothing may be scripted inside the iframe.
+  // So Load next counts the take's known length plus 3 s of visible, un-paused time, then calls onFire once.
+  // Time while the page is hidden or the timer is paused is not counted, and it never starts counting while hidden.
+  // The clock functions are passed in so tests can fake them.
+  function createLoadNext({now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, hidden = () => false, onFire = () => {}, graceMs = LOAD_NEXT_GRACE_MS} = {}) {
+    const t = {active:false, paused:false, hidden:!!hidden(), remaining:0, since:null, handle:null, stem:null};
+    const disarm = () => { if (t.handle != null) clearTimer(t.handle); t.handle = null; };
+    const tick = () => { if (t.since != null) t.remaining = Math.max(0, t.remaining - (now() - t.since)); t.since = null; };
+    const arm = () => {
+      disarm();
+      if (!t.active || t.paused || t.hidden) return;
+      t.since = now();
+      t.handle = setTimer(() => { t.handle = null; tick(); t.active = false; t.remaining = 0; onFire(t.stem); }, t.remaining);
+    };
+    return {
+      // seconds: the take's known length; anything unknown (0, missing) means no timer. Returns whether a timer is set.
+      start(stem, seconds) {
+        disarm(); t.since = null; t.stem = stem; t.paused = false;
+        if (!Number.isFinite(seconds) || !(seconds > 0)) { t.active = false; t.remaining = 0; return false; }
+        t.active = true; t.remaining = Math.round(seconds * 1000) + graceMs; arm(); return true;
+      },
+      cancel() { disarm(); t.active = false; t.since = null; t.remaining = 0; t.stem = null; t.paused = false; },
+      pause() { if (!t.active) return; tick(); disarm(); t.paused = true; },
+      resume() { if (!t.active || !t.paused) return; t.paused = false; arm(); },
+      setHidden(h) { h = !!h; if (h === t.hidden) return; if (h) { tick(); disarm(); t.hidden = true; } else { t.hidden = false; arm(); } },
+      remainingMs() { return !t.active ? 0 : t.since != null ? Math.max(0, t.remaining - (now() - t.since)) : t.remaining; },
+      get active() { return t.active; }, get paused() { return t.paused; }, get stem() { return t.stem; },
+    };
+  }
+
   // ---------- writes, only through the planner ----------
   // Same rule as the take card's score box (planner.js commitScore): empty clears, otherwise 0 to 100, rounded.
   function cleanScore(raw) {
@@ -158,5 +211,5 @@
     if (q) restore(q, token.saved, {resume:token.playing});
     return {ok:true, stem, time:token.time, resume:token.playing, others, albumKept};
   }
-  return {SOURCES, REPEATS, UNDO_MS, buildQueue, createQueue, current, indexOf, next, prev, jump, setShuffle, cycleRepeat, remove, restore, cleanScore, scoreTake, noteTake, deleteTake, undoDelete};
+  return {SOURCES, REPEATS, UNDO_MS, BATCH_SIZES, DEFAULT_BATCH, LOAD_NEXT_GRACE_MS, batchOf, customAdd, customRemove, customClear, append, createLoadNext, buildQueue, createQueue, current, indexOf, next, prev, jump, setShuffle, cycleRepeat, remove, restore, cleanScore, scoreTake, noteTake, deleteTake, undoDelete};
 });

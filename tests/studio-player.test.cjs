@@ -26,7 +26,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
   assert.deepEqual(C.buildQueue({kind:'unscored'}, data), [D], 'unscored: a note without a score is still unscored; 0 is a score');
   assert.deepEqual(C.buildQueue({kind:'album', id:'nope'}, data), []);
   assert.deepEqual(C.buildQueue({kind:'suno-playlist'}, data), [], 'no other sources (no Suno playlist import)');
-  assert.deepEqual(C.SOURCES, ['song', 'album', 'session', 'unscored']);
+  assert.deepEqual(C.SOURCES, ['song', 'album', 'session', 'unscored', 'custom']);
   pass('queues build from a song, an album, a session and unscored takes, without tagged or deleted takes');
 }
 
@@ -210,4 +210,128 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   assert.match(ui, /audio\.addEventListener\("ended"/, 'the queue advances on ended');
   for (const src of [ui, core]) { assert.doesNotMatch(src, /localStorage|firebase|fetch\(|XMLHttpRequest/, 'no direct storage, sync or network'); assert.doesNotMatch(src, /api\.suno|studio-api/i); }
   pass('Delete is not on the transport row or a swipe; Media Session handlers and ended are wired; no direct storage');
+}
+
+// ---- unscored batch size ----
+{
+  const takes = Array.from({length:60}, (_, i) => 'take-' + i);
+  const ratings = {'take-1':{score:70}, 'take-2':{score:0}};   // two scored (0 counts as scored)
+  const data = {plan:{}, ratings, allTakes:() => takes};
+  const ids = src => C.buildQueue(src, data);
+  assert.deepEqual(C.BATCH_SIZES, [10, 20, 50, 'all']); assert.equal(C.DEFAULT_BATCH, 20);
+  assert.equal(ids({kind:'unscored'}).length, 20, 'no batch given: default 20');
+  assert.equal(ids({kind:'unscored', batch:10}).length, 10);
+  assert.equal(ids({kind:'unscored', batch:50}).length, 50);
+  assert.equal(ids({kind:'unscored', batch:'all'}).length, 58, 'all = every unscored take (60 minus 2 scored)');
+  assert.equal(ids({kind:'unscored', batch:'7'}).length, 20, 'an unknown size falls back to the default');
+  assert.equal(ids({kind:'unscored', batch:'10'}).length, 10, 'a size that came back from a data attribute as text still works');
+  assert.deepEqual(ids({kind:'unscored', batch:10}), ['take-0', 'take-3', 'take-4', 'take-5', 'take-6', 'take-7', 'take-8', 'take-9', 'take-10', 'take-11'], 'the NEXT unscored takes in list order, skipping scored ones');
+  assert.equal(C.buildQueue({kind:'unscored', batch:50}, {...data, allTakes:() => takes.slice(0, 5)}).length, 3, 'fewer unscored than the batch: just those');
+  assert.equal(C.buildQueue({kind:'song', key:'x', batch:2}, {...data, songTakes:() => takes.slice(0, 5)}).length, 5, 'batch only applies to Unscored');
+  // Repeat all loops only the batch.
+  const q = C.createQueue(ids({kind:'unscored', batch:10}), {repeat:'all'});
+  const seen = []; for (let i = 0; i < 25; i++) { seen.push(C.current(q)); C.next(q, {auto:true}); }
+  assert.equal(new Set(seen).size, 10, 'repeat all cycles through the 10-take batch and never reaches take 11+');
+  assert.equal(seen[10], seen[0], 'and wraps to the first');
+  const sh = C.createQueue(ids({kind:'unscored', batch:10}), {repeat:'all', shuffle:true, rng:() => 0.3});
+  const seen2 = new Set(); for (let i = 0; i < 40; i++) { seen2.add(C.current(sh)); C.next(sh, {auto:true}); }
+  assert.equal(seen2.size, 10, 'shuffle + repeat all stays inside the batch');
+  pass('Unscored batch: 10 / 20 / 50 / all, default 20, next unscored in order, repeat all loops only the batch');
+}
+
+// ---- custom queue ----
+{
+  let list = [];
+  let r = C.customAdd(list, A); assert.deepEqual([r.list, r.added], [[A], true]); list = r.list;
+  r = C.customAdd(list, B); list = r.list; r = C.customAdd(list, Cc); list = r.list;
+  r = C.customAdd(list, A); assert.equal(r.added, false, 'adding twice is a no-op'); assert.deepEqual(list, [A, B, Cc]);
+  assert.equal(C.customAdd(list, '').added, false, 'an empty id is not added');
+  const data = {plan:{considered:{[Cc]:{added:1, del:true}}}, ratings:{}, known:s => s !== D, custom:() => [A, D, Cc, B, A]};
+  assert.deepEqual(C.buildQueue({kind:'custom'}, data), [A, B], 'custom keeps add order, once each, minus unknown and Delete-tagged');
+  assert.deepEqual(C.buildQueue({kind:'custom'}, {plan:{}}), [], 'no custom list: empty');
+  r = C.customRemove(list, B); assert.deepEqual([r.list, r.removed], [[A, Cc], true]); assert.deepEqual(list, [A, B, Cc], 'remove does not change the old list');
+  assert.equal(C.customRemove(list, D).removed, false);
+  assert.deepEqual(C.customClear(), []);
+  assert.deepEqual(C.buildQueue({kind:'custom'}, {plan:{}, custom:() => C.customClear()}), []);
+
+  // a running custom queue with shuffle + repeat all: add joins the end, remove takes one out, nothing is lost or repeated early
+  const q = C.createQueue([A, B, Cc], {source:{kind:'custom'}, repeat:'all', shuffle:true, rng:() => 0.5});
+  assert.equal(C.append(q, D), true); assert.equal(C.append(q, D), false, 'append is once only');
+  assert.equal(q.items.length, 4); assert.equal(q.order.length, 4); assert.equal(q.order[q.order.length - 1], 3, 'the new take is last in play order');
+  const cycle = []; for (let i = 0; i < 4; i++) { cycle.push(C.current(q)); C.next(q, {auto:true}); }
+  assert.deepEqual([...cycle].sort(), [A, B, Cc, D].sort(), 'one full cycle plays all four once');
+  assert.equal(C.current(q), cycle[0], 'repeat all wraps back');
+  const saved = C.remove(q, B);
+  assert.equal(q.items.length, 3); const cycle2 = []; for (let i = 0; i < 3; i++) { cycle2.push(C.current(q)); C.next(q, {auto:true}); }
+  assert.deepEqual([...cycle2].sort(), [A, Cc, D].sort(), 'after Remove the queue cycles without it');
+  C.setShuffle(q, false); assert.deepEqual(q.items, [A, Cc, D]);
+  C.restore(q, saved, {resume:false}); assert.equal(q.items.length, 4);
+  // the queue left empty
+  const one = C.createQueue([A], {repeat:'all'}); const gone = C.remove(one, A); assert.equal(gone.nextStem, null); assert.equal(C.current(one), null);
+  pass('Custom queue: add (no duplicates), remove, clear, play order with shuffle + repeat all, append to a running queue');
+}
+
+// ---- Load next timer, fake clock ----
+{
+  const clock = {t:0, timers:[], hiddenNow:false};
+  const fake = {now:() => clock.t, setTimer:(fn, ms) => { const h = {fn, at:clock.t + ms}; clock.timers.push(h); return h; }, clearTimer:h => { clock.timers = clock.timers.filter(x => x !== h); }};
+  const advance = ms => { const end = clock.t + ms; for (;;) { const due = clock.timers.filter(h => h.at <= end).sort((a, b) => a.at - b.at)[0]; if (!due) break; clock.timers = clock.timers.filter(h => h !== due); clock.t = due.at; due.fn(); } clock.t = end; };
+  const mk = () => { clock.t = 0; clock.timers = []; clock.hiddenNow = false; const fired = []; const ln = C.createLoadNext({...fake, hidden:() => clock.hiddenNow, onFire:s => fired.push(s)}); return {ln, fired}; };
+
+  let {ln, fired} = mk();
+  assert.equal(C.LOAD_NEXT_GRACE_MS, 3000);
+  assert.equal(ln.start(A, 120), true);
+  advance(122999); assert.deepEqual(fired, [], 'not before duration + 3 s');
+  advance(1); assert.deepEqual(fired, [A], 'fires at duration + 3 s');
+  advance(600000); assert.deepEqual(fired, [A], 'only once'); assert.equal(ln.active, false);
+
+  ({ln, fired} = mk());
+  assert.equal(ln.start(A, 0), false, 'unknown length: no timer'); assert.equal(ln.start(A, NaN), false); assert.equal(ln.start(A, undefined), false);
+  advance(1e7); assert.deepEqual(fired, []);
+
+  // paused does not advance
+  ({ln, fired} = mk()); ln.start(A, 100);
+  advance(50000); ln.pause(); assert.equal(ln.paused, true);
+  advance(1e6); assert.deepEqual(fired, [], 'paused: never fires');
+  assert.equal(ln.remainingMs(), 53000, 'and the 50 s already counted are kept');
+  ln.resume(); advance(52999); assert.deepEqual(fired, []); advance(1); assert.deepEqual(fired, [A], 'resumes with the time that was left');
+
+  // hidden does not advance, and does not start
+  ({ln, fired} = mk()); ln.start(A, 100);
+  advance(10000); ln.setHidden(true);
+  advance(1e6); assert.deepEqual(fired, [], 'hidden: never fires');
+  assert.equal(ln.remainingMs(), 93000);
+  ln.setHidden(false); advance(92999); assert.deepEqual(fired, []); advance(1); assert.deepEqual(fired, [A], 'back visible: only the visible time counts');
+
+  ({ln, fired} = mk()); clock.hiddenNow = true; ln = C.createLoadNext({...fake, hidden:() => clock.hiddenNow, onFire:s => fired.push(s)});
+  ln.start(A, 10); assert.equal(clock.timers.length, 0, 'a timer started while hidden is not armed');
+  advance(1e6); assert.deepEqual(fired, []);
+  ln.setHidden(false); advance(12999); assert.deepEqual(fired, []); advance(1); assert.deepEqual(fired, [A], 'starts counting when the page becomes visible');
+
+  // paused while hidden stays paused when visible again
+  ({ln, fired} = mk()); ln.start(A, 10); ln.pause(); ln.setHidden(true); ln.setHidden(false); advance(1e6);
+  assert.deepEqual(fired, [], 'visible again but still paused: no fire'); ln.resume(); advance(13000); assert.deepEqual(fired, [A]);
+
+  // a new start replaces the old take's timer; cancel stops it
+  ({ln, fired} = mk()); ln.start(A, 10); advance(5000); ln.start(B, 10); advance(12999); assert.deepEqual(fired, []); advance(1); assert.deepEqual(fired, [B], 'the second take only');
+  ({ln, fired} = mk()); ln.start(A, 10); ln.cancel(); advance(1e6); assert.deepEqual(fired, [], 'cancel'); assert.equal(clock.timers.length, 0);
+  ({ln, fired} = mk()); ln.start(A, 10); ln.pause(); ln.start(B, 10); assert.equal(ln.paused, false, 'a new take starts un-paused'); advance(13000); assert.deepEqual(fired, [B]);
+
+  // wired to a queue: the fire loads the next take, wraps with repeat all
+  const q = C.createQueue([A, B], {repeat:'all'}); const order = [];
+  ({ln, fired} = mk()); ln = C.createLoadNext({...fake, onFire:() => { order.push(C.next(q, {auto:true})); ln.start(C.current(q), 10); }}); ln.start(A, 10);
+  advance(13000 * 3); assert.deepEqual(order, [B, A, B], 'each take moves on to the next, and wraps with repeat all');
+  pass('Load next: fires at duration + 3 s; paused and hidden time do not count; no start while hidden; once only');
+}
+
+// ---- Load next wording, no iframe scripting, session-only queue ----
+{
+  const ui = fs.readFileSync(path.join(ROOT, 'studio/player-mode.js'), 'utf8'), app = fs.readFileSync(path.join(ROOT, 'studio/app.js'), 'utf8');
+  assert.match(ui, /Load next/); assert.doesNotMatch(ui + app, /autoplay|auto-play/i, 'never labelled autoplay');
+  assert.doesNotMatch(ui, /contentWindow|contentDocument|postMessage/, 'nothing is scripted inside the Suno iframe');
+  assert.match(ui, /NotAllowedError/); assert.match(ui, /Tap to resume/); assert.match(ui, /Tap Play/);
+  assert.match(ui, /doc\.hidden/, 'visibility is checked');
+  assert.match(ui, /audio\.addEventListener\("ended"/, 'direct and attached audio still advance on ended');
+  assert.match(app, /sessionStorage/); assert.doesNotMatch(app, /localStorage\.setItem\(QUEUE_KEY/);
+  pass('Load next wording, NotAllowedError "Tap to resume", visibility check, no iframe scripting, session-only queue storage');
 }
