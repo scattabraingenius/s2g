@@ -127,7 +127,7 @@
   // So Load next counts the take's known length plus 3 s of visible, un-paused time, then calls onFire once.
   // Time while the page is hidden or the timer is paused is not counted, and it never starts counting while hidden.
   // The clock functions are passed in so tests can fake them.
-  function createLoadNext({now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, hidden = () => false, onFire = () => {}, graceMs = LOAD_NEXT_GRACE_MS} = {}) {
+  function createLoadNext({now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, hidden = () => false, onFire = () => {}, enabled = () => true, graceMs = LOAD_NEXT_GRACE_MS} = {}) {
     const t = {active:false, paused:false, hidden:!!hidden(), remaining:0, since:null, handle:null, stem:null};
     const disarm = () => { if (t.handle != null) clearTimer(t.handle); t.handle = null; };
     const tick = () => { if (t.since != null) t.remaining = Math.max(0, t.remaining - (now() - t.since)); t.since = null; };
@@ -138,10 +138,11 @@
       t.handle = setTimer(() => { t.handle = null; tick(); t.active = false; t.remaining = 0; onFire(t.stem); }, t.remaining);
     };
     return {
+      // enabled(): the Load next (timer) switch. Off means start() never sets a timer.
       // seconds: the take's known length; anything unknown (0, missing) means no timer. Returns whether a timer is set.
       start(stem, seconds) {
         disarm(); t.since = null; t.stem = stem; t.paused = false;
-        if (!Number.isFinite(seconds) || !(seconds > 0)) { t.active = false; t.remaining = 0; return false; }
+        if (!enabled() || !Number.isFinite(seconds) || !(seconds > 0)) { t.active = false; t.remaining = 0; return false; }
         t.active = true; t.remaining = Math.round(seconds * 1000) + graceMs; arm(); return true;
       },
       cancel() { disarm(); t.active = false; t.since = null; t.remaining = 0; t.stem = null; t.paused = false; },
@@ -150,6 +151,17 @@
       setHidden(h) { h = !!h; if (h === t.hidden) return; if (h) { tick(); disarm(); t.hidden = true; } else { t.hidden = false; arm(); } },
       remainingMs() { return !t.active ? 0 : t.since != null ? Math.max(0, t.remaining - (now() - t.since)) : t.remaining; },
       get active() { return t.active; }, get paused() { return t.paused; }, get stem() { return t.stem; },
+    };
+  }
+
+  // ---------- Load next (timer) preference ----------
+  // On or off, remembered on this device only, under its own studioPlayer.* key. Default ON. Nothing is synced.
+  const LOAD_NEXT_PREF_KEY = "studioPlayer.loadNextTimer";
+  function loadNextPref(storage) {
+    const read = () => { try { return storage?.getItem(LOAD_NEXT_PREF_KEY) !== "off"; } catch (err) { return true; } };
+    return {
+      get: read,
+      set(on) { try { storage?.setItem(LOAD_NEXT_PREF_KEY, on ? "on" : "off"); } catch (err) {} return !!on; },
     };
   }
 
@@ -211,5 +223,5 @@
     if (q) restore(q, token.saved, {resume:token.playing});
     return {ok:true, stem, time:token.time, resume:token.playing, others, albumKept};
   }
-  return {SOURCES, REPEATS, UNDO_MS, BATCH_SIZES, DEFAULT_BATCH, LOAD_NEXT_GRACE_MS, batchOf, customAdd, customRemove, customClear, append, createLoadNext, buildQueue, createQueue, current, indexOf, next, prev, jump, setShuffle, cycleRepeat, remove, restore, cleanScore, scoreTake, noteTake, deleteTake, undoDelete};
+  return {SOURCES, REPEATS, UNDO_MS, BATCH_SIZES, DEFAULT_BATCH, LOAD_NEXT_GRACE_MS, LOAD_NEXT_PREF_KEY, loadNextPref, batchOf, customAdd, customRemove, customClear, append, createLoadNext, buildQueue, createQueue, current, indexOf, next, prev, jump, setShuffle, cycleRepeat, remove, restore, cleanScore, scoreTake, noteTake, deleteTake, undoDelete};
 });

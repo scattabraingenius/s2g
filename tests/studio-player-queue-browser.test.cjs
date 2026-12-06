@@ -109,6 +109,30 @@ const [SONG, TAKES] = Object.entries(bySong).find(([k, l]) => l.length >= 3 && l
     assert.ok((await embedSrc()).endsWith(mine[0]), 'repeat all wraps to the first');
     pass('end of queue stops with repeat off; repeat all wraps');
 
+    // ---- Load next (timer) switch: off, nothing advances by itself; Next still works; the choice is kept ----
+    await page.click('[data-pm="queue"]');
+    await page.waitForSelector('#pmLoadNextSwitch');
+    assert.match(await page.textContent('#pmLoadNextSwitch'), /Load next \(timer\): On/, 'default is on');
+    assert.match(await page.innerText('#pmSheet'), /does not know about pauses or seeks inside Suno's player/);
+    await page.click('#pmLoadNextSwitch');
+    assert.match(await page.textContent('#pmLoadNextSwitch'), /Off/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('studioPlayer.loadNextTimer')), 'off');
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => /^studioPlayer\./.test(k))), ['studioPlayer.loadNextTimer']);
+    await page.click('[data-pm="sheet-close"]');
+    const before = await embedSrc();
+    await page.clock.fastForward(Math.floor((info[mine[2]].dur + 3.5) * 1000) * 3);
+    assert.equal(await embedSrc(), before, 'timer off: the take is not replaced');
+    assert.doesNotMatch(await status(), /Load next in \d/, 'no countdown while off');
+    await page.click('[data-pm="next"]');
+    assert.notEqual(await embedSrc(), before, 'Next still works with the timer off');
+    await page.click('[data-pm="prev"]'); assert.equal(await embedSrc(), before, 'Previous goes back');
+    await page.click('[data-pm="queue"]'); await page.click('#pmLoadNextSwitch');
+    assert.match(await page.textContent('#pmLoadNextSwitch'), /On/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('studioPlayer.loadNextTimer')), 'on');
+    await page.click('[data-pm="sheet-close"]');
+    assert.match(await status(), /Load next in \d+:\d\d/, 'switching it on again starts the countdown');
+    pass('Load next (timer) switch: off stops the timer, Next still works, on again restarts it, choice kept in studioPlayer.loadNextTimer');
+
     // ---- Remove and Clear queue ----
     await page.click('[data-pm="queue"]');
     await page.click(`[data-custom-remove="${mine[2]}"]`);

@@ -208,7 +208,9 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   assert.match(/function openMoreSheet[\s\S]*?\n    \}/.exec(ui)[0], /data-pm="delete"/);
   for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto']) assert.match(ui, new RegExp(`setHandler\\("${a}"`), 'Media Session handler ' + a);
   assert.match(ui, /audio\.addEventListener\("ended"/, 'the queue advances on ended');
-  for (const src of [ui, core]) { assert.doesNotMatch(src, /localStorage|firebase|fetch\(|XMLHttpRequest/, 'no direct storage, sync or network'); assert.doesNotMatch(src, /api\.suno|studio-api/i); }
+  // The one allowed use: the Load next (timer) switch reads/writes root.localStorage under studioPlayer.loadNextTimer (see its own test below).
+  assert.equal((ui.match(/localStorage/g) || []).length, 1, 'one localStorage use in the UI: the Load next (timer) switch'); assert.match(ui, /C\.loadNextPref\(\(\(\) => \{ try \{ return root\.localStorage;/);
+  for (const src of [ui.replace('root.localStorage', ''), core]) { assert.doesNotMatch(src, /localStorage|firebase|fetch\(|XMLHttpRequest/, 'no direct storage, sync or network'); assert.doesNotMatch(src, /api\.suno|studio-api/i); }
   pass('Delete is not on the transport row or a swipe; Media Session handlers and ended are wired; no direct storage');
 }
 
@@ -322,6 +324,34 @@ function fakePlanner(plan, audio = {ratings:{}}) {
   ({ln, fired} = mk()); ln = C.createLoadNext({...fake, onFire:() => { order.push(C.next(q, {auto:true})); ln.start(C.current(q), 10); }}); ln.start(A, 10);
   advance(13000 * 3); assert.deepEqual(order, [B, A, B], 'each take moves on to the next, and wraps with repeat all');
   pass('Load next: fires at duration + 3 s; paused and hidden time do not count; no start while hidden; once only');
+}
+
+// ---- Load next (timer) switch: off means nothing advances by itself; the choice persists ----
+{
+  const clock = {t:0, timers:[]};
+  const fake = {now:() => clock.t, setTimer:(fn, ms) => { const h = {fn, at:clock.t + ms}; clock.timers.push(h); return h; }, clearTimer:h => { clock.timers = clock.timers.filter(x => x !== h); }};
+  const advance = ms => { const end = clock.t + ms; for (;;) { const due = clock.timers.filter(h => h.at <= end).sort((a, b) => a.at - b.at)[0]; if (!due) break; clock.timers = clock.timers.filter(h => h !== due); clock.t = due.at; due.fn(); } clock.t = end; };
+  const mem = () => { const m = new Map(); return {getItem:k => m.has(k) ? m.get(k) : null, setItem:(k, v) => m.set(k, String(v)), keys:() => [...m.keys()]}; };
+  const store = mem();
+  assert.equal(C.LOAD_NEXT_PREF_KEY, 'studioPlayer.loadNextTimer');
+  assert.equal(C.loadNextPref(store).get(), true, 'default is on');
+  const fired = []; const pref = C.loadNextPref(store);
+  const ln = C.createLoadNext({...fake, enabled:() => pref.get(), onFire:s => fired.push(s)});
+  pref.set(false);
+  assert.equal(ln.start(A, 10), false, 'off: no timer is set'); assert.equal(clock.timers.length, 0);
+  advance(1e7); assert.deepEqual(fired, [], 'off: nothing advances on the fake clock');
+  assert.equal(C.loadNextPref(store).get(), false, 'a fresh reader (page reload) sees it off');
+  pref.set(true); assert.equal(C.loadNextPref(store).get(), true, 'and on again');
+  assert.equal(ln.start(A, 10), true); advance(13000); assert.deepEqual(fired, [A], 'on: fires as before');
+  assert.deepEqual(store.keys(), ['studioPlayer.loadNextTimer'], 'only the one studioPlayer.* key is written');
+  // storage that throws (private mode) falls back to on and does not break
+  const bad = {getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }};
+  assert.equal(C.loadNextPref(bad).get(), true); C.loadNextPref(bad).set(false); assert.equal(C.loadNextPref(null).get(), true);
+  // the switch is in the queue sheet with the honest label, and only localStorage under studioPlayer.* is used
+  const ui = fs.readFileSync(path.join(ROOT, 'studio/player-mode.js'), 'utf8'), core = fs.readFileSync(path.join(ROOT, 'studio/player-core.js'), 'utf8');
+  assert.match(ui, /Load next \(timer\)/); assert.match(ui, /does not know about pauses or seeks inside Suno's player/);
+  assert.match(ui, /data-load-next/); assert.match(ui, /enabled:\(\) => loadPref\.get\(\)/); assert.match(core, /"studioPlayer\.loadNextTimer"/);
+  pass('Load next (timer) switch: default on, off sets no timer and nothing advances, choice persists in studioPlayer.loadNextTimer');
 }
 
 // ---- Load next wording, no iframe scripting, session-only queue ----

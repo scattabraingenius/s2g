@@ -38,7 +38,9 @@
     let batch = C.DEFAULT_BATCH, embedNote = "", tapState = "", countdown = null;
     // Load next: the take plays in the Suno embed, which can't tell this page when it ends and can't be scripted. After the
     // take's known length + 3 s of visible, un-paused time the next take is loaded in the dock, ready for a tap on Play.
-    const loadNext = C.createLoadNext({hidden:() => !!doc.hidden, onFire:() => fireLoadNext()});
+    // The "Load next (timer)" switch in the queue sheet. On by default; remembered on this device (studioPlayer.loadNextTimer).
+    const loadPref = C.loadNextPref((() => { try { return root.localStorage; } catch (err) { return null; } })());
+    const loadNext = C.createLoadNext({hidden:() => !!doc.hidden, onFire:() => fireLoadNext(), enabled:() => loadPref.get()});
 
     const el = doc.createElement("div");
     el.id = "pmRoot"; el.className = "pm"; el.hidden = true;
@@ -149,7 +151,7 @@
       const on = isOpen && app.embed && !app.embed.hidden;
       doc.body.classList.toggle("pm-embed", on);
       $("pmEmbedSlot").hidden = !on;
-      embedNote = on ? "No direct audio for this take, so it plays in the Suno player here." + (loadNext.active ? "" : " Load next isn't set for it.") : "";
+      embedNote = on ? "No direct audio for this take, so it plays in the Suno player here." + (loadNext.active ? "" : loadPref.get() ? " Load next isn't set for it." : " Load next (timer) is off.") : "";
       if (!on) { app.embed?.style.removeProperty("--pm-top"); return; }
       const r = $("pmEmbedSlot").getBoundingClientRect();
       for (const [k, v] of Object.entries({"--pm-top":r.top + "px", "--pm-left":r.left + "px", "--pm-width":r.width + "px", "--pm-height":r.height + "px"})) app.embed.style.setProperty(k, v);
@@ -171,7 +173,7 @@
     function syncLoadNext() {
       const s = app.current(), embed = !!s && audio.hidden && app.embed && !app.embed.hidden;
       const hasNext = !!q && (q.items.length > 1 || q.repeat !== "off");
-      if (!embed || !hasNext || C.current(q) !== s) { loadNext.cancel(); stopCountdown(); return; }
+      if (!embed || !hasNext || !loadPref.get() || C.current(q) !== s) { loadNext.cancel(); stopCountdown(); return; }
       if (loadNext.stem === s && loadNext.active) return;
       if (loadNext.start(s, app.durationOf?.(s))) startCountdown(); else stopCountdown();
     }
@@ -364,6 +366,9 @@
         <h3>Your queue</h3>
         ${mine.length ? `<div class="pm-list pm-mine">${mineRows}</div>` : `<p class="pm-hint">Empty. Use Add to queue on a take card or a take row on the board.</p>`}
         <div class="pm-chips"><button type="button" class="pm-btn" data-pm="play-queue"${mine.length ? "" : " disabled"}>Play queue (${mine.length})</button><button type="button" class="pm-btn" data-pm="clear-queue"${mine.length ? "" : " disabled"}>Clear queue</button></div>
+        <h3>Load next (timer)</h3>
+        <div class="pm-chips"><button type="button" class="pm-btn${loadPref.get() ? " on" : ""}" data-load-next="${loadPref.get() ? "off" : "on"}" role="switch" aria-checked="${loadPref.get()}" id="pmLoadNextSwitch">Load next (timer): ${loadPref.get() ? "On" : "Off"}</button></div>
+        <p class="pm-hint">Timer based: it counts the take's length and does not know about pauses or seeks inside Suno's player, so it can load the next take while you have paused there. Turn it off and nothing loads by itself; Next still works.</p>
         <h3>Unscored batch</h3>
         <div class="pm-chips" role="group" aria-label="Unscored batch size">${batchBtns}</div>
         <h3>Play from</h3><div class="pm-list">
@@ -462,6 +467,7 @@
         const s = sheetStem || stem(); if (!s) return;
         P().placeTake(s, t.dataset.album); app.refresh(); return openAlbumSheet(s);
       }
+      if (t.dataset.loadNext) { loadPref.set(t.dataset.loadNext === "on"); syncLoadNext(); render(); return openQueueSheet(); }
       if (t.dataset.batch) { batch = C.batchOf(t.dataset.batch); return openQueueSheet(); }
       if (t.dataset.customRemove) return removeCustom(t.dataset.customRemove);
       if (t.dataset.jump) { closeSheet(); C.jump(q, t.dataset.jump); return playStem(t.dataset.jump); }
