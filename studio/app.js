@@ -105,7 +105,10 @@
   // The player lives outside the rendered song and planner views so ratings and navigation cannot restart it.
   const clipById = new Map(window.STUDIO.clips.map(c => [c.id, c]));
   const playerAudio = $("playerAudio"), playerEmbed = $("playerEmbed");
-  let playerTake = null, localAudioUrl = null;
+  // localFiles: audio files picked on this device with "Play a file", kept per take (stem -> {url, name}) until the
+  // player is closed, so moving to another take and back (or Player mode's Delete + Undo) plays the same file again.
+  let playerTake = null, localAudioUrl = null, fileFor = null;
+  const localFiles = new Map();
   const sunoSongUrl = stem => "https://suno.com/song/" + encodeURIComponent(stem);
   function resetPlayerMedia() {
     playerAudio.hidden = true;
@@ -114,11 +117,40 @@
     playerAudio.load();
     playerEmbed.hidden = true;
     playerEmbed.removeAttribute("src");
-    if (localAudioUrl) URL.revokeObjectURL(localAudioUrl);
     localAudioUrl = null;
+  }
+  function forgetLocalFiles() { for (const f of localFiles.values()) URL.revokeObjectURL(f.url); localFiles.clear(); }
+  function playLocal(stem) {
+    const f = localFiles.get(stem);
+    resetPlayerMedia();
+    localAudioUrl = f.url;
+    $("playerStatus").textContent = f.name;
+    playerAudio.src = f.url;
+    playerAudio.hidden = false;
+    startPlayerAudio();
+    setTimeout(() => playerMode?.mediaChanged());   // Player mode: a file is attached, so Load next no longer applies
+  }
+  // Player mode's "Your queue": a list of take ids in memory, mirrored to sessionStorage so a reload of this tab keeps it.
+  // Nothing else stores it: no board record, no Firebase path.
+  const QUEUE_KEY = "studioPlayerQueue";
+  let customList = [];
+  try { const saved = JSON.parse(sessionStorage.getItem(QUEUE_KEY) || "[]"); if (Array.isArray(saved)) customList = saved.filter(s => typeof s === "string"); } catch (err) {}
+  const saveCustom = () => { try { sessionStorage.setItem(QUEUE_KEY, JSON.stringify(customList)); } catch (err) {} };
+  const customQueue = {
+    list:() => [...customList],
+    add(stem) { const r = StudioPlayerCore.customAdd(customList, stem); customList = r.list; saveCustom(); return r.added; },
+    remove(stem) { customList = StudioPlayerCore.customRemove(customList, stem).list; saveCustom(); },
+    clear() { customList = StudioPlayerCore.customClear(); saveCustom(); },
+  };
+  function addToQueue(stem) {
+    if (!M.takes[stem] || isStem(stem)) return toast("This take can't go in the Player queue.");
+    const added = customQueue.add(stem);
+    if (added) playerMode?.queueAdded(stem);
+    toast(added ? "Added to the Player queue (" + customList.length + ")" : "Already in the Player queue (" + customList.length + ")");
   }
   function showSunoPlayer() {
     resetPlayerMedia();
+    setTimeout(() => playerMode?.mediaChanged());   // Player mode: this take now plays in the Suno embed (Load next applies)
     $("playerStatus").textContent = "Press Play below. If the stream fails, open in Suno or play a file.";
     playerEmbed.src = "https://suno.com/embed/" + encodeURIComponent(playerTake);
     playerEmbed.hidden = false;
@@ -127,12 +159,12 @@
     const stem = playerTake, src = playerAudio.src;
     playerAudio.play().catch(err => {
       if (stem !== playerTake || src !== playerAudio.src || playerAudio.hidden || err.name === "AbortError") return;
-      if (err.name === "NotAllowedError") $("playerStatus").textContent = "Press Play to start the audio.";
+      if (err.name === "NotAllowedError") { $("playerStatus").textContent = "Tap to resume: press Play to start the audio."; playerMode?.needsTap(); }
       else if (localAudioUrl) $("playerStatus").textContent = "This file could not be played. Choose another audio file or open the take in Suno.";
       else showSunoPlayer();
     });
   }
-  function playTake(stem) {
+  function playTake(stem, {fromPlayer = false} = {}) {
     const take = M.takes[stem], clip = clipById.get(stem);
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(stem) || (!take && !clip)) return false;
     if (stem === playerTake) {
@@ -140,10 +172,12 @@
       return true;
     }
     playerTake = stem;
+    if (!fromPlayer) setTimeout(() => playerMode?.boardPlayed(stem));   // Player mode follows, or drops a queue this take isn't in
     $("studioPlayer").hidden = false;
     $("playerTitle").textContent = take ? P().nameOf(stem) : clip.title;
     $("playerSuno").href = sunoSongUrl(stem);
-    if (take?.audioUrl) {
+    if (localFiles.has(stem)) playLocal(stem);
+    else if (take?.audioUrl) {
       resetPlayerMedia();
       $("playerStatus").textContent = "";
       playerAudio.src = take.audioUrl;
@@ -155,19 +189,37 @@
   $("playerClose").addEventListener("click", () => {
     playerTake = null;
     resetPlayerMedia();
+    forgetLocalFiles();
     $("studioPlayer").hidden = true;
+    playerMode?.stopped();
   });
-  $("playerFileButton").addEventListener("click", () => $("playerFile").click());
+  $("playerFileButton").addEventListener("click", () => { fileFor = null; $("playerFile").click(); });
+  // Player mode (studio/player-mode.js): a full-screen view of this same player with a queue. It only reads the board
+  // through these functions and writes through the hosted planner (score, album, Delete tag).
+  const playerMode = window.StudioPlayerMode?.mount({
+    audio:playerAudio, embed:playerEmbed, planner:() => P(),
+    play:(stem, opts) => playTake(stem, opts), current:() => playerTake, pickFile:stem => { fileFor = stem || null; $("playerFile").click(); },
+    take:stem => M.takes[stem] || null, titleOf:stem => M.takes[stem] ? P().nameOf(stem) : clipById.get(stem)?.title || stem,
+    songOf:stem => M.songOfTake[stem] || null, songTitle:key => M.bySong[key]?.title || "", currentSong:() => ui.song,
+    sunoUrl:sunoSongUrl, custom:customQueue,
+    // The take's known length in seconds (0 when unknown), for Load next.
+    durationOf:stem => Number(M.takes[stem]?.duration ?? clipById.get(stem)?.duration) || 0,
+    // Queue data: board takes only (newer Suno clips have no board record to score), stems left out like everywhere else.
+    queueData:() => ({plan:plan(), ratings:stores.audio().ratings || {}, custom:() => customQueue.list(), known:stem => !!M.takes[stem] && !isStem(stem),
+      songTakes:key => [...(M.bySong[key]?.takeIds || [])].sort((a, b) => (M.takes[a]?.createdAt || "").localeCompare(M.takes[b]?.createdAt || "")),
+      allTakes:() => M.songs.filter(s => !s.archived).flatMap(s => s.takeIds).sort((a, b) => (M.takes[b]?.createdAt || "").localeCompare(M.takes[a]?.createdAt || ""))}),
+    openSong:(key, stem) => { if (!key) return; if (stem) ui.details.set(stem, true); go({view:"songs", song:key, songPane:"takes", version:M.takes[stem]?.lyricStem || null}); },
+    refresh:() => { if (ui.view === "songs") { renderList(); requestSongRender(); } else P()?.requestRender?.(); },
+  }) || null;
+  for (const id of ["playerModeOpen", "playerModeRail"]) $(id)?.addEventListener("click", () => playerMode?.open());
   $("playerFile").addEventListener("change", e => {
-    const file = e.target.files[0];
-    e.target.value = "";
-    if (!file || !playerTake) return;
-    resetPlayerMedia();
-    localAudioUrl = URL.createObjectURL(file);
-    $("playerStatus").textContent = file.name;
-    playerAudio.src = localAudioUrl;
-    playerAudio.hidden = false;
-    startPlayerAudio();
+    // The file belongs to the take it was picked for (Player mode's sheet can name a take that is no longer playing).
+    const file = e.target.files[0], stem = fileFor || playerTake;
+    e.target.value = ""; fileFor = null;
+    if (!file || !stem) return;
+    if (localFiles.has(stem)) URL.revokeObjectURL(localFiles.get(stem).url);
+    localFiles.set(stem, {url:URL.createObjectURL(file), name:file.name});
+    if (stem === playerTake) playLocal(stem); else playTake(stem);   // playTake picks the file up from localFiles
   });
 
   // ---------- navigation ----------
@@ -485,7 +537,7 @@
   function takeWrap(stem, s, unlinked = false) {
     const t = M.takes[stem], chosen = decision(s.key).chosen === stem, open = detailsOpen(stem, unlinked);
     return `<div class="take-wrap${chosen ? " chosen" : ""}" data-wrap="${esc(stem)}">${P().card(stem)}
-      <div class="take-extra"><button class="btn small${chosen ? " primary" : ""}" data-choose="${esc(stem)}" aria-pressed="${chosen}">${chosen ? "★ Chosen take" : "☆ Choose this take"}</button><button class="btn small" data-details="${esc(stem)}" aria-expanded="${open}">Take details ${open ? "▾" : "▸"}</button>${unlinked ? '<span class="meta">Draft not linked</span>' : ""}${t.checkType ? '<span class="meta">Check type</span>' : ""}</div>
+      <div class="take-extra"><button class="btn small${chosen ? " primary" : ""}" data-choose="${esc(stem)}" aria-pressed="${chosen}">${chosen ? "★ Chosen take" : "☆ Choose this take"}</button><button class="btn small" data-details="${esc(stem)}" aria-expanded="${open}">Take details ${open ? "▾" : "▸"}</button><button class="btn small" data-queue-add="${esc(stem)}" title="Add this take to the Player queue">+ Add to queue</button>${unlinked ? '<span class="meta">Draft not linked</span>' : ""}${t.checkType ? '<span class="meta">Check type</span>' : ""}</div>
       ${open ? takeDetails(stem) : ""}</div>`;
   }
   function freshTakeCard(clip, considered) {
@@ -796,7 +848,7 @@
       return `<tr${openable ? ` data-inv-row="${esc(id)}"` : ""}${r.stem && openable ? ` data-take="${esc(r.stem)}"` : ""}>${r.vals.map((v, i) => {
         const text = shownCell(t.cols[i], v);
         if (i !== 0) return `<td${t.cols[i][3] === "num" ? ' class="num"' : ""}>${esc(text)}</td>`;
-        return `<td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(text)}</a>` : r.file ? `<a href="${esc(L.fileUrl(r.file))}" target="_blank" rel="noopener"><code>${esc(text)}</code></a>${r.key ? ` <button class="linkish" data-song="${esc(r.key)}">song</button>` : ""}` : `<button class="linkish" data-inv-row="${esc(id)}">${esc(text)}</button>`}</td>`;
+        return `<td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(text)}</a>` : r.file ? `<a href="${esc(L.fileUrl(r.file))}" target="_blank" rel="noopener"><code>${esc(text)}</code></a>${r.key ? ` <button class="linkish" data-song="${esc(r.key)}">song</button>` : ""}` : `<button class="linkish" data-inv-row="${esc(id)}">${esc(text)}</button>`}${tab === "takes" && r.t && r.t.type !== "Stem" ? ` <button class="btn small queue-add" data-queue-add="${esc(r.stem)}" title="Add this take to the Player queue" aria-label="Add ${esc(r.title)} to the Player queue">+ Queue</button>` : ""}</td>`;
       }).join("")}</tr>`;
     }).join("");
     return `<p class="hint" id="invHint">${t.rows.length} of ${total} rows.${LOCAL ? "" : " Studio files, playlists and coverage appear when the board is opened from the local catalog server."}</p>
@@ -944,8 +996,9 @@
       ui.details.set(stem, true); go({view:"songs", song, version:M.takes[stem]?.lyricStem || null}); return;
     }
     const cp = e.target.closest?.("[data-copy-path]"); if (cp) { copyText(cp.dataset.copyPath, "path"); return; }
-    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-quick-play],[data-song-pane],[data-version],[data-song-back],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
+    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-quick-play],[data-song-pane],[data-version],[data-song-back],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-queue-add],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
     if (!t) return;
+    if (t.dataset.queueAdd) return addToQueue(t.dataset.queueAdd);   // song-page take cards and table-view take rows
     if (t.id === "studioRetry") return stores.retry();
     if (t.id === "invRefresh") {
       t.disabled = true; t.textContent = "Refreshing…"; toast("Refreshing the inventory. This reads the Studio and Suno and can take a few minutes.");

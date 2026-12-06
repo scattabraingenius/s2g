@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="../lyrics/review.css">
 <link rel="stylesheet" href="../audio/album/planner.css">
 <link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="player-mode.css">
 <!--LOCAL_SESSION-->
 </head>
 <body>
@@ -39,6 +40,7 @@
     <button class="rail-item" data-view="albums" id="tabAlbums">Albums <small id="countAlbums"></small></button>
     <button class="rail-item" data-view="cleanup" id="tabCleanup">Cleanup <small id="countCleanup"></small></button>
     <button class="rail-item" data-view="inventory" id="tabInventory">Inventory</button>
+    <button class="rail-item rail-player" type="button" id="playerModeRail" title="Full-screen player with a queue">▶ Player</button>
   </nav>
 
   <section class="songs-col" id="songsCol" aria-label="Songs">
@@ -127,6 +129,7 @@
     <section class="studio-player" id="studioPlayer" aria-label="Take player" hidden>
       <div class="player-bar">
         <strong id="playerTitle"></strong>
+        <button class="btn small" id="playerModeOpen" type="button" title="Open the full-screen player">⤢ Player</button>
         <button class="btn small" id="playerFileButton" type="button">Play a file</button>
         <input type="file" id="playerFile" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" hidden>
         <a class="btn small" id="playerSuno" target="_blank" rel="noopener">Open in Suno ↗</a>
@@ -253,6 +256,8 @@
 <script src="../audio/album/planner.js"></script>
 <script src="stores.js"></script>
 <script src="local.js"></script>
+<script src="player-core.js"></script>
+<script src="player-mode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
