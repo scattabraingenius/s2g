@@ -132,7 +132,7 @@
       else showSunoPlayer();
     });
   }
-  function playTake(stem) {
+  function playTake(stem, {fromPlayer = false} = {}) {
     const take = M.takes[stem], clip = clipById.get(stem);
     if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(stem) || (!take && !clip)) return false;
     if (stem === playerTake) {
@@ -140,6 +140,7 @@
       return true;
     }
     playerTake = stem;
+    if (!fromPlayer) setTimeout(() => playerMode?.boardPlayed(stem));   // Player mode follows, or drops a queue this take isn't in
     $("studioPlayer").hidden = false;
     $("playerTitle").textContent = take ? P().nameOf(stem) : clip.title;
     $("playerSuno").href = sunoSongUrl(stem);
@@ -156,8 +157,25 @@
     playerTake = null;
     resetPlayerMedia();
     $("studioPlayer").hidden = true;
+    playerMode?.stopped();
   });
   $("playerFileButton").addEventListener("click", () => $("playerFile").click());
+  // Player mode (studio/player-mode.js): a full-screen view of this same player with a queue. It only reads the board
+  // through these functions and writes through the hosted planner (score, album, Delete tag).
+  const playerMode = window.StudioPlayerMode?.mount({
+    audio:playerAudio, embed:playerEmbed, planner:() => P(),
+    play:(stem, opts) => playTake(stem, opts), current:() => playerTake, pickFile:() => $("playerFile").click(),
+    take:stem => M.takes[stem] || null, titleOf:stem => M.takes[stem] ? P().nameOf(stem) : clipById.get(stem)?.title || stem,
+    songOf:stem => M.songOfTake[stem] || null, songTitle:key => M.bySong[key]?.title || "", currentSong:() => ui.song,
+    sunoUrl:sunoSongUrl,
+    // Queue data: board takes only (newer Suno clips have no board record to score), stems left out like everywhere else.
+    queueData:() => ({plan:plan(), ratings:stores.audio().ratings || {}, known:stem => !!M.takes[stem] && !isStem(stem),
+      songTakes:key => [...(M.bySong[key]?.takeIds || [])].sort((a, b) => (M.takes[a]?.createdAt || "").localeCompare(M.takes[b]?.createdAt || "")),
+      allTakes:() => M.songs.filter(s => !s.archived).flatMap(s => s.takeIds).sort((a, b) => (M.takes[b]?.createdAt || "").localeCompare(M.takes[a]?.createdAt || ""))}),
+    openSong:(key, stem) => { if (!key) return; if (stem) ui.details.set(stem, true); go({view:"songs", song:key, songPane:"takes", version:M.takes[stem]?.lyricStem || null}); },
+    refresh:() => { if (ui.view === "songs") { renderList(); requestSongRender(); } else P()?.requestRender?.(); },
+  }) || null;
+  for (const id of ["playerModeOpen", "playerModeRail"]) $(id)?.addEventListener("click", () => playerMode?.open());
   $("playerFile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
