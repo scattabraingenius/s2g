@@ -258,13 +258,21 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
   assert.equal(stems.length, 0, 'All eight formerly published stems were permanently deleted');
   const extraTake = {...take(T3, 'Dearly Beloved (Bass)', {type:'Stem', lyricSlug:'dearly-beloved'}), songKey:'dearlybeloved'};
   const hidden = boot({search:'?song=dearlybeloved', extraTake}), shownStems = boot({search:'?song=dearlybeloved', extraTake, prefs:{showStems:true}});
-  assert.ok(!hidden.els.page.innerHTML.includes(`data-stem="${T3}"`) && /archived stem/.test(hidden.els.page.innerHTML), 'stems are hidden on song pages by default');
-  assert.ok(shownStems.els.page.innerHTML.includes(`data-stem="${T3}"`) && /Show archived stems/.test(shownStems.els.page.innerHTML), 'the toggle brings them back');
+  assert.ok(!hidden.els.page.innerHTML.includes(`data-stem="${T3}"`) && /archived take/.test(hidden.els.page.innerHTML), 'stems are hidden on song pages by default');
+  assert.ok(shownStems.els.page.innerHTML.includes(`data-stem="${T3}"`) && /Show archived takes/.test(shownStems.els.page.innerHTML), 'the toggle brings them back');
   const invTakes = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes'}}), invAll = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes', showStems:true}});
   const rowsOf = h => +/of (\d+) rows/.exec(String(h))[1];   // the table shows 200 at a time; the hint has the full count
-  assert.equal(rowsOf(invAll.els.page.innerHTML) - rowsOf(invTakes.els.page.innerHTML), 1, 'Every Suno take hides the stem fixture');
-  assert.ok(/Show archived stems \(1\)/.test(invTakes.els.page.innerHTML));
+  const archivedTakes = Object.values(MD.takes).filter(t => t.archived);
+  assert.equal(rowsOf(invAll.els.page.innerHTML) - rowsOf(invTakes.els.page.innerHTML), archivedTakes.length + 1, 'Every Suno take hides the stem fixture and the archived takes');
+  assert.ok(new RegExp(`Show archived takes \\(${archivedTakes.length + 1}\\)`).test(invTakes.els.page.innerHTML), 'the stem fixture plus the takes the sync archived');
   pass('stems are archived: hidden on song pages and in Every Suno take, behind a toggle, data untouched');
+  // join parts from a run receipt sit under their song, archived and hidden from rating, never as their own song
+  const joins = archivedTakes.filter(t => t.archived === 'join-source');
+  assert.equal(joins.length, 16);
+  assert.ok(joins.every(t => !/\(Instrumental\)|ext\d*$/.test(MD.songOfTake[t.stem]) && MD.bySong[MD.songOfTake[t.stem]] && !MD.bySong[MD.songOfTake[t.stem]].archived), 'each join part sits under its visible song');
+  const joinSong = MD.songOfTake[joins[0].stem], onSong = boot({search:'?song=' + joinSong}), onSongAll = boot({search:'?song=' + joinSong, prefs:{showStems:true}});
+  assert.ok(joins.filter(t => MD.songOfTake[t.stem] === joinSong).every(t => !onSong.els.page.innerHTML.includes(`data-stem="${t.stem}"`) && onSongAll.els.page.innerHTML.includes(`data-stem="${t.stem}"`)), 'join parts are hidden on their song page until the toggle');
+  pass('16 join parts sit under their songs, archived and hidden from rating behind the toggle');
   // clicks: the rail switches sections, the direction button reverses and remembers the sort, the sort menu picks its natural direction
   const app = boot(), click = target => app.handlers.click.forEach(f => f({target:{closest:sel => (/^a\[|^\[data-copy-path|^select,option/.test(sel) ? null : target)}, button:0}));
   const railBtn = (view, extra = {}) => ({dataset:{view}, matches:sel => sel.includes('.rail-item'), id:'', ...extra});
@@ -361,7 +369,7 @@ const keysIn = html => [...String(html).matchAll(/data-song="([^"]+)"/g)].map(m 
     assert.equal(all.split('\r\n')[0].split(',').length, chooserBoxes.length);
     const ti2 = boot({search:'?view=inventory', extraTake, prefs:{inv:'takes'}}); invClick(ti2, btn('invCsv'));
     assert.equal(ti2.downloads[0].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML), 'take CSV has the visible rows (stems hidden)');
-    invClick(ti2, btn('invCsvAll')); assert.equal(ti2.downloads[1].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML) + 1, 'everything includes the stem fixture');
+    invClick(ti2, btn('invCsvAll')); assert.equal(ti2.downloads[1].split('\r\n').length - 1, rowCount(ti2.els.page.innerHTML) + 1 + ti2.ctx.TAKE_SONGS.filter(t => t.versions[0].archived).length, 'everything includes the stem fixture and the archived takes');
     for (const text of [...csvApp.downloads, ...ti2.downloads, si.els.page.innerHTML, drawer, tk.els.invDrawer.innerHTML, ii.els.page.innerHTML]) assert.ok(!text.includes(lyricLine), 'no lyric text in the page, drawer or CSV');
     pass('CSV: visible columns, everything, take rows; no lyric text in tables, drawer or CSV');
     console.log(`INVENTORY song columns=${chooserBoxes.length} default=${defHeads.length} take columns=${[...ti.els.page.innerHTML.matchAll(/data-inv-col=/g)].length}`);

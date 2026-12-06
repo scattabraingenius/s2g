@@ -88,6 +88,29 @@ def unavailable_reason(clip):
     return 'deleted' if clip.get('deleted') is True else 'trashed'
 
 
+ROLE_KEYS = {'song', 'role', 'type', 'voice', 'receipt', 'note'}
+ROLES = {'join-source', 'reject', 'unused-extension'}
+
+
+def take_roles(known_ids):
+    """Clip facts from run receipts that Suno metadata does not carry (audio/take-roles.json, ids and titles only).
+
+    song: the song the take belongs under, when its Suno title does not group ('<Song> v2_cue (Instrumental) A ext').
+    role: join-source, reject or unused-extension: archived under its song and hidden from rating.
+    type: the board take type when the title alone does not say it.
+    voice: 'undecided' means the user has not said whether the take uses his voice, so the board shows no voice label.
+    """
+    path = ROOT/'audio/take-roles.json'
+    roles = json.loads(path.read_text(encoding='utf-8-sig')).get('takes', {}) if path.is_file() else {}
+    for cid, role in roles.items():
+        if cid not in known_ids:
+            raise ValueError('A take role names a clip the catalog does not know: ' + cid)
+        if set(role) - ROLE_KEYS or role.get('role', 'join-source') not in ROLES or role.get('voice', 'undecided') != 'undecided' \
+                or role.get('type', 'Vocal') not in {'Vocal', 'Instrumental'}:
+            raise ValueError('Unknown take role field or value: ' + cid)
+    return roles
+
+
 def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False):
     studio, catalog_dir, private_dir = Path(studio).resolve(), Path(catalog_dir).resolve(), Path(private_dir).resolve()
     if private_dir.is_relative_to(ROOT.resolve()) or private_dir.is_relative_to(studio):
@@ -286,6 +309,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
     old_audio = {s['slug']: s for s in before_audio}
     audio, unmatched_titles, unmatched_versions, review_links = [], [], [], collections.defaultdict(list)
     profiles = json.loads((ROOT/'audio/voice-personas.json').read_text(encoding='utf-8-sig')).get('personas', {})
+    roles = take_roles(current_clips)
     for cid, c in clips.items():
         raw = raw_clips[cid]
         meta = raw.get('metadata') or {}
@@ -299,7 +323,10 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
+        role = roles.get(cid, {})
+        if role.get('song'):
+            base = role['song']
+        kind = role['type'] if role.get('type') else 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:
@@ -324,6 +351,11 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
                  personalVoice=bool(persona_id == 'a51442f3-be46-4d4d-adaf-28d74f71b0ec' or previous.get('personalVoice')),
                  sources=copy.deepcopy(previous.get('sources', [])), lyricSlug=target[0]['slug'] if target else None,
                  lyricStem=target[1]['stem'] if target else None, header='', model=c.get('model') or '')
+        if role.get('role'):
+            v['archived'] = role['role']
+        if role.get('voice') == 'undecided':
+            # No voice label until the user decides, whatever the Suno persona says.
+            v.update(voiceName='', voiceChecked=False, personalVoice=False)
         audio.append(dict(slug=cid, title=title, baseTitle=base, session=session, ep=False, latest=cid, versions=[v]))
         if target:
             review_links[target[1]['stem']].append(dict(id=cid, title=title, writer=writer, match='Title, writer, version and identical generation words'))
@@ -367,6 +399,8 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
                   lyric_songs_added=[s['title'] for s in lyrics if s['slug'] not in old_lyrics], lyric_songs_changed=[s['title'] for s in lyrics if s['slug'] in old_lyrics and s != old_lyrics[s['slug']]], lyric_songs_removed=[],
                   lyric_versions_added=sorted(set(by_id)-original_ids), audio_added=sorted(set(clips)-set(old_audio)), audio_removed=sorted(set(old_audio)-{s['slug'] for s in audio}),
                   audio_kept_archived=retired,
+                  take_roles_applied=dict(collections.Counter(r.get('role') or ('voice ' + r['voice'] if r.get('voice') else 'song') for cid, r in roles.items() if cid in clips)),
+                  take_roles_not_active=sorted(cid for cid in roles if cid not in clips),
                   audio_changed=sorted(s['slug'] for s in audio if s['slug'] in old_audio and s != old_audio[s['slug']]),
                   unmatched_titles=sorted(set(unmatched_titles)), unmatched_versions=sorted(set(unmatched_versions)),
                   studio_recorded_lyric_versions=sum(len(s.get('recordedLyrics', {})) for s in index['songs']),

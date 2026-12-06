@@ -5,7 +5,9 @@ const BASE=process.env.APP_BASE_URL,ROOT=path.join(__dirname,'..');
 const checked=message=>console.log('PASS '+message);
 const ctx={window:{}};vm.runInNewContext(fs.readFileSync(path.join(ROOT,'audio/tracks.js'),'utf8'),ctx);
 const hasWords=t=>/[\p{L}\p{N}]/u.test(String(t||'').replace(/\[[^\]]*\]|\([^)]*\)/g,' ')),kind=s=>{const v=s.versions[0];return v.type==='Vocal'&&!hasWords(v.suno?.lyrics??v.lyrics)?'Instrumental':v.type;};
-const SONGS=ctx.window.ALBUM_SONGS,count=type=>SONGS.filter(s=>kind(s)===type).length;
+// Archived takes (join parts, rejects, unused extensions, takes since deleted on Suno) are not offered for sorting.
+const SONGS=ctx.window.ALBUM_SONGS,count=type=>SONGS.filter(s=>kind(s)===type&&!s.versions[0].archived).length;
+const ARCHIVED=SONGS.filter(s=>s.versions[0].archived).map(s=>s.slug);
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE});
   try {
@@ -21,6 +23,8 @@ const SONGS=ctx.window.ALBUM_SONGS,count=type=>SONGS.filter(s=>kind(s)===type).l
     assert.equal(await cards.count(),count('Vocal'),'Sort shows vocals only by default');
     await page.locator('#sortType').selectOption('Instrumental');
     assert.equal(await cards.count(),count('Instrumental'));
+    assert.ok(ARCHIVED.length>0,'the board has archived takes');
+    assert.equal(await page.evaluate(ids=>ids.filter(id=>document.querySelector(`#sortList .card[data-stem="${id}"]`)).length,ARCHIVED),0,'archived instrumentals are not offered for sorting');
     await page.locator('#sortType').selectOption('Vocal');
     checked('Sort starts with every undecided vocal take; instrumentals and stems stay out');
 

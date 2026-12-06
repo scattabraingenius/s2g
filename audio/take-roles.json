@@ -1,0 +1,178 @@
+{
+ "about": "Clip facts from run receipts that Suno metadata does not carry. role (join-source = a part inside a keeper join, keep on Suno; reject = failed the run's checks; unused-extension = an extension sibling that was not joined): the take is archived under song and hidden from rating. voice undecided: Scatta has not decided whether the take uses his voice, so the board shows no voice label. Receipts live in Hermes-Sandbox/Studio (private). Only clips active on Suno are listed; rejects and unused extensions from the same receipts were deleted on Suno before the 2026-12-06 refresh, so they are not on the board.",
+ "receipts": [
+  "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md",
+  "Outputs/talkback-instrumentals-2026-11-30/RUN-RECEIPT.md",
+  "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+ ],
+ "takes": {
+  "0bef28d4-51b8-4a94-8650-90ca03453f88": {
+   "song": "One of One",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "17124444-3f94-4593-bdc5-243972026e77": {
+   "song": "Edge On",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "187422be-4bb6-41af-8a8e-bab89dde9e07": {
+   "song": "Love is Blind",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-2026-11-30/RUN-RECEIPT.md"
+  },
+  "2ecacb09-cff3-45f5-b0bc-7780fcf2b2c4": {
+   "song": "One of One",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "3be0fe50-bb37-4c52-ba29-8b83bcc0e8f7": {
+   "song": "Get Off Your High Horse",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-2026-11-30/RUN-RECEIPT.md"
+  },
+  "3fd51022-f1b6-494c-a349-3017e9e63073": {
+   "song": "The Uneven Scale",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "48495b4b-bede-4125-9122-5fb4be3f0103": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "4a267c50-0748-487c-916c-9174a8c76c57": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "535a2fc0-c945-40ee-bdce-be6aec65c2f6": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "61cead98-0816-41f7-828e-a543ad96a2b8": {
+   "song": "The Uneven Scale",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "6b81bb31-81fd-4dbc-af98-9c5e648b31f3": {
+   "song": "The Uneven Scale",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "70d34692-0de7-48bc-8b0e-9b92108cff38": {
+   "song": "The Words Left Unsaid",
+   "note": "'v1 style' in the Suno title names a style variant of v2_cue, not a song"
+  },
+  "78d24296-34e5-43a3-b804-b882ae93db9a": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "7bdcd792-4513-436a-a241-7837afd8412b": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "8529a780-acd8-4583-93b4-7d9e78184ec5": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "95b49d2d-8857-439b-b593-9a8d0a0bf632": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "9624c467-48f6-45f3-bd1b-f27c8ca1f272": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "99ab2a27-e68a-4139-ae4a-f26fcfa734bd": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "99d08917-873b-429b-bb05-555097853a9f": {
+   "song": "Love is Blind",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-2026-11-30/RUN-RECEIPT.md"
+  },
+  "9caebb96-e43e-4bae-a1ee-2139b092b717": {
+   "song": "Edge On",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "9d3136a3-fc00-45c4-adce-a791774d33e4": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "a25900cb-d1fb-4f82-8a18-34cff99042cc": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "a79ead3a-2be8-4997-a911-1d45d778dc57": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "c184295e-40d2-4199-9382-ccd8419202e9": {
+   "song": "The Words Left Unsaid",
+   "note": "'v1 style' in the Suno title names a style variant of v2_cue, not a song"
+  },
+  "c7a0c4bd-fa45-4d85-b0ed-a0ac8bae5d06": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "c8a39565-7bf2-4949-946e-1ac9bf4f376d": {
+   "song": "Me Though Thought",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "cb163edf-0ebd-471f-a031-ab4f8ea1b66c": {
+   "song": "Faceless",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "cce48a1a-c072-4f7b-9d47-5c172b217bc6": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "d6ff9a0b-80e5-4619-b0fe-638958d8be2a": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "dbb15772-8800-4c55-a211-f9a9107c66d1": {
+   "song": "Get Off Your High Horse",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-2026-11-30/RUN-RECEIPT.md"
+  },
+  "dca79393-92a4-4d27-a244-0a34943a2dd5": {
+   "song": "The Uneven Scale",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "e3247d97-9d1a-4fed-8208-7f759d43b7c0": {
+   "song": "Me Though Thought",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  },
+  "f6479bba-b19c-4275-886c-aa7e581b07ff": {
+   "voice": "undecided",
+   "receipt": "Outputs/suno-sort-2026-11-30/RUN-RECEIPT.md"
+  },
+  "f90a473f-99d3-4943-996d-12d9c12d9268": {
+   "song": "Faceless",
+   "role": "join-source",
+   "type": "Instrumental",
+   "receipt": "Outputs/talkback-instrumentals-22-2026-11-30/RUN-RECEIPT.md"
+  }
+ }
+}
