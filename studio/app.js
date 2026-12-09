@@ -550,7 +550,7 @@
     const decided = c.filter(s => songStatus(s) === "complete").length, counts = sectionCounts();
     return `<div class="home">
       <h1>All your songs in one place</h1>
-      <p class="meta">To rate a take, open a title in Songs or Instrumentals, press Play, then enter a score on the take card. Use Triage to work through takes you still need to sort.</p>
+      <p class="meta">To rate a take, open a title in Songs or Instrumentals, press Play, then press Rate on the take card: Overall, Lyrics, Chorus, Sound and True to me, plus Best moment and What missed. Use Triage to work through takes you still need to sort.</p>
       <div class="stat-grid">
         <button class="stat link" data-view="songs"><b>${counts.songs}</b><span>songs with vocals</span></button>
         <button class="stat link" data-view="instrumentals"><b>${M.songs.filter(s => !s.prompt && !s.archived && isInstrumental(s)).length}</b><span>instrumentals</span></button>
@@ -693,6 +693,12 @@
     ["score", "Score", "Take", "num", true, r => r.t ? takeRating(r.stem).score ?? null : null],
     ["ready", "Readiness", "Take", "text", false, r => r.t ? takeRating(r.stem).readiness || "" : ""],
     ["note", "Take note", "Take", "text", false, r => r.t ? takeRating(r.stem).note || "" : ""],
+    ["rLyrics", "Lyrics score", "Rating", "num", false, r => r.t ? takeRating(r.stem)["mark:rate-lyrics"] ?? null : null],
+    ["rChorus", "Chorus score", "Rating", "num", false, r => r.t ? takeRating(r.stem)["mark:rate-chorus"] ?? null : null],
+    ["rSound", "Sound score", "Rating", "num", false, r => r.t ? takeRating(r.stem)["mark:rate-sound"] ?? null : null],
+    ["rTrue", "True to me", "Rating", "num", false, r => r.t ? takeRating(r.stem)["mark:rate-true"] ?? null : null],
+    ["rBest", "Best moment", "Rating", "text", false, r => r.t ? takeRating(r.stem)["mark:rate-best"] || "" : ""],
+    ["rMissed", "What missed", "Rating", "text", false, r => r.t ? takeRating(r.stem)["mark:rate-missed"] || "" : ""],
     ["album", "Album", "Albums", "text", true, r => { const a = takeAlbum(r); return a ? a[1].name.split(" ·")[0] : ""; }],
     ["albumPos", "Album position", "Albums", "num", false, r => { const a = takeAlbum(r); return a ? a[1].order.indexOf(r.stem) + 1 : null; }],
     ["picks", "In Album picks", "Albums", "text", false, r => takeItem(r) ? "yes" : ""],

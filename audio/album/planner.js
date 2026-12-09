@@ -91,12 +91,12 @@ const VIEWS = ["sort","consider","sessions","albums","cleanup"];
 const BUCKETS = ["unreviewed","maybe","short","on","cut","alive"];
 const ui = {sortFilter:["todo","later","done"].includes(viewPrefs.sortFilter) ? viewPrefs.sortFilter : "todo", view:VIEWS.includes(viewPrefs.view) ? viewPrefs.view : "consider", q:"", sort:viewPrefs.sort || "title", dir:viewPrefs.dir || "",
   groupBy:GROUP_BYS.some(([k]) => k === viewPrefs.groupBy) ? viewPrefs.groupBy : viewPrefs.group === false ? "none" : "song",
-  type:["Vocal", "Instrumental", "Stem", "all"].includes(viewPrefs.type) ? viewPrefs.type : "Vocal", only:null, song:"", lyricsOpen:new Set(), bucket:BUCKETS.includes(viewPrefs.bucket) ? viewPrefs.bucket : "unreviewed", unscored:viewPrefs.unscored === true,
+  type:["Vocal", "Instrumental", "Stem", "all"].includes(viewPrefs.type) ? viewPrefs.type : "Vocal", only:null, song:"", lyricsOpen:new Set(), rateOpen:new Set(), bucket:BUCKETS.includes(viewPrefs.bucket) ? viewPrefs.bucket : "unreviewed", unscored:viewPrefs.unscored === true,
   session:viewPrefs.session || "", album:viewPrefs.album || "debut", readiness:viewPrefs.readiness || "", ssort:viewPrefs.ssort || "score", sdir:viewPrefs.sdir || ""};
 let restoringNavigation = false;
 const navigation = () => ({view:ui.view, session:ui.session, album:ui.album});
 function saveView() {
-  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined})); } catch (err) {}
+  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined, rateOpen:undefined})); } catch (err) {}
   if (HOST) { if (!restoringNavigation) HOST.navigated(navigation()); return; }
   if (!restoringNavigation && JSON.stringify(history.state?.plannerNavigation) !== JSON.stringify(navigation())) {
     const url = new URL(location.href);
@@ -289,6 +289,63 @@ function newSession(name, stems) {
   return id;
 }
 
+// ---------- song rating split (Overall, Lyrics, Chorus, Sound, True to me, plus two short notes) ----------
+// Overall is the existing take score, so sorting and best-score views keep working. The other parts are saved as
+// "mark:rate-*" rating fields because every deployed copy of lyrics/sync.js already accepts "mark:*" fields.
+// A brand-new field name would make older cached pages reject the whole cloud record set.
+const RATE_PARTS = [["score", "Overall", "How much you like it"], ["mark:rate-lyrics", "Lyrics", "Words, story, writing"],
+  ["mark:rate-chorus", "Chorus", "Catchy, sticks, identity"], ["mark:rate-sound", "Sound", "Beat, production, vocals"],
+  ["mark:rate-true", "True to me", "Caught the real feeling"]];
+const RATE_NOTES = [["mark:rate-best", "Best moment", "The line or part that hit hardest"], ["mark:rate-missed", "What missed", "A few words"]];
+const RATE_SHORT = {"mark:rate-lyrics":"Lyrics", "mark:rate-chorus":"Chorus", "mark:rate-sound":"Sound", "mark:rate-true":"True"};
+const rateNum = v => Number.isFinite(v) ? v : null;
+function rateSummary(r) {
+  const bits = Object.entries(RATE_SHORT).filter(([k]) => rateNum(r[k]) != null).map(([k, l]) => `${l} ${r[k]}`);
+  return bits.length ? bits.join(" · ") : "Not rated yet";
+}
+function rateLine(stem, [k, label, hint], r, name) {
+  const v = rateNum(r[k]);
+  return `<div class="rate-line" data-field="${esc(k)}">
+      <span class="rate-label"><b>${esc(label)}</b><small>${esc(hint)}</small></span>
+      <input class="rate-range${v == null ? " unset" : ""}" type="range" min="0" max="100" step="5" value="${v ?? 50}" aria-label="${esc(label)} for ${esc(name)}, 0 to 100" aria-valuetext="${v ?? "not rated"}">
+      <output class="rate-val ${scoreClass(v)}">${v ?? "–"}</output>
+      <button class="icon-btn rate-clear" type="button" data-act="rate-clear" aria-label="Clear ${esc(label)}" title="Clear"${v == null ? " hidden" : ""}>×</button>
+    </div>`;
+}
+function rateBlock(stem, r, name) {
+  const open = ui.rateOpen.has(stem);
+  return `<div class="rate-row"><button class="btn small rate-toggle" type="button" data-act="rate" aria-expanded="${open}">Rate ${open ? "▾" : "▸"}</button><small class="rate-sum">${esc(rateSummary(r))}</small></div>
+    <div class="rate-panel"${open ? "" : " hidden"}>
+      ${RATE_PARTS.map(p => rateLine(stem, p, r, name)).join("")}
+      ${RATE_NOTES.map(([k, label, hint]) => `<label class="rate-note" data-field="${esc(k)}"><span>${esc(label)}</span><input class="rate-text" type="text" maxlength="300" value="${esc(r[k] || "")}" placeholder="${esc(hint)}" aria-label="${esc(label)} for ${esc(name)}"></label>`).join("")}
+    </div>`;
+}
+// Refresh every visible copy of one take's rating controls without re-rendering the page.
+function refreshRate(stem) {
+  const r = rating(stem), root = hostOwnsPage() ? HOST.cardRoot() : document;
+  root.querySelectorAll(`.card[data-stem="${CSS.escape(stem)}"]`).forEach(c => {
+    const sum = c.querySelector(".rate-sum"); if (sum) sum.textContent = rateSummary(r);
+    c.querySelectorAll(".rate-line").forEach(line => {
+      const v = rateNum(r[line.dataset.field]), range = line.querySelector(".rate-range"), out = line.querySelector(".rate-val");
+      if (document.activeElement !== range) { range.value = v ?? 50; range.classList.toggle("unset", v == null); }
+      range.setAttribute("aria-valuetext", v ?? "not rated");
+      out.textContent = v ?? "–"; out.className = "rate-val " + scoreClass(v);
+      line.querySelector(".rate-clear").hidden = v == null;
+    });
+    c.querySelectorAll(".rate-note").forEach(l => { const i = l.querySelector(".rate-text"); if (document.activeElement !== i) i.value = r[l.dataset.field] || ""; });
+  });
+}
+function commitRate(input) {
+  const stem = input.closest("[data-stem]").dataset.stem, field = input.closest("[data-field]").dataset.field;
+  let v;
+  if (input.classList.contains("rate-range")) v = Math.max(0, Math.min(100, Math.round(Number(input.value) / 5) * 5));
+  else v = input.value.trim().slice(0, 300) || null;
+  if (input.classList.contains("rate-range")) input.classList.remove("unset");
+  if ((rating(stem)[field] ?? null) !== v) setRating(stem, {[field]:v});
+  if (field === "score") document.querySelectorAll(`[data-stem="${CSS.escape(stem)}"] .score-in`).forEach(x => { x.value = v ?? ""; x.className = "score-in " + scoreClass(v); });
+  refreshRate(stem);
+}
+
 // ---------- the take card (Album picks, Triage and Sessions use the same one) ----------
 function playLink(stem, {icon = false, name = ""} = {}) {
   const label = HOST ? "Play " + name : "Play on Suno";
@@ -316,6 +373,7 @@ function card(stem, opts = {}) {
       ${HOST ? playLink(stem, {name}) : ""}
       <button class="icon-btn" data-act="rename" title="Rename in planner" aria-label="Rename ${esc(name)}">edit</button>
     </div>
+    ${rateBlock(stem, r, name)}
     ${HOST ? note : ""}
     <div class="badges">${badges}</div>
     <label class="meta">Listening readiness <select class="take-readiness" aria-label="Listening readiness for ${esc(name)}">${ReviewTools.options(r.readiness)}</select></label>
@@ -351,7 +409,7 @@ function card(stem, opts = {}) {
 
 // ---------- render ----------
 let pendingRender = false, focusStem = null;
-const editing = () => document.activeElement?.matches?.(".score-in, .note, #sessionNote, .title-edit, #albumTarget, select, summary");
+const editing = () => document.activeElement?.matches?.(".score-in, .note, .rate-text, .rate-range, #sessionNote, .title-edit, #albumTarget, select, summary");
 // Replace a dropdown's options only when they actually change.
 function setOptions(el, html) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
 function requestRender() { if (editing()) pendingRender = true; else render(); }
@@ -798,6 +856,17 @@ document.addEventListener("click", e => {
   const stem = b.closest("[data-stem]").dataset.stem, act = b.dataset.act;
   if (act === "rename") rename(stem);
   if (act === "delete") toggleDelete(stem);
+  if (act === "rate") {
+    const panel = b.closest(".card").querySelector(".rate-panel"), open = panel.hidden;
+    panel.hidden = !open; b.setAttribute("aria-expanded", open); b.textContent = "Rate " + (open ? "▾" : "▸");
+    if (open) ui.rateOpen.add(stem); else ui.rateOpen.delete(stem);
+  }
+  if (act === "rate-clear") {
+    const field = b.closest("[data-field]").dataset.field;
+    if ((rating(stem)[field] ?? null) !== null) setRating(stem, {[field]:null});
+    if (field === "score") document.querySelectorAll(`[data-stem="${CSS.escape(stem)}"] .score-in`).forEach(x => { x.value = ""; x.className = "score-in"; });
+    refreshRate(stem);
+  }
   if (act === "lyrics") {
     const body = b.closest(".card").querySelector(".lyrics-body"), open = body.hidden;
     body.hidden = !open; b.setAttribute("aria-expanded", open); b.textContent = "Lyrics " + (open ? "▾" : "▸");
@@ -820,8 +889,29 @@ function commitScore(input) {
   if ((rating(stem).score ?? null) === n) return;
   setRating(stem, {score:n});
   document.querySelectorAll(`[data-stem="${CSS.escape(stem)}"] .score-in`).forEach(x => { x.value = n ?? ""; x.className = "score-in " + scoreClass(n); });
+  refreshRate(stem);
 }
 document.addEventListener("change", e => { if (e.target.matches(".score-in")) commitScore(e.target); });
+// Rating sliders: the number follows the thumb while dragging and saves on release. Tapping an unrated slider
+// saves where it landed even if the thumb did not move. Short notes save on change and after a pause in typing.
+const rateTimers = {};
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.matches?.(".rate-range")) {
+    const v = Number(t.value), out = t.closest(".rate-line").querySelector(".rate-val");
+    t.classList.remove("unset"); out.textContent = v; out.className = "rate-val " + scoreClass(v); t.setAttribute("aria-valuetext", v);
+  }
+  if (t.matches?.(".rate-text")) {
+    const key = t.closest("[data-stem]").dataset.stem + "|" + t.closest("[data-field]").dataset.field;
+    clearTimeout(rateTimers[key]); rateTimers[key] = setTimeout(() => { delete rateTimers[key]; if (t.isConnected) commitRate(t); }, 600);
+  }
+});
+document.addEventListener("change", e => {
+  if (!e.target.matches?.(".rate-range, .rate-text")) return;
+  if (e.target.matches(".rate-text")) { const key = e.target.closest("[data-stem]").dataset.stem + "|" + e.target.closest("[data-field]").dataset.field; clearTimeout(rateTimers[key]); delete rateTimers[key]; }
+  commitRate(e.target);
+});
+document.addEventListener("pointerup", e => { const t = e.target; if (t.matches?.(".rate-range.unset")) setTimeout(() => { if (t.classList.contains("unset") || rating(t.closest("[data-stem]").dataset.stem)[t.closest("[data-field]").dataset.field] == null) commitRate(t); }, 0); });
 document.addEventListener("change", e => {
   if (!e.target.matches('.take-readiness')) return;
   const stem=e.target.closest('[data-stem]').dataset.stem;
