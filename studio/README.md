@@ -19,6 +19,24 @@ The album dock at the bottom is the planner's tracklist panel. Its "Adding to" c
 
 Keys: `S` `M` `A` `C` `U` set a take's status, `J`/`K` move between takes, `Space` opens the focused take in the Studio player, `Z` undoes, `[`/`]` move between songs, `/` searches, `?` lists them all.
 
+## Rating a song
+
+Every take card has a **Rate** button. It opens five sliders (0 to 100, steps of 5) and two short notes:
+
+| Part | What it means |
+|---|---|
+| Overall | How much you like it as a whole. This is the same number as the Score box, so sorting and best-score views use it. |
+| Lyrics | The words, story and writing |
+| Chorus | Catchiness, identity, whether it sticks |
+| Sound | Beat, production, vocal delivery |
+| True to me | Did it catch the feeling you actually had? This one matters most for the seed system. |
+| Best moment | The one line or part that hit hardest |
+| What missed | A few words |
+
+Drag a slider and let go to save. Tapping an unrated slider saves where you tapped. × clears one part. The card shows a short summary (for example `Lyrics 80 · Chorus 95 · True 100`). Inventory has a **Rating** column group, so the split can be exported as CSV for the writers.
+
+The parts are stored on the take's Audio Board rating as `mark:rate-lyrics`, `mark:rate-chorus`, `mark:rate-sound`, `mark:rate-true`, `mark:rate-best` and `mark:rate-missed`. The `mark:` prefix is deliberate: every deployed copy of `lyrics/sync.js` already accepts `mark:*` rating fields, while a new field name would make older cached pages reject the whole cloud record set. Test: `tests/song-rating.browser.py`.
+
 ## Where the data lives
 
 | Store | localStorage key | Firebase path under `planners/the-grind-scattabrain-2026/album/` | Written by |
