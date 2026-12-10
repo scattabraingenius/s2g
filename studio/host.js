@@ -10,4 +10,6 @@ window.PLANNER_HOST = {
   playTake:stem => window.StudioApp?.playTake(stem),
   keysActive:view => window.StudioApp ? window.StudioApp.keysActive(view) : false,
   rendered:() => window.StudioApp?.plannerRendered(),
+  // Triage outcomes (Keep / Remake / Trash). Null until the Studio app has started.
+  outcomes:() => window.StudioApp?.outcomes?.() || null,
 };

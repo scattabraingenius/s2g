@@ -8,6 +8,12 @@ const KEY = "grind.planner.v1";
 // where everything below behaves exactly as before.
 const HOST = window.PLANNER_HOST || null;
 const hostOwnsPage = () => !!HOST && !HOST.plannerVisible();   // the host is showing its own page (a song), not a planner view
+// Triage outcomes (Keep / Remake / Trash), the Remake shelf and the Graveyard exist only where the host stores them
+// (the Studio Board). On the Audio Board page none of it is drawn and Triage works exactly as before.
+const OUT = typeof HOST?.outcomes === "function";
+const outApi = () => OUT ? HOST.outcomes() : null;
+const outcomesAll = () => outApi()?.all() || {};
+const outcomeOf = stem => outcomesAll()[stem]?.outcome || null;
 const AUDIO_KEY = "grind.audio.v1";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -73,12 +79,14 @@ function setRating(stem, patch) {
 }
 
 // ---------- undo ----------
-let undoSnap = null, undoStem = null;
-function snapshot(stem = null) { const {_sync, ...plan} = state; undoSnap = clone(plan); undoStem = stem; }
+// undoOut holds the outcome records a Keep / Remake / Trash (or a Restore) replaced, so Z puts them back too.
+let undoSnap = null, undoStem = null, undoOut = null;
+function snapshot(stem = null) { const {_sync, ...plan} = state; undoSnap = clone(plan); undoStem = stem; undoOut = null; }
 function undo() {
   if (!undoSnap) { toast("Nothing to undo"); return; }
-  const stem = undoStem;
-  Object.assign(state, clone(undoSnap)); undoSnap = null;
+  const stem = undoStem, out = undoOut;
+  Object.assign(state, clone(undoSnap)); undoSnap = null; undoOut = null;
+  if (out) outApi()?.set(out);
   save(); toast("Restored");
   const el = stem && cardEl(stem);   // the restored take gets the ring back
   if (el) { focusStem = stem; el.focus({preventScroll:true}); el.scrollIntoView({block:"nearest"}); }
@@ -87,16 +95,22 @@ function undo() {
 // ---------- view prefs ----------
 let viewPrefs = {}; try { viewPrefs = JSON.parse(localStorage.getItem(KEY + ".view")) || {}; } catch (err) {}
 const GROUP_BYS = [["none", "No grouping"], ["song", "Group by song"], ["album", "Group by album"], ["status", "Group by status"], ["writer", "Group by writer"]];
-const VIEWS = ["sort","consider","sessions","albums","cleanup"];
+const VIEWS = ["sort", ...(OUT ? ["remake", "graveyard"] : []), "consider","sessions","albums","cleanup"];
 const BUCKETS = ["unreviewed","maybe","short","on","cut","alive"];
-const ui = {sortFilter:["todo","later","done"].includes(viewPrefs.sortFilter) ? viewPrefs.sortFilter : "todo", view:VIEWS.includes(viewPrefs.view) ? viewPrefs.view : "consider", q:"", sort:viewPrefs.sort || "title", dir:viewPrefs.dir || "",
+const SORT_FILTERS = ["todo", "later", "done", ...(OUT ? ["kept"] : [])];
+const prefStr = (v, ok) => ok.includes(v) ? v : "";
+const prefNum = v => v === "" || v == null || !Number.isFinite(Number(v)) ? "" : String(Math.max(0, Math.min(100, Math.round(Number(v)))));
+const ui = {sortFilter:SORT_FILTERS.includes(viewPrefs.sortFilter) ? viewPrefs.sortFilter : "todo", view:VIEWS.includes(viewPrefs.view) ? viewPrefs.view : "consider", q:"", sort:viewPrefs.sort || "title", dir:viewPrefs.dir || "",
+  // Triage filters (Studio only): voice, writer, rated or not, Overall score range. They combine.
+  tv:prefStr(viewPrefs.tv, ["mine", "persona", "none", "instrumental"]), tw:prefStr(viewPrefs.tw, ["Cue", "Misc", "other"]), tr:prefStr(viewPrefs.tr, ["rated", "unrated"]),
+  tmin:prefNum(viewPrefs.tmin), tmax:prefNum(viewPrefs.tmax), sel:new Set(),
   groupBy:GROUP_BYS.some(([k]) => k === viewPrefs.groupBy) ? viewPrefs.groupBy : viewPrefs.group === false ? "none" : "song",
   type:["Vocal", "Instrumental", "Stem", "all"].includes(viewPrefs.type) ? viewPrefs.type : "Vocal", only:null, song:"", lyricsOpen:new Set(), rateClosed:new Set(), bucket:BUCKETS.includes(viewPrefs.bucket) ? viewPrefs.bucket : "unreviewed", unscored:viewPrefs.unscored === true,
   session:viewPrefs.session || "", album:viewPrefs.album || "debut", readiness:viewPrefs.readiness || "", ssort:viewPrefs.ssort || "score", sdir:viewPrefs.sdir || ""};
 let restoringNavigation = false;
 const navigation = () => ({view:ui.view, session:ui.session, album:ui.album});
 function saveView() {
-  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined, rateClosed:undefined})); } catch (err) {}
+  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined, rateClosed:undefined, sel:undefined})); } catch (err) {}
   if (HOST) { if (!restoringNavigation) HOST.navigated(navigation()); return; }
   if (!restoringNavigation && JSON.stringify(history.state?.plannerNavigation) !== JSON.stringify(navigation())) {
     const url = new URL(location.href);
@@ -374,8 +388,11 @@ function card(stem, opts = {}) {
   const lyrics = (t.suno?.lyrics ?? t.lyrics) || "", open = ui.lyricsOpen.has(stem);
   const seg = (k, label) => `<button class="seg s-${k}" data-status="${k}" aria-pressed="${st === k}">${label}</button>`;
   const note = `<textarea class="note" rows="1" placeholder="Notes" aria-label="Notes for ${esc(name)}">${esc(r.note || "")}</textarea>`;
-  return `<article class="card st-${st}${st === "cut" ? " is-cut" : ""}${del ? " is-del" : ""}${st === "on" ? " on-album" : ""}" data-stem="${esc(stem)}" tabindex="-1">
+  const triage = opts.sortMode && OUT, oc = triage ? outcomeOf(stem) : null, picked = triage && ui.sel.has(stem);
+  const ob = (k, label, cls = "") => `<button class="btn small${cls}${oc === k ? " primary" : ""}" type="button" data-outcome="${k}" aria-pressed="${oc === k}">${label}</button>`;
+  return `<article class="card st-${st}${st === "cut" ? " is-cut" : ""}${del ? " is-del" : ""}${st === "on" ? " on-album" : ""}${picked ? " picked" : ""}" data-stem="${esc(stem)}" tabindex="-1">
     <div class="card-top">
+      ${triage ? `<label class="pick" title="Select for a bulk action"><input type="checkbox" class="pick-box"${picked ? " checked" : ""} aria-label="Select ${esc(name)}"></label>` : ""}
       <label class="score-box"><span>Score</span><input class="score-in ${scoreClass(r.score)}" type="number" min="0" max="100" step="1" inputmode="numeric" value="${r.score ?? ""}" placeholder="–" aria-label="Score for ${esc(name)}, 0 to 100"></label>
       <div class="t"><b title="${esc(t.title)}">${nameHtml(stem)}</b><small>${esc(takeLabel(t)) || "&nbsp;"}</small></div>
       ${HOST ? playLink(stem, {name}) : ""}
@@ -390,6 +407,7 @@ function card(stem, opts = {}) {
       <button class="btn small" data-bucket="__new" title="Start a new album with this take">+ Album</button>
       <button class="btn small bucket${item(stem).later ? " primary" : ""}" data-bucket="__later" aria-pressed="${!!item(stem).later}">Later</button>
     </div>` : ""}
+    ${triage ? `<div class="card-actions outcomes" role="group" aria-label="Outcome for ${esc(name)}">${ob("keep", "Keep")}${ob("remake", "Remake")}${ob("trash", "Trash", " danger")}</div>` : ""}
     <div class="status-seg" role="group" aria-label="Status of ${esc(name)} for ${esc(shortName(a))}">
       ${seg("maybe", "Maybe")}${seg("short", "Shortlist")}${opts.sortMode ? "" : seg("on", (st === "on" ? "✓ On " : "+ ") + esc(shortName(a)))}<span class="seg-gap"></span>${seg("cut", "Cut")}
     </div>
@@ -426,10 +444,10 @@ const cardEl = stem => (hostOwnsPage() ? HOST.cardRoot() : document).querySelect
 function render() {
   normalize();
   if (!state.albums[ui.album]) ui.album = Object.entries(state.albums).sort(([, a], [, b]) => a.created - b.created)[0][0];
-  const views = {sort:"Sort", consider:"Consider", sessions:"Sessions", albums:"Albums", cleanup:"Cleanup"};
+  const views = {sort:"Sort", ...(OUT ? {remake:"Remake", graveyard:"Graveyard"} : {}), consider:"Consider", sessions:"Sessions", albums:"Albums", cleanup:"Cleanup"};
   for (const [v, n] of Object.entries(views)) { $("view" + n).classList.toggle("hidden", ui.view !== v); $("tab" + n).setAttribute("aria-selected", ui.view === v); }
   renderTarget(); renderSummary(); renderPanel(); renderNotice();
-  ({sort:renderSort, consider:renderConsider, sessions:renderSessions, albums:renderAlbums, cleanup:renderCleanup})[ui.view]();
+  ({sort:renderSort, remake:() => renderShelf("remake"), graveyard:() => renderShelf("trash"), consider:renderConsider, sessions:renderSessions, albums:renderAlbums, cleanup:renderCleanup})[ui.view]();
   document.querySelectorAll("textarea.note").forEach(fit);
   if (focusStem && (!document.activeElement || document.activeElement === document.body)) cardEl(focusStem)?.focus({preventScroll:true});
   HOST?.rendered?.();
@@ -447,7 +465,12 @@ function renderSummary() {
   const cleanup = stems.filter(tagged).length + stems.filter(s => item(s).name && !item(s).renameDone).length;
   $("summary").textContent = `${counts.unreviewed} unreviewed for ${a.name} · ${counts.on} on the album · ${counts.cut} cut · ${stems.filter(tagged).length} marked for deletion`;
   $("countConsider").textContent = `(${live().filter(s => !tagged(s) && statusOf(s) === "unreviewed").length})`;
-  $("countSort").textContent = `(${sortBuckets().todo.length})`;
+  $("countSort").textContent = `(${sortBuckets(false).todo.length})`;
+  if (OUT) {
+    const all = Object.values(outcomesAll()), n = k => all.filter(o => o.outcome === k).length;
+    $("countRemake").textContent = n("remake") ? `(${n("remake")})` : "";
+    $("countGraveyard").textContent = n("trash") ? `(${n("trash")})` : "";
+  }
   $("countSessions").textContent = Object.keys(state.sessions).length ? `(${Object.keys(state.sessions).length})` : "";
   $("countAlbums").textContent = `(${available(a.order).length})`;
   $("countCleanup").textContent = cleanup ? `(${cleanup})` : "";
@@ -501,7 +524,7 @@ const dirLabel = dir => dir === "desc" ? "↓ Desc" : "↑ Asc";
 // One dropdown for both Triage and Album picks: pick a song to see only its versions.
 function songOptions() {
   const counts = new Map();
-  for (const s of (ui.view === "sort" ? catalog() : pool()).filter(typeOk)) { const b = take(s).baseTitle; counts.set(b, (counts.get(b) || 0) + 1); }
+  for (const s of (ui.view === "sort" ? catalog().filter(triageOk) : pool().filter(typeOk))) { const b = take(s).baseTitle; counts.set(b, (counts.get(b) || 0) + 1); }
   if (ui.song && !counts.has(ui.song)) counts.set(ui.song, 0);
   const html = `<option value="">All songs</option>` + [...counts].sort(([a], [b]) => a.localeCompare(b, undefined, {numeric:true})).map(([b, n]) => `<option value="${esc(b)}">${esc(b)} (${n})</option>`).join("");
   for (const id of ["songFilter", "sortSong"]) { setOptions($(id), html); $(id).value = ui.song; }
@@ -516,12 +539,30 @@ function matchesQuery(stem) {
 
 // ---------- Triage: one decision per take (album bucket or save for later) ----------
 const decided = s => !!albumOf(s);
-function sortBuckets() {
-  const base = catalog().filter(s => typeOk(s) && !tagged(s) && !isCut(s));
+// Studio Triage filters. Voice comes from the published take data (voiceName, personalVoice); this card does not
+// correct that data. Writer "Misc" is MisChief. Rated = any of the five rating sliders has a value.
+const voiceKind = s => { const t = take(s); return t.type === "Instrumental" ? "instrumental" : (t.type || "Vocal") !== "Vocal" ? "other" : !t.voiceName ? "none" : t.personalVoice ? "mine" : "persona"; };
+const writerKind = s => ({Cue:"Cue", Misc:"Misc"})[take(s).writer] || "other";
+const isRated = s => RATE_PARTS.some(([k]) => rateNum(rating(s)[k]) != null);
+function filterOk(s) {
+  if (ui.tv && voiceKind(s) !== ui.tv) return false;
+  if (ui.tw && writerKind(s) !== ui.tw) return false;
+  if (ui.tr && isRated(s) !== (ui.tr === "rated")) return false;
+  const lo = ui.tmin === "" ? null : Number(ui.tmin), hi = ui.tmax === "" ? null : Number(ui.tmax);
+  if (lo != null || hi != null) { const v = rateNum(rating(s).score); if (v == null || (lo != null && v < lo) || (hi != null && v > hi)) return false; }
+  return true;
+}
+const filtersOn = () => !!(ui.tv || ui.tw || ui.tr || ui.tmin !== "" || ui.tmax !== "");
+// On the Studio Board the voice filter replaces the recording-type dropdown (Instrumental is one of its choices).
+const triageOk = s => OUT ? filterOk(s) : typeOk(s);
+function sortBuckets(filtered = true) {
+  const ok = filtered ? triageOk : (OUT ? () => true : typeOk);
+  const base = catalog().filter(s => ok(s) && !tagged(s) && !isCut(s) && !(OUT && outcomeOf(s)));
   return {
     todo: base.filter(s => !decided(s) && !item(s).later),
     later: base.filter(s => !decided(s) && item(s).later),
     done: base.filter(decided),
+    ...(OUT ? {kept: catalog().filter(s => ok(s) && outcomeOf(s) === "keep")} : {}),
   };
 }
 function bucket(stem, kind) {
@@ -541,7 +582,7 @@ function bucket(stem, kind) {
 }
 function renderSortChrome() {
   const b = sortBuckets();
-  $("sortChips").innerHTML = [["todo", "To sort"], ["later", "Saved for later"], ["done", "On an album"]].map(([k, l]) => `<button class="chip" data-sf="${k}" aria-pressed="${ui.sortFilter === k}">${l} <small>${b[k].length}</small></button>`).join("");
+  $("sortChips").innerHTML = [["todo", "To sort"], ["later", "Saved for later"], ["done", "On an album"], ...(OUT ? [["kept", "Kept"]] : [])].map(([k, l]) => `<button class="chip" data-sf="${k}" aria-pressed="${ui.sortFilter === k}">${l} <small>${b[k].length}</small></button>`).join("");
   const albums = Object.values(state.albums).sort((x, y) => x.created - y.created);
   $("sortStats").textContent = albums.map(o => `${shortName(o)}: ${o.order.length}`).join(" · ") + ` · ${pendingDeletes().length} tagged delete`;
 }
@@ -552,12 +593,143 @@ function renderSort() {
   setOptions($("sortSort"), sortOptions()); $("sortSort").value = ui.sort;
   $("sortSortDir").textContent = dirLabel(sortDir());
   setOptions($("sortType"), [["Vocal", "Vocals"], ["Instrumental", "Instrumentals"], ["Stem", "Stems"], ["all", "All types"]].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")); $("sortType").value = ui.type;
+  if (OUT) { $("sortType").hidden = true; $("tfVoice").value = ui.tv; $("tfWriter").value = ui.tw; $("tfRated").value = ui.tr; $("tfMin").value = ui.tmin; $("tfMax").value = ui.tmax; }
   renderSortChrome();
   renderSummary();
   const stems = sortStems(b[ui.sortFilter].filter(matchesQuery));
-  const empty = {todo:"Nothing left to sort here. Switch the type filter, or check Saved for later.", later:"Nothing saved for later.", done:"Nothing on an album yet."}[ui.sortFilter];
-  $("sortList").innerHTML = stems.length ? `<div class="cards single">${stems.map(s => card(s, {sortMode:true})).join("")}</div>` : `<p class="empty-note big">${stems.length || b[ui.sortFilter].length ? "No takes match the search." : empty}</p>`;
+  const empty = {todo:"Nothing left to sort here. Switch the type filter, or check Saved for later.", later:"Nothing saved for later.", done:"Nothing on an album yet.", kept:"Nothing kept yet."}[ui.sortFilter];
+  $("sortList").innerHTML = stems.length ? `<div class="cards single">${stems.map(s => card(s, {sortMode:true})).join("")}</div>` : `<p class="empty-note big">${stems.length || b[ui.sortFilter].length || filtersOn() ? "No takes match the filters." : empty}</p>`;
+  if (OUT) {
+    shown = stems;
+    const keep = new Set(stems); for (const s of [...ui.sel]) if (!keep.has(s)) ui.sel.delete(s);   // a selection only ever covers takes you can see
+    triageCount();
+  }
   document.querySelectorAll("textarea.note").forEach(fit);
+}
+function triageCount() {
+  const total = sortBuckets(false)[ui.sortFilter].length, label = {todo:"To sort", later:"Saved for later", done:"On an album", kept:"Kept"}[ui.sortFilter];
+  $("triageCount").textContent = `Showing ${shown.length} of ${total} in ${label}`;
+  syncPicks();
+}
+
+// ---------- Triage outcomes: Keep, Remake, Trash (Studio only) ----------
+// Keep leaves the take in the library and on the board. Remake puts it on the Remake shelf, Trash in the Graveyard.
+// Nothing is ever purged: Restore on the Remake or Graveyard view is the way back, and Z undoes the last action.
+let shown = [], pendingOutcome = null;
+const OUTCOME_TEXT = {
+  keep:{verb:"Keep", where:"kept", text:"They stay in the library and on the board, and leave the Triage pile."},
+  remake:{verb:"Remake", where:"on the Remake shelf", text:"They go to the Remake shelf. Each one needs a new seed before it goes back to Suno.", line:"What's worth keeping (optional)"},
+  trash:{verb:"Trash", where:"in the Graveyard", text:"They go to the Graveyard for good. After this, Restore on the Graveyard view is the only way back.", line:"What missed (optional)"},
+};
+// "Mined chats only" is set only when every catalogue batch the take's song appears in is a Lyric-Mine batch (built
+// from mined chats). Anything else stays "unknown"; the batches are kept so a person can check.
+function seedOf(stem) {
+  const batches = outApi()?.batchesOf?.(stem) || null;
+  const mined = !!batches?.length && batches.every(b => /lyric-mine/i.test(b));
+  return {provenance:mined ? "mined chats only" : "unknown", ...(batches ? {batches} : {})};
+}
+function outcomeRecord(stem, outcome, line) {
+  const t = take(stem), r = rating(stem), ratings = {};
+  for (const [k, v] of Object.entries(r)) if (/^(score|readiness|mark:rate-[a-z]+)$/.test(k) && v != null && v !== "") ratings[k] = v;
+  const rec = {outcome, takeId:stem, songKey:outApi()?.songOf?.(stem) || undefined, title:nameOf(stem), writer:t.writer || undefined, type:t.type || undefined,
+    voiceName:t.voiceName || undefined, personalVoice:typeof t.personalVoice === "boolean" ? t.personalVoice : undefined,
+    lyricStem:t.lyricStem || undefined, lyricSlug:t.lyricSlug || undefined, lyricSource:t.source || undefined,
+    seed:seedOf(stem), ratings, notes:r.note || undefined, decidedAt:new Date().toISOString()};
+  if (line && outcome === "trash") rec.whatMissed = line;
+  if (line && outcome === "remake") rec.worthKeeping = line;
+  return rec;
+}
+// outcome null = restore to Triage. One store write for the whole batch; Z puts every record back.
+function applyOutcome(stems, outcome, line = "") {
+  const api = outApi(); stems = [...new Set(stems)]; if (!api || !stems.length) return;
+  const before = api.all();
+  snapshot(stems.length === 1 ? stems[0] : null);
+  undoOut = Object.fromEntries(stems.map(s => [s, before[s] ? clone(before[s]) : null]));
+  api.set(Object.fromEntries(stems.map(s => [s, outcome ? outcomeRecord(s, outcome, line.trim()) : null])));
+  for (const s of stems) ui.sel.delete(s);
+  const who = stems.length === 1 ? (before[stems[0]]?.title && !TAKES[stems[0]] ? before[stems[0]].title : nameOf(stems[0])) : stems.length + " takes";
+  toast(`${who} ${stems.length === 1 ? "is" : "are"} ${outcome ? OUTCOME_TEXT[outcome].where : "back in Triage"}`, true);
+  if (stems.length === 1 && ui.view === "sort") settle(stems[0]); else render();
+}
+// Keep on one take applies at once (Z undoes it). Everything else asks first and states the count.
+function askOutcome(stems, outcome) {
+  stems = [...new Set(stems)];
+  if (!OUT || !OUTCOME_TEXT[outcome]) return;
+  if (!stems.length) { toast("Select takes first: tick them, or Select all shown"); return; }
+  if (outcome === "keep" && stems.length === 1) { applyOutcome(stems, outcomeOf(stems[0]) === "keep" ? null : "keep"); return; }   // Keep again on a kept take puts it back in Triage
+  const o = OUTCOME_TEXT[outcome], n = stems.length;
+  pendingOutcome = {stems, outcome};
+  $("outcomeTitle").textContent = n === 1 ? `${o.verb} "${nameOf(stems[0])}"?` : `${o.verb} ${n} takes?`;
+  $("outcomeText").textContent = (n === 1 ? o.text.replace(/^They (\w+)/, (m, v) => "It " + ({stay:"stays", go:"goes"}[v] || v)).replace("Each one needs", "It needs") : o.text) + (n > 1 && o.line ? ` The line below is saved on all ${n}.` : "");
+  $("outcomeLineWrap").hidden = !o.line; $("outcomeLineLabel").textContent = o.line || ""; $("outcomeLine").value = "";
+  $("outcomeYes").textContent = n === 1 ? o.verb : `${o.verb} ${n} takes`;
+  $("outcomeYes").classList.toggle("danger", outcome === "trash");
+  $("outcomeDialog").returnValue = "";
+  $("outcomeDialog").showModal();
+  (o.line ? $("outcomeLine") : $("outcomeYes")).focus();
+}
+function syncPicks() {
+  if (!OUT) return;
+  document.querySelectorAll("#sortList .card").forEach(c => { const on = ui.sel.has(c.dataset.stem), box = c.querySelector(".pick-box"); if (box) box.checked = on; c.classList.toggle("picked", on); });
+  const n = ui.sel.size;
+  $("bulkCount").textContent = n ? `${n} selected` : "None selected";
+  document.querySelectorAll("#bulkBar [data-bulk]").forEach(b => { b.disabled = !n; });
+  $("bulkNone").disabled = !n;
+  $("bulkAll").disabled = !shown.length || shown.every(s => ui.sel.has(s));
+}
+// ---------- Remake shelf and Graveyard ----------
+const outcomeRows = kind => Object.entries(outcomesAll()).filter(([, o]) => o.outcome === kind).map(([stem, o]) => ({...o, takeId:stem}))
+  .sort((a, b) => String(b.decidedAt || "").localeCompare(String(a.decidedAt || "")) || String(a.title || "").localeCompare(String(b.title || "")));
+const voiceOfRecord = o => o.type === "Instrumental" ? "Instrumental" : o.voiceName ? (o.personalVoice ? "Your voice · " : "Voice persona · ") + o.voiceName : "No voice";
+function outcomeCard(o) {
+  const r = o.ratings || {}, parts = RATE_PARTS.filter(([k]) => rateNum(r[k]) != null).map(([k, l]) => `${l} ${r[k]}`).join(" · ") || "Not rated";
+  const field = (k, label, value) => value ? `<dt>${esc(label)}</dt><dd data-out-field="${k}">${esc(value)}</dd>` : "";
+  const line = o.outcome === "trash" ? ["whatMissed", "What missed", o.whatMissed] : ["worthKeeping", "What's worth keeping", o.worthKeeping];
+  return `<article class="card outcome-card" data-stem="${esc(o.takeId)}" data-outcome-card="${esc(o.outcome)}" tabindex="-1">
+    <div class="card-top">
+      <div class="t"><b>${esc(o.title || o.takeId)}</b><small>${esc([o.writer && o.writer !== "Unknown" ? o.writer : "", o.type === "Instrumental" ? "" : o.type, voiceOfRecord(o)].filter(Boolean).join(" · "))}</small></div>
+      ${HOST ? playLink(o.takeId, {name:o.title || ""}) : ""}
+    </div>
+    <dl class="outcome-fields">
+      ${field(line[0], line[1], line[2] || "–")}
+      ${field("ratings", "Ratings", parts)}
+      ${field("best", "Best moment", r["mark:rate-best"])}
+      ${field("missed", "Rating note: what missed", r["mark:rate-missed"])}
+      ${field("readiness", "Listening readiness", r.readiness)}
+      ${field("notes", "Notes", o.notes)}
+      ${field("seed", "Seed", (o.seed?.provenance || "unknown") + (o.seed?.batches?.length ? " · batches: " + o.seed.batches.join(", ") : ""))}
+      ${field("song", "Song", o.songKey)}
+      ${field("lyric", "Lyric source", o.lyricSource || o.lyricStem)}
+      ${field("decided", "Decided", o.decidedAt ? new Date(o.decidedAt).toLocaleString() : "")}
+      ${field("take", "Take", o.takeId)}
+    </dl>
+    <div class="card-actions"><button class="btn small" type="button" data-restore>Restore to Triage</button></div>
+  </article>`;
+}
+function renderShelf(kind) {
+  const rows = outcomeRows(kind), id = kind === "trash" ? "graveyard" : "remake";
+  $(id + "Count").textContent = `${rows.length} take${rows.length === 1 ? "" : "s"}`;
+  $(id + "List").innerHTML = rows.length ? `<div class="cards single">${rows.map(outcomeCard).join("")}</div>`
+    : `<p class="empty-note big">${kind === "trash" ? "The Graveyard is empty. Trash a take in Triage and it lands here." : "The Remake shelf is empty. Mark a take Remake in Triage and it lands here."}</p>`;
+}
+// Export: the whole shelf as JSON (the full records) or CSV (one row per take). Downloads only; nothing is written elsewhere.
+const CSV_COLS = [["takeId", o => o.takeId], ["title", o => o.title], ["outcome", o => o.outcome], ["songKey", o => o.songKey], ["writer", o => o.writer], ["type", o => o.type],
+  ["voiceName", o => o.voiceName], ["personalVoice", o => o.personalVoice], ["lyricStem", o => o.lyricStem], ["lyricSlug", o => o.lyricSlug], ["lyricSource", o => o.lyricSource],
+  ["seedProvenance", o => o.seed?.provenance], ["seedBatches", o => o.seed?.batches?.join("; ")], ["score", o => o.ratings?.score], ["lyricsRating", o => o.ratings?.["mark:rate-lyrics"]],
+  ["chorus", o => o.ratings?.["mark:rate-chorus"]], ["sound", o => o.ratings?.["mark:rate-sound"]], ["trueToMe", o => o.ratings?.["mark:rate-true"]],
+  ["bestMoment", o => o.ratings?.["mark:rate-best"]], ["ratingWhatMissed", o => o.ratings?.["mark:rate-missed"]], ["readiness", o => o.ratings?.readiness], ["notes", o => o.notes],
+  ["whatMissed", o => o.whatMissed], ["worthKeeping", o => o.worthKeeping], ["decidedAt", o => o.decidedAt]];
+const csvCell = v => { let s = v == null ? "" : String(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const outcomeCsv = records => [CSV_COLS.map(([k]) => k).join(","), ...records.map(o => CSV_COLS.map(([, f]) => csvCell(f(o))).join(","))].join("\r\n") + "\r\n";
+function exportShelf(kind, format) {
+  const data = outApi()?.export?.(kind) || {app:"studio-outcomes", kind, exported:new Date().toISOString(), records:outcomeRows(kind)};
+  const text = format === "csv" ? outcomeCsv(data.records) : JSON.stringify(data, null, 2);
+  const blob = new Blob([text], {type:format === "csv" ? "text/csv" : "application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;   // local date, not UTC
+  a.download = `${kind === "trash" ? "graveyard" : "remake"}-${day}.${format === "csv" ? "csv" : "json"}`;
+  a.click(); URL.revokeObjectURL(a.href);
+  toast(`Exported ${data.records.length} take${data.records.length === 1 ? "" : "s"}`);
 }
 
 // ---------- Album picks: one bucket per status ----------
@@ -628,6 +800,7 @@ function settle(stem) {
     return;
   }
   collapseCard(el, box);
+  if (OUT && ui.view === "sort") { shown = shown.filter(s => s !== stem); ui.sel.delete(stem); triageCount(); }
 }
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 function collapseCard(el, box) {
@@ -824,6 +997,38 @@ $("sortQ").oninput = e => { ui.q = e.target.value.trim(); renderSort(); };
 $("sortSort").onchange = e => { ui.sort = e.target.value; ui.dir = ""; saveView(); renderSort(); };
 $("sortSortDir").onclick = () => { ui.dir = sortDir() === "desc" ? "asc" : "desc"; saveView(); renderSort(); };
 $("sortType").onchange = e => { ui.type = e.target.value; saveView(); renderSort(); };
+if (OUT) {
+  // Triage filters combine; the count line says how many of the pile are showing.
+  const setFilter = (k, v) => { ui[k] = v; saveView(); renderSort(); };
+  $("tfVoice").onchange = e => setFilter("tv", e.target.value);
+  $("tfWriter").onchange = e => setFilter("tw", e.target.value);
+  $("tfRated").onchange = e => setFilter("tr", e.target.value);
+  $("tfMin").onchange = e => setFilter("tmin", prefNum(e.target.value));
+  $("tfMax").onchange = e => setFilter("tmax", prefNum(e.target.value));
+  $("tfClear").onclick = () => { Object.assign(ui, {tv:"", tw:"", tr:"", tmin:"", tmax:""}); saveView(); renderSort(); };
+  // Bulk: Select all shown, untick the exceptions, then an action. The dialog states the count before anything changes.
+  $("bulkAll").onclick = () => { for (const s of shown) ui.sel.add(s); syncPicks(); };
+  $("bulkNone").onclick = () => { ui.sel.clear(); syncPicks(); };
+  $("bulkBar").addEventListener("click", e => { const b = e.target.closest("[data-bulk]"); if (b && !b.disabled) askOutcome(shown.filter(s => ui.sel.has(s)), b.dataset.bulk); });
+  document.addEventListener("change", e => {
+    if (!e.target.matches?.(".pick-box")) return;
+    const stem = e.target.closest("[data-stem]").dataset.stem;
+    if (e.target.checked) ui.sel.add(stem); else ui.sel.delete(stem);
+    syncPicks();
+  });
+  document.addEventListener("click", e => { const b = e.target.closest(".card [data-outcome]"); if (b) askOutcome([b.closest("[data-stem]").dataset.stem], b.dataset.outcome); });
+  $("outcomeDialog").addEventListener("close", () => {
+    const p = pendingOutcome; pendingOutcome = null;
+    if (p && $("outcomeDialog").returnValue === "yes") applyOutcome(p.stems, p.outcome, $("outcomeLine").value);
+  });
+  for (const id of ["remakeList", "graveyardList"]) $(id).addEventListener("click", e => {
+    if (!e.target.closest("[data-restore]")) return;
+    const stem = e.target.closest("[data-stem]").dataset.stem, o = outcomesAll()[stem];
+    if (!o || !confirm(`Restore "${o.title || stem}" to Triage? It leaves the ${o.outcome === "trash" ? "Graveyard" : "Remake shelf"}.`)) return;
+    applyOutcome([stem], null);
+  });
+  document.addEventListener("click", e => { const b = e.target.closest("[data-export]"); if (b && e.target.closest("#plannerHost")) exportShelf(b.dataset.export, b.dataset.format); });
+}
 document.addEventListener("click", e => { const b = e.target.closest(".card [data-bucket]"); if (b) bucket(b.closest("[data-stem]").dataset.stem, b.dataset.bucket); });
 $("groupBy").onchange = e => { ui.groupBy = e.target.value; saveView(); renderConsider(); };
 $("typeFilter").onchange = e => { ui.type = e.target.value; saveView(); renderConsider(); };
@@ -1011,9 +1216,12 @@ document.addEventListener("keydown", e => {
   if (key === "j") { e.preventDefault(); focusCard(cards[i + 1] || (i < 0 ? cards[0] : null)); return; }
   if (key === "k") { e.preventDefault(); focusCard(i > 0 ? cards[i - 1] : i < 0 ? cards[0] : null); return; }
   const acts = {s:"short", m:"maybe", a:"on", c:"cut", u:"unreviewed"};
-  if (!acts[key] && key !== " ") return;
+  // Triage outcome keys: Y keep, R remake, T trash. Never from inside a rating control.
+  const outKey = OUT && ui.view === "sort" && !e.target.closest?.(".rate-row, .rate-panel") ? {y:"keep", r:"remake", t:"trash"}[key] : null;
+  if (!acts[key] && !outKey && key !== " ") return;
   if (!at) { if (cards[0] && !e.target.closest("button, a, summary")) { e.preventDefault(); focusCard(cards[0]); } return; }   // first key press shows which card the keys act on
   const stem = at.dataset.stem;
+  if (outKey) { e.preventDefault(); askOutcome([stem], outKey); return; }
   if (acts[key]) { e.preventDefault(); setStatus(stem, acts[key]); return; }
   if (!e.target.closest("button, a, summary, audio")) { e.preventDefault(); if (!HOST?.playTake?.(stem)) playOnSuno(stem); }
 });

@@ -120,6 +120,53 @@ assert.equal(Object.keys(stores2.lyric().ratings).length, 0);
 assert.ok(storage2.data['grind.album.v1.account.someone-else'], "the other account's data is kept in its own cache");
 pass("switching accounts never shows another account's data");
 
+// ---- Triage outcomes (Keep / Remake / Trash): their own record kind on their own path ----
+{
+  const O = StudioSync.Outcomes;
+  assert.notEqual(O.PATH, StudioSync.PATH, 'outcomes live on a new path, so cached Studio pages never meet the new kind');
+  assert.ok(O.PATH.startsWith('planners/the-grind-scattabrain-2026/album/'));
+  const rec = {outcome:'trash', takeId:T1, songKey:'dearlybeloved', title:'Dearly Beloved.C2.1', writer:'Cue', type:'Vocal', voiceName:'Write what I can', personalVoice:true,
+    lyricStem:V2, lyricSlug:'dearly-beloved', lyricSource:'x/y.md', seed:{provenance:'mined chats only', batches:['2026-10 Lyric-Mine'], junk:1},
+    ratings:{score:42, 'mark:rate-sound':60, 'mark:rate-best':'the hook', note:'not a rating', junk:{}}, notes:'n', whatMissed:'flat verse', decidedAt:'2026-12-09T20:00:00.000Z', extra:'drop me'};
+  const clean = O.cleanOutcome(rec);
+  assert.equal(clean.extra, undefined, 'unknown fields are dropped');
+  assert.deepEqual(clean.ratings, {score:42, 'mark:rate-sound':60, 'mark:rate-best':'the hook'}, 'only rating fields are kept as ratings');
+  assert.deepEqual(clean.seed, {provenance:'mined chats only', batches:['2026-10 Lyric-Mine']});
+  assert.equal(O.cleanOutcome({...rec, seed:{provenance:'guess'}}).seed.provenance, 'unknown', 'provenance is never invented');
+  assert.equal(O.cleanOutcome({...rec, outcome:'kill'}), null, 'only keep, remake and trash are outcomes');
+  assert.equal(O.cleanOutcome({...rec, personalVoice:'yes'}).personalVoice, undefined);
+  const a1 = O.capture(O.prepare(O.empty()), {outcomes:{[T1]:rec, [T2]:{outcome:'remake', takeId:T2, worthKeeping:'the beat'}}}, 'phone', 100);
+  const p1 = O.project(a1._sync.records, 'u');
+  assert.deepEqual(Object.keys(p1.outcomes).sort(), [T1, T2].sort());
+  const b1 = O.capture(a1, {outcomes:{[T1]:rec}}, 'pc', 200);   // T2 restored on another device
+  const m1 = O.project(O.merge(a1._sync.records, b1._sync.records), 'u');
+  assert.equal(m1.outcomes[T2], undefined, 'a Restore travels as a tombstone');
+  assert.equal(m1.outcomes[T1].outcome, 'trash');
+  assert.doesNotThrow(() => O.recordsOf({v:1, records:b1._sync.records}));
+  assert.throws(() => StudioSync.recordsOf({v:1, records:b1._sync.records}), /Invalid/, 'the song-decision validator rejects outcome records, which is why they get their own path');
+  assert.throws(() => O.recordsOf({v:1, records:a._sync.records}), /Invalid/, 'and the outcome validator rejects song records');
+  const bad = Object.values(a1._sync.records)[0];
+  assert.throws(() => O.recordsOf({v:1, records:{[O.keyOf('outcome', bad.id)]:{...bad, data:JSON.stringify({outcome:'purge'})}}}), /Invalid/);
+  pass('Triage outcomes keep only known fields, merge last-writer-wins with tombstones, and stay off the song-decision path');
+
+  const storage3 = fakeStorage();
+  const stores3 = Stores.create({storage:storage3, firebase:null, lyricBySlug:M.lyricBySlug, planner:() => null});
+  stores3.setSong('dearlybeloved', {status:'complete'});
+  const songsBefore = storage3.data['grind.studio.v1'];
+  assert.equal(stores3.setOutcomes({[T1]:rec, [T2]:{outcome:'keep', takeId:T2}}), 2);
+  assert.equal(storage3.data['grind.studio.v1'], songsBefore, 'outcomes never touch the song-decision store');
+  const saved3 = JSON.parse(storage3.data['grind.outcomes.v1']);
+  assert.deepEqual(Object.values(saved3._sync.records).map(r => r.kind), ['outcome', 'outcome']);
+  assert.deepEqual(stores3.outcomeList('trash').map(o => o.takeId), [T1]);
+  const ex = stores3.exportOutcomes('trash');
+  assert.equal(ex.app, 'studio-outcomes'); assert.equal(ex.records.length, 1);
+  assert.deepEqual(Object.keys(ex.records[0]).sort(), ['decidedAt', 'lyricSlug', 'lyricSource', 'lyricStem', 'notes', 'outcome', 'personalVoice', 'ratings', 'seed', 'songKey', 'takeId', 'title', 'type', 'voiceName', 'whatMissed', 'writer'].sort());
+  assert.equal(stores3.setOutcomes({[T1]:null}), 1);
+  assert.equal(stores3.outcomeList('trash').length, 0, 'null restores a take');
+  assert.equal(stores3.setOutcomes({[T1]:null}), 0, 'restoring twice changes nothing');
+  pass('outcome store saves in one write per batch to grind.outcomes.v1, lists, exports and restores');
+}
+
 const migrated = Stores.migrateLyric({ratings:{'dearly-beloved':{score:70}}, pick:{}}, M.lyricBySlug);
 assert.equal(migrated.ratings['studio/01 Songs/00 Scatta Anchors/Dearly Beloved Cue.md'].score, 70);
 pass('old slug-keyed lyric ratings migrate the same way as the Lyric Board');
