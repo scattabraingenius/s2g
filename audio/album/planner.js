@@ -91,12 +91,12 @@ const VIEWS = ["sort","consider","sessions","albums","cleanup"];
 const BUCKETS = ["unreviewed","maybe","short","on","cut","alive"];
 const ui = {sortFilter:["todo","later","done"].includes(viewPrefs.sortFilter) ? viewPrefs.sortFilter : "todo", view:VIEWS.includes(viewPrefs.view) ? viewPrefs.view : "consider", q:"", sort:viewPrefs.sort || "title", dir:viewPrefs.dir || "",
   groupBy:GROUP_BYS.some(([k]) => k === viewPrefs.groupBy) ? viewPrefs.groupBy : viewPrefs.group === false ? "none" : "song",
-  type:["Vocal", "Instrumental", "Stem", "all"].includes(viewPrefs.type) ? viewPrefs.type : "Vocal", only:null, song:"", lyricsOpen:new Set(), rateOpen:new Set(), bucket:BUCKETS.includes(viewPrefs.bucket) ? viewPrefs.bucket : "unreviewed", unscored:viewPrefs.unscored === true,
+  type:["Vocal", "Instrumental", "Stem", "all"].includes(viewPrefs.type) ? viewPrefs.type : "Vocal", only:null, song:"", lyricsOpen:new Set(), rateClosed:new Set(), bucket:BUCKETS.includes(viewPrefs.bucket) ? viewPrefs.bucket : "unreviewed", unscored:viewPrefs.unscored === true,
   session:viewPrefs.session || "", album:viewPrefs.album || "debut", readiness:viewPrefs.readiness || "", ssort:viewPrefs.ssort || "score", sdir:viewPrefs.sdir || ""};
 let restoringNavigation = false;
 const navigation = () => ({view:ui.view, session:ui.session, album:ui.album});
 function saveView() {
-  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined, rateOpen:undefined})); } catch (err) {}
+  try { localStorage.setItem(KEY + ".view", JSON.stringify({...ui, q:undefined, only:undefined, song:undefined, lyricsOpen:undefined, rateClosed:undefined})); } catch (err) {}
   if (HOST) { if (!restoringNavigation) HOST.navigated(navigation()); return; }
   if (!restoringNavigation && JSON.stringify(history.state?.plannerNavigation) !== JSON.stringify(navigation())) {
     const url = new URL(location.href);
@@ -307,14 +307,15 @@ function rateLine(stem, [k, label, hint], r, name) {
   const v = rateNum(r[k]);
   return `<div class="rate-line" data-field="${esc(k)}">
       <span class="rate-label"><b>${esc(label)}</b><small>${esc(hint)}</small></span>
-      <input class="rate-range${v == null ? " unset" : ""}" type="range" min="0" max="100" step="5" value="${v ?? 50}" aria-label="${esc(label)} for ${esc(name)}, 0 to 100" aria-valuetext="${v ?? "not rated"}">
-      <output class="rate-val ${scoreClass(v)}">${v ?? "–"}</output>
-      <button class="icon-btn rate-clear" type="button" data-act="rate-clear" aria-label="Clear ${esc(label)}" title="Clear"${v == null ? " hidden" : ""}>×</button>
+      <input class="rate-range${v == null ? " unset" : ""}" type="range" min="0" max="100" step="1" value="${v ?? 50}" aria-label="${esc(label)} for ${esc(name)}, 0 to 100" aria-valuetext="${v ?? "not rated"}">
+      <input class="rate-val rate-num ${scoreClass(v)}" type="number" min="0" max="100" step="1" inputmode="numeric" tabindex="-1" value="${v ?? ""}" placeholder="–" aria-label="${esc(label)} number for ${esc(name)}, 0 to 100">
+      <button class="icon-btn rate-clear" type="button" data-act="rate-clear" tabindex="-1" aria-label="Clear ${esc(label)}" title="Clear"${v == null ? " hidden" : ""}>×</button>
     </div>`;
 }
+// The panel is open on every card by default. Collapsing it lasts only until the page reloads; nothing saves it.
 function rateBlock(stem, r, name) {
-  const open = ui.rateOpen.has(stem);
-  return `<div class="rate-row"><button class="btn small rate-toggle" type="button" data-act="rate" aria-expanded="${open}">Rate ${open ? "▾" : "▸"}</button><small class="rate-sum">${esc(rateSummary(r))}</small></div>
+  const open = !ui.rateClosed.has(stem);
+  return `<div class="rate-row"><button class="btn small rate-toggle" type="button" data-act="rate" tabindex="-1" aria-expanded="${open}" title="${open ? "Hide" : "Show"} the rating sliders">Ratings ${open ? "▾" : "▸"}</button><small class="rate-sum">${esc(rateSummary(r))}</small></div>
     <div class="rate-panel"${open ? "" : " hidden"}>
       ${RATE_PARTS.map(p => rateLine(stem, p, r, name)).join("")}
       ${RATE_NOTES.map(([k, label, hint]) => `<label class="rate-note" data-field="${esc(k)}"><span>${esc(label)}</span><input class="rate-text" type="text" maxlength="300" value="${esc(r[k] || "")}" placeholder="${esc(hint)}" aria-label="${esc(label)} for ${esc(name)}"></label>`).join("")}
@@ -326,10 +327,11 @@ function refreshRate(stem) {
   root.querySelectorAll(`.card[data-stem="${CSS.escape(stem)}"]`).forEach(c => {
     const sum = c.querySelector(".rate-sum"); if (sum) sum.textContent = rateSummary(r);
     c.querySelectorAll(".rate-line").forEach(line => {
-      const v = rateNum(r[line.dataset.field]), range = line.querySelector(".rate-range"), out = line.querySelector(".rate-val");
+      const v = rateNum(r[line.dataset.field]), range = line.querySelector(".rate-range"), out = line.querySelector(".rate-num");
       if (document.activeElement !== range) { range.value = v ?? 50; range.classList.toggle("unset", v == null); }
       range.setAttribute("aria-valuetext", v ?? "not rated");
-      out.textContent = v ?? "–"; out.className = "rate-val " + scoreClass(v);
+      if (document.activeElement !== out) out.value = v ?? "";
+      out.className = "rate-val rate-num " + scoreClass(v);
       line.querySelector(".rate-clear").hidden = v == null;
     });
     c.querySelectorAll(".rate-note").forEach(l => { const i = l.querySelector(".rate-text"); if (document.activeElement !== i) i.value = r[l.dataset.field] || ""; });
@@ -338,7 +340,13 @@ function refreshRate(stem) {
 function commitRate(input) {
   const stem = input.closest("[data-stem]").dataset.stem, field = input.closest("[data-field]").dataset.field;
   let v;
-  if (input.classList.contains("rate-range")) v = Math.max(0, Math.min(100, Math.round(Number(input.value) / 5) * 5));
+  if (input.classList.contains("rate-range")) v = Math.max(0, Math.min(100, Math.round(Number(input.value))));
+  else if (input.classList.contains("rate-num")) {
+    const raw = input.value.trim();
+    if (raw !== "" && !Number.isFinite(Number(raw))) { refreshRate(stem); return; }
+    v = raw === "" ? null : Math.max(0, Math.min(100, Math.round(Number(raw))));
+    input.value = v ?? "";
+  }
   else v = input.value.trim().slice(0, 300) || null;
   if (input.classList.contains("rate-range")) input.classList.remove("unset");
   if ((rating(stem)[field] ?? null) !== v) setRating(stem, {[field]:v});
@@ -409,7 +417,7 @@ function card(stem, opts = {}) {
 
 // ---------- render ----------
 let pendingRender = false, focusStem = null;
-const editing = () => document.activeElement?.matches?.(".score-in, .note, .rate-text, .rate-range, #sessionNote, .title-edit, #albumTarget, select, summary");
+const editing = () => document.activeElement?.matches?.(".score-in, .note, .rate-text, .rate-range, .rate-num, #sessionNote, .title-edit, #albumTarget, select, summary");
 // Replace a dropdown's options only when they actually change.
 function setOptions(el, html) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
 function requestRender() { if (editing()) pendingRender = true; else render(); }
@@ -858,8 +866,9 @@ document.addEventListener("click", e => {
   if (act === "delete") toggleDelete(stem);
   if (act === "rate") {
     const panel = b.closest(".card").querySelector(".rate-panel"), open = panel.hidden;
-    panel.hidden = !open; b.setAttribute("aria-expanded", open); b.textContent = "Rate " + (open ? "▾" : "▸");
-    if (open) ui.rateOpen.add(stem); else ui.rateOpen.delete(stem);
+    panel.hidden = !open; b.setAttribute("aria-expanded", open); b.textContent = "Ratings " + (open ? "▾" : "▸");
+    b.title = (open ? "Hide" : "Show") + " the rating sliders";
+    if (open) ui.rateClosed.delete(stem); else ui.rateClosed.add(stem);
   }
   if (act === "rate-clear") {
     const field = b.closest("[data-field]").dataset.field;
@@ -898,8 +907,8 @@ const rateTimers = {};
 document.addEventListener("input", e => {
   const t = e.target;
   if (t.matches?.(".rate-range")) {
-    const v = Number(t.value), out = t.closest(".rate-line").querySelector(".rate-val");
-    t.classList.remove("unset"); out.textContent = v; out.className = "rate-val " + scoreClass(v); t.setAttribute("aria-valuetext", v);
+    const v = Number(t.value), out = t.closest(".rate-line").querySelector(".rate-num");
+    t.classList.remove("unset"); out.value = v; out.className = "rate-val rate-num " + scoreClass(v); t.setAttribute("aria-valuetext", v);
   }
   if (t.matches?.(".rate-text")) {
     const key = t.closest("[data-stem]").dataset.stem + "|" + t.closest("[data-field]").dataset.field;
@@ -907,7 +916,7 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
-  if (!e.target.matches?.(".rate-range, .rate-text")) return;
+  if (!e.target.matches?.(".rate-range, .rate-num, .rate-text")) return;
   if (e.target.matches(".rate-text")) { const key = e.target.closest("[data-stem]").dataset.stem + "|" + e.target.closest("[data-field]").dataset.field; clearTimeout(rateTimers[key]); delete rateTimers[key]; }
   commitRate(e.target);
 });
@@ -950,6 +959,42 @@ document.addEventListener("focusout", e => {
   const stem = e.target.closest("[data-stem]").dataset.stem;
   if (noteTimers[stem]) { clearTimeout(noteTimers[stem]); delete noteTimers[stem]; if ((rating(stem).note || "") !== e.target.value) setRating(stem, {note:e.target.value}); }
   setTimeout(() => fit(e.target), 0);
+});
+
+// Rating keyboard. Tab / Shift+Tab walk the card's rating fields in visible order (Overall, Lyrics, Chorus, Sound,
+// True to me, Best moment, What missed, Notes). On a slider, digits type the value (9 then 8 = 98), arrows move 1,
+// Shift+arrows and Page Up / Page Down move 10. Enter in a number box goes to the next field.
+const RATE_FIELDS = ".rate-panel:not([hidden]) .rate-range, .rate-panel:not([hidden]) .rate-text, textarea.note";
+const rateFieldsOf = c => [...c.querySelectorAll(RATE_FIELDS)].filter(x => x.offsetParent);
+const digitBuf = new WeakMap();
+function setRange(t, v) {
+  t.value = Math.max(0, Math.min(100, v));
+  t.dispatchEvent(new Event("input", {bubbles:true})); commitRate(t);
+}
+document.addEventListener("keydown", e => {
+  const t = e.target;
+  if (!t.matches?.(".rate-range, .rate-num, .rate-text, textarea.note") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const c = t.closest(".card"); if (!c) return;
+  if (e.key === "Tab" || (e.key === "Enter" && t.matches(".rate-num"))) {
+    const from = t.matches(".rate-num") ? t.closest(".rate-line").querySelector(".rate-range") : t;
+    const list = rateFieldsOf(c), i = list.indexOf(from); if (i < 0) return;
+    if (t.matches(".rate-num")) commitRate(t);
+    const next = list[i + (e.shiftKey ? -1 : 1)];
+    if (!next) { if (e.key === "Enter") { e.preventDefault(); t.blur(); } return; }   // past either end, Tab leaves the panel as usual
+    e.preventDefault(); next.focus({preventScroll:true}); next.scrollIntoView?.({block:"nearest"});
+    return;
+  }
+  if (!t.matches(".rate-range")) return;
+  if (/^[0-9]$/.test(e.key)) {
+    e.preventDefault();
+    const prev = digitBuf.get(t), now = Date.now();
+    let buf = prev && now - prev.at < 1200 ? prev.buf + e.key : e.key;
+    if (Number(buf) > 100) buf = e.key;
+    digitBuf.set(t, {buf, at:now}); setRange(t, Number(buf)); return;
+  }
+  digitBuf.delete(t);
+  const big = {PageUp:10, PageDown:-10}[e.key] ?? (e.shiftKey ? {ArrowUp:10, ArrowRight:10, ArrowDown:-10, ArrowLeft:-10}[e.key] : undefined);
+  if (big != null) { e.preventDefault(); setRange(t, (t.classList.contains("unset") ? 50 : Number(t.value)) + big); }
 });
 
 // ---------- keyboard triage ----------

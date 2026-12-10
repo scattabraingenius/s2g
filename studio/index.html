@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../lyrics/icons/lyric-notebook-32.png">
 <link rel="stylesheet" href="../lyrics/board.css">
 <link rel="stylesheet" href="../lyrics/review.css">
-<link rel="stylesheet" href="../audio/album/planner.css">
+<link rel="stylesheet" href="../audio/album/planner.css?v=20261209-rate1">
 <link rel="stylesheet" href="studio.css">
 <!--LOCAL_SESSION-->
 </head>
@@ -218,6 +218,8 @@
     <dt><kbd>/</kbd></dt><dd>Search songs</dd>
     <dt><kbd>?</kbd></dt><dd>This list</dd>
     <dt>Score box</dt><dd>Type a number, <kbd>Enter</kbd> jumps to the next take</dd>
+    <dt>Rating slider</dt><dd>Type a number (<kbd>9</kbd><kbd>8</kbd> = 98), arrows move 1, <kbd>Shift</kbd>+arrows or <kbd>PgUp</kbd> / <kbd>PgDn</kbd> move 10</dd>
+    <dt><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Next / previous rating: Overall, Lyrics, Chorus, Sound, True to me, Best moment, What missed, Notes</dd>
   </dl>
   <div class="scope-tools"><button class="btn" id="keysClose">Done</button></div>
 </dialog>
@@ -250,9 +252,9 @@
 <script src="model.js"></script>
 <script>StudioModel.syncTitles(window.TAKE_SONGS, window.STUDIO);</script>
 <script src="host.js"></script>
-<script src="../audio/album/planner.js"></script>
+<script src="../audio/album/planner.js?v=20261209-rate1"></script>
 <script src="stores.js"></script>
 <script src="local.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=20261209-rate1"></script>
 </body>
 </html>

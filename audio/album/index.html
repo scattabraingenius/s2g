@@ -10,7 +10,7 @@
 <meta name="application-name" content="Audio Board">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../../lyrics/board.css">
-<link rel="stylesheet" href="planner.css">
+<link rel="stylesheet" href="planner.css?v=20261209-rate1">
 </head>
 <body>
 <div class="wrap">
@@ -173,6 +173,8 @@
     <dt><kbd>Space</kbd></dt><dd>Play: opens the take on Suno</dd>
     <dt><kbd>?</kbd></dt><dd>This list</dd>
     <dt>Score box</dt><dd>Type a number, <kbd>Enter</kbd> jumps to the next take</dd>
+    <dt>Rating slider</dt><dd>Type a number (<kbd>9</kbd><kbd>8</kbd> = 98), arrows move 1, <kbd>Shift</kbd>+arrows or <kbd>PgUp</kbd> / <kbd>PgDn</kbd> move 10</dd>
+    <dt><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Next / previous rating: Overall, Lyrics, Chorus, Sound, True to me, Best moment, What missed, Notes</dd>
   </dl>
   <div class="scope-tools"><button class="btn" id="keysClose">Done</button></div>
 </dialog>
@@ -191,6 +193,6 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="planner-sync.js"></script>
 <script src="planner-status.js"></script>
-<script src="planner.js"></script>
+<script src="planner.js?v=20261209-rate1"></script>
 </body>
 </html>
