@@ -279,16 +279,21 @@ table.log th, table.log td { text-align:left; border-bottom:1px solid var(--line
 .rate-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0 2px; }
 .rate-sum { color:var(--muted); font-family:var(--mono); font-size:12px; }
 .rate-panel { display:grid; gap:6px; margin:4px 0 8px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--input-bg); }
-.rate-line { display:grid; grid-template-columns:minmax(92px, 9.5rem) 1fr 2.6rem 1.6rem; align-items:center; gap:8px; }
+.rate-line { display:grid; grid-template-columns:minmax(92px, 9.5rem) 1fr 3.2rem 1.6rem; align-items:center; gap:8px; }
 .rate-label { display:flex; flex-direction:column; line-height:1.15; }
 .rate-label b { font-size:13px; }
 .rate-label small { font-size:11px; color:var(--muted); }
 .rate-range { width:100%; min-height:36px; margin:0; accent-color:var(--star); touch-action:pan-y; }
 .rate-range.unset { opacity:.35; }
 .rate-val { font:800 15px var(--mono); text-align:center; border-radius:6px; padding:2px 0; }
+.rate-num { width:100%; box-sizing:border-box; min-height:32px; color:inherit; background:var(--paper); border:1px solid var(--line); -moz-appearance:textfield; appearance:textfield; }
+.rate-num::-webkit-outer-spin-button, .rate-num::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.rate-num::placeholder { color:var(--muted); opacity:1; }
+.rate-num.hi, .rate-num.mid { border-color:transparent; }
+.rate-range:focus-visible, .rate-num:focus-visible { outline:2px solid var(--star); outline-offset:2px; }
 .rate-val.hi { background:var(--star); color:#0C0812; }
 .rate-val.mid { background:var(--track); }
 .rate-clear { min-width:28px; min-height:32px; padding:0 4px; font-size:16px; }
 .rate-note { display:grid; grid-template-columns:minmax(92px, 9.5rem) 1fr; align-items:center; gap:8px; font-size:13px; font-weight:700; }
 .rate-text { width:100%; box-sizing:border-box; font:inherit; font-weight:400; background:var(--paper); color:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
-@media (max-width:520px) { .rate-line { grid-template-columns:5.6rem 1fr 2.4rem 1.8rem; gap:6px; } .rate-range { min-height:40px; } .rate-label small { display:none; } .rate-note { grid-template-columns:1fr; gap:3px; } }
+@media (max-width:520px) { .rate-line { grid-template-columns:5.6rem 1fr 3rem 1.8rem; gap:6px; } .rate-range { min-height:40px; } .rate-label small { display:none; } .rate-note { grid-template-columns:1fr; gap:3px; } }
