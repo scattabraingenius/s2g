@@ -10,8 +10,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../lyrics/icons/lyric-notebook-32.png">
 <link rel="stylesheet" href="../lyrics/board.css">
 <link rel="stylesheet" href="../lyrics/review.css">
-<link rel="stylesheet" href="../audio/album/planner.css?v=20261209-rate1">
-<link rel="stylesheet" href="studio.css?v=20261210-step1">
+<link rel="stylesheet" href="../audio/album/planner.css?v=20261209-triage1">
+<link rel="stylesheet" href="studio.css?v=20261210-triage2">
 <!--LOCAL_SESSION-->
 </head>
 <body>
@@ -34,6 +34,8 @@
     <button class="rail-item" data-view="songs" id="tabSongs">Songs <small id="countSongs"></small></button>
     <button class="rail-item" data-view="instrumentals" id="tabInstrumentals">Instrumentals <small id="countInstr"></small></button>
     <button class="rail-item" data-view="sort" id="tabSort">Triage <small id="countSort"></small></button>
+    <button class="rail-item" data-view="remake" id="tabRemake">Remake <small id="countRemake"></small></button>
+    <button class="rail-item" data-view="graveyard" id="tabGraveyard">Graveyard <small id="countGraveyard"></small></button>
     <button class="rail-item" data-view="consider" id="tabConsider">Album picks <small id="countConsider"></small></button>
     <button class="rail-item" data-view="sessions" id="tabSessions">Sessions <small id="countSessions"></small></button>
     <button class="rail-item" data-view="albums" id="tabAlbums">Albums <small id="countAlbums"></small></button>
@@ -72,10 +74,38 @@
           <select id="sortSort" aria-label="Sort"></select>
           <button class="btn small" type="button" id="sortSortDir">↑ Asc</button>
         </div>
+        <div class="tools triage-filters" id="triageFilters" aria-label="Filter takes">
+          <select id="tfVoice" aria-label="Voice"><option value="">Any voice</option><option value="mine">Your voice</option><option value="persona">Other voice persona</option><option value="none">No voice</option><option value="instrumental">Instrumental</option></select>
+          <select id="tfWriter" aria-label="Writer"><option value="">Any writer</option><option value="Cue">Cue</option><option value="Misc">MisChief</option><option value="other">Other writer</option></select>
+          <select id="tfRated" aria-label="Rated"><option value="">Rated or not</option><option value="rated">Rated</option><option value="unrated">Unrated</option></select>
+          <label class="meta score-range">Score <input type="number" id="tfMin" min="0" max="100" step="1" inputmode="numeric" placeholder="0" aria-label="Lowest Overall score"> to <input type="number" id="tfMax" min="0" max="100" step="1" inputmode="numeric" placeholder="100" aria-label="Highest Overall score"></label>
+          <button class="btn small" type="button" id="tfClear">Clear filters</button>
+        </div>
         <div class="chips" id="sortChips" aria-label="Show"></div>
         <p class="meta" id="sortStats"></p>
-        <p class="meta hint">Pick a bucket for each take: an album or <b>Later</b>. It leaves this list and the next one moves up. <span class="keyhint">S shortlist · M maybe · A album · C cut · Z undo · ? all keys</span></p>
+        <div class="bulk-bar" id="bulkBar" role="group" aria-label="Selected takes">
+          <span class="meta" id="triageCount" role="status" aria-live="polite"></span>
+          <button class="btn small" type="button" id="bulkAll">Select all shown</button>
+          <button class="btn small" type="button" id="bulkNone">Clear selection</button>
+          <b id="bulkCount" class="bulk-count"></b>
+          <button class="btn small" type="button" data-bulk="keep">Keep</button>
+          <button class="btn small" type="button" data-bulk="remake">Remake</button>
+          <button class="btn small danger" type="button" data-bulk="trash">Trash</button>
+        </div>
+        <p class="meta hint">Give each take an outcome: <b>Keep</b> (stays in the library), <b>Remake</b> (goes to the Remake shelf) or <b>Trash</b> (goes to the Graveyard). Or pick an album or <b>Later</b>. It leaves this list and the next one moves up. <span class="keyhint">Y keep · R remake · T trash · S shortlist · M maybe · A album · C cut · Z undo · ? all keys</span></p>
         <div id="sortList"></div>
+      </section>
+      <section id="viewRemake" class="hidden">
+        <h2>Remake shelf</h2>
+        <p class="meta">Misses with potential. Each one needs a new seed (Cue's seed process) before it goes back to Suno. Restore sends a take back to Triage.</p>
+        <div class="tools"><span class="meta" id="remakeCount"></span><button class="btn small" type="button" data-export="remake" data-format="json">Export JSON</button><button class="btn small" type="button" data-export="remake" data-format="csv">Export CSV</button></div>
+        <div id="remakeList"></div>
+      </section>
+      <section id="viewGraveyard" class="hidden">
+        <h2>Graveyard</h2>
+        <p class="meta">Trashed takes stay here for good so the misses can be studied. Nothing here is deleted from the board or from Suno. Restore is the only way back to Triage.</p>
+        <div class="tools"><span class="meta" id="graveyardCount"></span><button class="btn small" type="button" data-export="trash" data-format="json">Export JSON</button><button class="btn small" type="button" data-export="trash" data-format="csv">Export CSV</button></div>
+        <div id="graveyardList"></div>
       </section>
       <section id="viewConsider" class="hidden">
         <div class="bucket-tabs" id="bucketTabs" role="tablist" aria-label="Status for the album you are building"></div>
@@ -202,6 +232,15 @@
   <div class="scope-tools"><button class="btn primary" id="replaceYes">Replace</button><button class="btn" id="replaceBoth">Keep both</button><button class="btn" id="replaceCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="outcomeDialog" aria-labelledby="outcomeTitle">
+  <form method="dialog" id="outcomeForm">
+    <h2 id="outcomeTitle"></h2>
+    <p class="meta" id="outcomeText"></p>
+    <label class="outcome-line" id="outcomeLineWrap"><span id="outcomeLineLabel"></span><input type="text" id="outcomeLine" maxlength="500" autocomplete="off"></label>
+    <div class="scope-tools"><button class="btn primary" id="outcomeYes" value="yes">Apply</button><button class="btn" id="outcomeCancel" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
 <dialog id="keysDialog" aria-labelledby="keysTitle">
   <h2 id="keysTitle">Keyboard shortcuts</h2>
   <p class="meta">Take keys act on the card with the ring around it, on a song page, Triage, Album picks and Sessions. Never while you're typing in a box.</p>
@@ -211,7 +250,10 @@
     <dt><kbd>A</kbd></dt><dd>Add to the album (asks first if the song is already on it)</dd>
     <dt><kbd>C</kbd></dt><dd>Cut</dd>
     <dt><kbd>U</kbd></dt><dd>Back to Unreviewed</dd>
-    <dt><kbd>Z</kbd></dt><dd>Undo the last album or status change</dd>
+    <dt><kbd>Y</kbd></dt><dd>Triage: Keep (stays in the library, leaves Triage)</dd>
+    <dt><kbd>R</kbd></dt><dd>Triage: Remake (asks for an optional "What's worth keeping")</dd>
+    <dt><kbd>T</kbd></dt><dd>Triage: Trash to the Graveyard (asks for an optional "What missed")</dd>
+    <dt><kbd>Z</kbd></dt><dd>Undo the last album, status or Triage outcome change</dd>
     <dt><kbd>J</kbd> / <kbd>K</kbd></dt><dd>Next / previous take</dd>
     <dt><kbd>Space</kbd></dt><dd>Open the focused take in the Studio player</dd>
     <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Previous / next song in the list (same as the Previous and Next buttons)</dd>
@@ -248,13 +290,13 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="../audio/album/planner-sync.js"></script>
 <script src="../audio/album/planner-status.js"></script>
-<script src="studio-sync.js"></script>
+<script src="studio-sync.js?v=20261209-triage1"></script>
 <script src="model.js"></script>
 <script>StudioModel.syncTitles(window.TAKE_SONGS, window.STUDIO);</script>
-<script src="host.js"></script>
-<script src="../audio/album/planner.js?v=20261209-rate1"></script>
-<script src="stores.js"></script>
+<script src="host.js?v=20261209-triage1"></script>
+<script src="../audio/album/planner.js?v=20261209-triage1"></script>
+<script src="stores.js?v=20261209-triage1"></script>
 <script src="local.js"></script>
-<script src="app.js?v=20261210-step1"></script>
+<script src="app.js?v=20261210-triage2"></script>
 </body>
 </html>

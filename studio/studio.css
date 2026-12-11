@@ -260,3 +260,27 @@ body:not([data-view="songs"]) .songs-col { display:none; }
 .sort-row .btn { white-space:nowrap; }
 .stems-toggle { padding:2px 0; }
 .prompt-pane .note-label { display:block; margin-top:10px; }
+
+/* Triage cleanup: filters, bulk select, Keep / Remake / Trash, Remake shelf and Graveyard (dark mode first) */
+.triage-filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px; }
+.triage-filters select { background:var(--input-bg); border:1px solid var(--line); border-radius:8px; padding:5px 8px; color:var(--ink); }
+.score-range { display:flex; align-items:center; gap:4px; }
+.score-range input { width:56px; background:var(--input-bg); border:1px solid var(--line); border-radius:8px; padding:4px 6px; font-family:var(--mono); color:var(--ink); }
+.bulk-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; position:sticky; top:0; z-index:3; background:var(--bg, #0d0d10); padding:6px 0; border-bottom:1px solid var(--line); margin-bottom:8px; }
+.bulk-bar #triageCount { margin-right:auto; font-family:var(--mono); }
+.bulk-count { font-family:var(--mono); font-size:12px; color:var(--muted); min-width:9ch; }
+.bulk-bar .btn:disabled { opacity:.45; cursor:default; }
+.btn.danger.primary, .outcomes .btn.danger[aria-pressed="true"], #outcomeYes.danger { background:var(--alarm); border-color:var(--alarm); color:#fff; }
+.pick { display:flex; align-items:center; padding:2px; cursor:pointer; }
+.pick input { width:18px; height:18px; accent-color:var(--signal); cursor:pointer; }
+.card.picked { outline:2px solid var(--signal); outline-offset:-1px; }
+.outcomes { border-top:1px dashed var(--line); padding-top:6px; }
+.outcome-card { border-left-color:var(--muted-2); }
+.outcome-card[data-outcome-card="trash"] { border-left-color:var(--alarm); }
+.outcome-card[data-outcome-card="remake"] { border-left-color:var(--signal); }
+.outcome-fields { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:3px 12px; margin:0; font-size:12.5px; }
+.outcome-fields dt { color:var(--muted-2); font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding-top:2px; }
+.outcome-fields dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.outcome-line { display:block; font-size:12px; color:var(--muted); }
+#viewRemake .tools, #viewGraveyard .tools { display:flex; gap:6px; align-items:center; margin-bottom:8px; }
+#viewRemake .tools .meta, #viewGraveyard .tools .meta { margin-right:auto; font-family:var(--mono); }

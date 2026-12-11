@@ -12,7 +12,7 @@
   const LOCAL = window.CATALOG_LOCAL || null;   // set when the Studio Track Catalog server serves this page
   const L = window.StudioLocal || {enabled:false};
   const VIEW_KEY = "grind.studio.v1.view";
-  const PLANNER_VIEWS = ["sort", "consider", "sessions", "albums", "cleanup"];
+  const PLANNER_VIEWS = ["sort", "remake", "graveyard", "consider", "sessions", "albums", "cleanup"];
   const VIEWS = ["songs", ...PLANNER_VIEWS, "inventory"];
   const KEY_VIEWS = ["sort", "consider", "sessions"];
   const LOCATIONS = [["all", "All songs"], ["both", "Written and on Suno"], ["local", "Written, not on Suno"], ["suno", "Suno only"], ["new", "Has newer Suno takes"], ["album", "Has a take on an album"]];
@@ -65,9 +65,9 @@
   Object.assign(ui, readRoute());
 
   // ---------- stores ----------
-  const syncText = {lyric:"", studio:""};
+  const syncText = {lyric:"", studio:"", outcomes:""};
   const stores = StudioStores.create({lyricBySlug:M.lyricBySlug,
-    onChange:(name, why) => { if (why === "remote") requestSongRender(); },
+    onChange:(name, why) => { if (why === "remote") { requestSongRender(); if (name === "outcomes") P()?.requestRender(); } },
     onStatus:(name, text, failed) => { syncText[name] = {text, failed}; renderSyncMore(); }});
   customLyrics = () => stores.lyric().custom || {};
   const lyricRating = stem => stores.lyric().ratings[stem] || {};
@@ -214,6 +214,10 @@
     // The planner moved itself (a session or album badge, Compare, a deleted album): follow it.
     plannerNavigated:nav => { if (!PLANNER_VIEWS.includes(nav.view)) return; if (ui.view !== nav.view) { ui.view = nav.view; layout(); } pushHistory(); },
     keysActive:() => KEY_VIEWS.includes(ui.view) || (ui.view === "songs" && !!ui.song),
+    // Triage outcomes (Keep / Remake / Trash) live in the Studio outcomes store; the hosted planner reads and writes them here.
+    outcomes:() => ({all:() => stores.outcomes().outcomes || {}, set:changes => stores.setOutcomes(changes), list:kind => stores.outcomeList(kind),
+      export:kind => stores.exportOutcomes(kind), songOf:stem => window.STUDIO?.takeSong?.[stem] || null,
+      batchesOf:stem => { const key = window.STUDIO?.takeSong?.[stem], s = key && M.bySong[key]; return s?.cat?.batches ? [...s.cat.batches] : null; }}),
     plannerRendered:() => { renderRail(); if (ui.view === "songs") { renderList(); requestSongRender(); } else if (ui.view === "cleanup") renderCleanupExtras(); else if (ui.view === "sessions") renderSessionExtras(); },
   };
 
@@ -233,7 +237,7 @@
     $("countInstr").title = counts.prompts ? `${counts.instrumentals} instrumentals. ${counts.prompts} beat prompts are hidden until "Show beat prompts" is on.` : "";
   }
   function renderSyncMore() {
-    const bits = [["lyric", "Lyric reviews"], ["studio", "Song decisions"]].filter(([k]) => syncText[k]?.text).map(([k, label]) => `<span class="${syncText[k].failed ? "failed" : ""}">${label}: ${esc(syncText[k].text)}</span>`);
+    const bits = [["lyric", "Lyric reviews"], ["studio", "Song decisions"], ["outcomes", "Triage outcomes"]].filter(([k]) => syncText[k]?.text).map(([k, label]) => `<span class="${syncText[k].failed ? "failed" : ""}">${label}: ${esc(syncText[k].text)}</span>`);
     const failed = Object.values(syncText).some(x => x?.failed);
     $("syncMore").classList.toggle("has-failure", Object.values(syncText).some(x => x?.failed));
     $("syncMore").innerHTML = bits.join(" · ") + (failed ? ' <button class="btn small" id="studioRetry">Retry</button>' : "") + (L.enabled ? ` · <span class="local-badge">Local mode: Studio files and Save to Studio are on</span>${L.mirrorError ? ` · <span class="failed">Catalog notes: ${esc(L.mirrorError)}</span>` : ""}` : "");

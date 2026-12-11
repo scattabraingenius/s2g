@@ -4,7 +4,9 @@
      audio   grind.audio.v1    .../album/audio/accounts/<uid>    take scores, notes, readiness       (planner.js)
      planner grind.planner.v1  .../album/planner/accounts/<uid>  albums, statuses, sessions, tags    (planner.js)
      studio  grind.studio.v1   .../album/studio/accounts/<uid>   song decisions, chosen lyric        (StudioSync)
-   The audio and planner stores are owned by the hosted planner.js (window.PlannerApp); this file owns lyric and studio. */
+     outcomes grind.outcomes.v1 .../album/studio-outcomes/accounts/<uid>  Triage Keep / Remake / Trash (StudioSync.Outcomes)
+   The audio and planner stores are owned by the hosted planner.js (window.PlannerApp); this file owns lyric, studio
+   and outcomes. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -91,10 +93,29 @@
       load:raw => StudioSync.prepare(raw || StudioSync.empty()),
       sync:{project:(base, records, owner) => StudioSync.project(records, owner), create:o => StudioSync.create(o)},
       onChange:why => onChange("studio", why), onStatus:(t, f) => onStatus("studio", t, f), beforeFirstSync:false});
+    const Outcomes = StudioSync.Outcomes;
+    const outcomes = syncedStore({storage, key:"grind.outcomes.v1", lib:Outcomes,
+      load:raw => Outcomes.prepare(raw || Outcomes.empty()),
+      sync:{project:(base, records, owner) => Outcomes.project(records, owner), create:o => Outcomes.create(o)},
+      onChange:why => onChange("outcomes", why), onStatus:(t, f) => onStatus("outcomes", t, f), beforeFirstSync:false});
     globalThis.addEventListener?.("storage", e => {
       if (e.key === "grind.album.v1" && e.newValue) lyric.mergeFromStorage(e.newValue);
       if (e.key === "grind.studio.v1" && e.newValue) studio.mergeFromStorage(e.newValue);
+      if (e.key === "grind.outcomes.v1" && e.newValue) outcomes.mergeFromStorage(e.newValue);
     });
+    // Triage outcomes, one per take. `changes` maps take id -> outcome record, or null to restore the take to Triage.
+    // A batch is one save, so a bulk Trash of 40 takes is one sync write.
+    function setOutcomes(changes) {
+      let changed = 0;
+      for (const [stem, value] of Object.entries(changes || {})) {
+        const next = value ? Outcomes.cleanOutcome(value) : null;
+        if (next) { outcomes.state.outcomes[stem] = next; changed++; }
+        else if (outcomes.state.outcomes[stem]) { delete outcomes.state.outcomes[stem]; changed++; }
+      }
+      if (changed) outcomes.save();
+      return changed;
+    }
+    const outcomeList = kind => Object.entries(outcomes.state.outcomes || {}).filter(([, o]) => !kind || o.outcome === kind).map(([stem, o]) => ({takeId:stem, ...o}));
 
     // Undo for lyric review changes (statuses, tags, readiness, highlights), like lyric-review.js: 30 steps.
     const undoStack = [];
@@ -143,11 +164,13 @@
       try {
         lyric.start(firebase, (t, f) => onStatus("lyric", t, f));
         studio.start(firebase, (t, f) => onStatus("studio", t, f));
+        outcomes.start(firebase, (t, f) => onStatus("outcomes", t, f));
       } catch (err) { onStatus("lyric", "Lyric sync couldn't start. Your changes are saved on this device.", true); }
     }
     return {
-      start, retry:() => { lyric.retry(); studio.retry(); },
-      lyric:() => lyric.state, studio:() => studio.state,
+      start, retry:() => { lyric.retry(); studio.retry(); outcomes.retry(); },
+      lyric:() => lyric.state, studio:() => studio.state, outcomes:() => outcomes.state, setOutcomes, outcomeList,
+      exportOutcomes:kind => ({app:"studio-outcomes", kind:kind || "all", exported:new Date().toISOString(), records:outcomeList(kind)}),
       audio:() => planner()?.audio || {ratings:{}}, planner:() => planner()?.state || normalizePlan({albums:{}, considered:{}, sessions:{}}),
       setLyric, undoLyric, canUndoLyric:() => undoStack.length > 0, addCustom, updateCustom, deleteCustom, setSong, setPick, importLyric,
       exportLyric:() => { const {_sync, ...s} = lyric.state; return {app:"album-board", exported:new Date().toISOString(), ...s}; },
