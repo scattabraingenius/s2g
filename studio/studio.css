@@ -55,6 +55,11 @@ body:not([data-view="songs"]) .songs-col { display:none; }
 .song-head { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.2fr); gap:8px 20px; align-items:start; margin-bottom:12px; }
 .song-head .back { display:none; grid-column:1 / -1; justify-self:start; }
 .song-head .callout { grid-column:1 / -1; }
+.song-head .song-step { grid-column:1 / -1; }
+.song-step { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.song-step .meta { font-family:var(--mono); font-size:11px; align-self:center; }
+.song-step button[disabled] { opacity:.4; cursor:default; }
+.song-step-bottom { justify-content:center; margin:18px 0 8px; padding-top:12px; border-top:1px solid var(--line); }
 .decision { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; }
 .decision label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-family:var(--mono); }
 .decision .wide { grid-column:1 / -1; }

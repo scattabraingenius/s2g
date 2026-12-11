@@ -351,6 +351,36 @@
     const chosen = versions.find(v => v.stem === decision(s.key).lyric); if (chosen) return chosen;
     return [...versions].reverse().find(v => M.takesForVersion(s, v.stem).length) || versions[versions.length - 1] || null;
   }
+  // Previous / Next walk the song list exactly as it is filtered and sorted, so a listening session can rate song after song
+  // without going back to the list. If the open song has just left the filter (say its status changed), the step continues
+  // from where it sat in the unfiltered order instead of jumping back to the top.
+  function songNeighbors(key) {
+    const rows = filteredSongs(), i = rows.findIndex(r => r.key === key);
+    if (i >= 0) return {prev:rows[i - 1] || null, next:rows[i + 1] || null, pos:i + 1, total:rows.length};
+    const shown = new Set(rows.map(r => r.key)), cur = M.bySong[key];
+    if (!cur) return {prev:null, next:null, pos:0, total:rows.length};
+    const all = sortSongs(M.songs.filter(x => x.key === key || shown.has(x.key)), ui.sorts[ui.section]), j = all.findIndex(r => r.key === key);
+    return {prev:all[j - 1] || null, next:all[j + 1] || null, pos:0, total:rows.length};
+  }
+  function songStepper(s, where = "top") {
+    if (sectionOf(s.key) !== ui.section) return "";
+    const n = songNeighbors(s.key);
+    if (!n.prev && !n.next) return "";
+    const btn = (dir, x, label) => `<button class="btn small" type="button" data-song-step="${dir}"${x ? ` title="${esc(x.title)} ([ or ] key)"` : " disabled"}>${label}</button>`;
+    return `<div class="song-step song-step-${where}" role="group" aria-label="Move through songs">${btn("prev", n.prev, "← Previous")}<span class="meta">${n.pos ? `${n.pos} of ${n.total}` : `Not in the current filter · ${n.total} shown`}</span>${btn("next", n.next, "Next →")}</div>`;
+  }
+  // Swaps only the stepper, so a status change updates "N of M" without re-rendering the open select.
+  function refreshStepper() { const s = M.bySong[ui.song]; if (!s) return; for (const el of document.querySelectorAll?.("#page .song-step") || []) { const html = songStepper(s, el.classList.contains("song-step-bottom") ? "bottom" : "top"); if (html) el.outerHTML = html; else el.remove(); } }
+  function stepSong(dir) {
+    if (ui.view !== "songs" || !ui.song) return false;
+    flushAll();
+    const n = songNeighbors(ui.song), target = dir === "next" ? n.next : n.prev;
+    if (!target) return false;
+    go({song:target.key});
+    $("pageWrap").scrollTop = 0; window.scrollTo(0, 0);
+    document.querySelector(`.song-row-select[data-song="${CSS.escape(target.key)}"]`)?.scrollIntoView({block:"nearest"});
+    return true;
+  }
   function songHeader(s, versions) {
     const d = decision(s.key), takes = s.takeIds.filter(id => !gone(id));
     const opt = (list, cur) => list.map(([k, l]) => `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(l)}</option>`).join("");
@@ -362,6 +392,7 @@
     if (sugg.length) flags.push(`<div class="callout quiet">Might be the same song as ${sugg.map(x => `<button class="linkish" data-song="${esc(x.key)}">${esc(M.bySong[x.key].title)}</button>`).join(", ")}.</div>`);
     return `<div class="song-head">
       <button class="btn small back" data-song-back>← ${SECTIONS[sectionOf(s.key)].label}</button>
+      ${songStepper(s)}
       <div class="song-title"><h1>${esc(s.title)}</h1>
         <div class="meta">${esc(s.writers.join(", ") || "Writer unknown")} · ${isInstrumental(s) ? `Instrumental${versions.length > 1 ? ` · ${versions.length} prompt versions` : ""}` : `${versions.length} lyric versions`} · ${s.takeIds.length} takes on the board${s.trashedTakes ? ` · ${s.trashedTakes} trashed on Suno` : ""}${M.akaOf(s).length ? `<br>Also called ${esc(M.akaOf(s).join(", "))}` : ""}</div></div>
       <div class="decision">
@@ -542,7 +573,7 @@
       <button class="btn small" type="button" data-song-pane="takes" aria-pressed="${pane === "takes"}">Takes</button>
       <button class="btn small" type="button" data-song-pane="written" aria-pressed="${pane === "written"}">${writtenLabel}</button>
     </div>`;
-    $("page").innerHTML = songHeader(s, versions) + paneSwitch + versionChips(s, versions, v) + `<div class="song-body" id="songBody" data-pane="${pane}">${takesPane(s, versions, v)}${instrumental ? promptPane(s, v) : lyricsPane(s, v)}</div>`;
+    $("page").innerHTML = songHeader(s, versions) + paneSwitch + versionChips(s, versions, v) + `<div class="song-body" id="songBody" data-pane="${pane}">${takesPane(s, versions, v)}${instrumental ? promptPane(s, v) : lyricsPane(s, v)}</div>${songStepper(s, "bottom")}`;
     $("page").dataset.version = v?.stem || "";
     $("pageWrap").scrollTop = scroll;
     document.querySelectorAll("#page textarea.note").forEach(t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 120) + "px"; });
@@ -954,7 +985,7 @@
       ui.details.set(stem, true); go({view:"songs", song, version:M.takes[stem]?.lyricStem || null}); return;
     }
     const cp = e.target.closest?.("[data-copy-path]"); if (cp) { copyText(cp.dataset.copyPath, "path"); return; }
-    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-quick-play],[data-song-pane],[data-version],[data-song-back],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
+    const t = e.target.closest("[data-view],#fSortDir,[data-song],[data-quick-play],[data-song-pane],[data-version],[data-song-back],[data-song-step],[data-edit],[data-color],[data-color-names],[data-lyric-undo],[data-copy],[data-choose],[data-details],[data-consider],[data-lyric-status],[data-lyric-tag],[data-del-mark],[data-del-copy],[data-save-studio],[data-inv],[data-inv-sort],[data-inv-row],#invCsv,#invCsvAll,#invDrawerCsv,#invDrawerClose,#colsAll,#colsReset,#invMore,#studioRetry,#dataBtn,#dataClose,#lyricExport,#reviewExport,#studioExport,#lyricImport,#colorSave,#colorCancel");
     if (!t) return;
     if (t.id === "studioRetry") return stores.retry();
     if (t.id === "invRefresh") {
@@ -1016,6 +1047,7 @@
       return go({view:"songs", song:t.dataset.song, version:take ? M.takes[take]?.lyricStem || null : null});
     }
     if (t.dataset.songBack !== undefined) return go({song:null, version:null});
+    if (t.dataset.songStep) { stepSong(t.dataset.songStep); return; }
     const s = M.bySong[ui.song];
     if (t.dataset.version) { ui.editing = false; const v = versionsOf(s).find(x => x.stem === t.dataset.version); if (v) stores.setPick(v.slug, v.stem); return go({version:t.dataset.version}); }
     if (t.dataset.edit !== undefined) { if (ui.editing) flushEdit(); ui.editing = !ui.editing; renderSongPage(); renderList(); return; }
@@ -1087,7 +1119,7 @@
       return;
     }
     const key = ui.song, stem = $("page").dataset.version;
-    if (t.dataset.songField) { saveSong(key, {[t.dataset.songField]:t.value}); renderList(); if (t.dataset.songField !== "status") renderSongPage(); return; }
+    if (t.dataset.songField) { saveSong(key, {[t.dataset.songField]:t.value}); renderList(); if (t.dataset.songField !== "status") renderSongPage(); else refreshStepper(); return; }
     if (t.dataset.songText) { clearTimeout(textTimers["song:" + t.dataset.songText]); delete textTimers["song:" + t.dataset.songText]; if ((decision(key)[t.dataset.songText] || "") !== t.value) saveSong(key, {[t.dataset.songText]:t.value}); return; }
     if (t.dataset.lyricField) { stores.setLyric(stem, {[t.dataset.lyricField]:t.value}); return; }
     if (t.matches("[data-lyric-note]")) { clearTimeout(textTimers["note:" + stem]); delete textTimers["note:" + stem]; if ((lyricRating(stem).note || "") !== t.value) stores.setLyric(stem, {note:t.value}, {undoable:false}); return; }
@@ -1102,8 +1134,9 @@
     else if (e.key === "Escape" && ui.view === "songs" && ui.song && !ui.editing && !document.querySelector(".menu:not(.hidden)")) go({song:null});
     else if (e.key === "[" || e.key === "]") {
       if (ui.view !== "songs") return;
-      const rows = filteredSongs(), i = rows.findIndex(r => r.key === ui.song), next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "]" ? 1 : -1)))];
-      if (next) { e.preventDefault(); go({song:next.key}); document.querySelector(`.song-row-select[data-song="${CSS.escape(next.key)}"]`)?.scrollIntoView({block:"nearest"}); }
+      if (ui.song) { if (stepSong(e.key === "]" ? "next" : "prev")) e.preventDefault(); return; }
+      const first = filteredSongs()[0];
+      if (first) { e.preventDefault(); go({song:first.key}); }
     }
   });
   // The tracklist bar opens and closes on every screen size here (the planner only does that on phones).
