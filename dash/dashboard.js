@@ -206,9 +206,30 @@ function fmtLeft(ms){
 }
 function fmtAgo(ms){ const m = Math.round(ms / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${fmtLeft(ms)} ago`; }
 
-/* Runway card: verdict, one weekly chart for both providers, provider tiles, insights, history.
+/* Runway card: verdict, one weekly chart for all providers, provider tiles, insights, history.
    All numbers come from GrindWidgets.usageModel in usage-widgets.js. */
-const SHOW = ["both","codex","claude"];
+// The feed supplies only the current Gemini snapshot. Keep just this cycle's
+// measured weekly points on this device; never synthesize a starting balance.
+function withGeminiHistory(feed,now){
+  const G=globalThis.GrindWidgets;
+  const ag=feed?.antigravity, w=ag?.windows?.weekly;
+  const t=Date.parse(ag?.observedAt), end=Date.parse(w?.resetsAt), week=7*86400000;
+  if(!G.pct(w?.remainingPercent)||!(end>now && t>=end-week && t<end && t<=now+60000 && now-t<=1800000))return feed;
+  const key='dash.gemini.week.v1', used=Number((100-w.remainingPercent).toFixed(2));
+  let rows=[];
+  try{
+    const cache=JSON.parse(localStorage.getItem(key));
+    if(cache?.end===end && Array.isArray(cache.rows))rows=cache.rows.filter(row=>Array.isArray(row)&&Number.isFinite(row[0])&&row[0]>=end-week&&row[0]<t&&G.pct(row[1]));
+  }catch{}
+  const history=rows.map(([time,value])=>({t:new Date(time).toISOString(),u:{antigravity:{weekly:value}},r:{antigravity:{weekly:w.resetsAt}}}));
+  const last=rows.at(-1);
+  if(!last||last[1]!==used||t-last[0]>=3600000){
+    rows.push([t,used]);
+    try{localStorage.setItem(key,JSON.stringify({end,rows}));}catch{}
+  }
+  return {...feed,history:[...(feed.history||[]),...history]};
+}
+const SHOW = ["both","codex","claude","antigravity"];
 const usageShow = () => SHOW.includes(prefs.usageShow) ? prefs.usageShow : "both";
 const widthOf = id => Math.max(300, Math.round($(id).clientWidth || 600));
 let usageModel = null;
@@ -219,27 +240,29 @@ function renderUsage(){
   $('feedAge').textContent = feedError ? 'Feed unavailable · showing last received readings' : age == null ? '' : `Feed checked ${fmtAgo(age)}`;
   $('feedAge').classList.toggle('warn', !!feedError || age > FEED_STALE_MS);
   if(typeof G?.usageModel !== "function") return;
-  usageModel = G.usageModel(feed, now, !!feedError);
-  const show = usageShow();
-  const antigravity = show === 'both' && (feed || feedError) && typeof G.antigravityTile === 'function' ? G.antigravityTile(feed?.antigravity, now, !!feedError) : '';
+  usageModel = G.usageModel(feedError ? feed : withGeminiHistory(feed,now), now, !!feedError);
+  if($('resetNotice'))$('resetNotice').innerHTML=G.resetNotice(usageModel);
+  const show = usageShow()==='antigravity'&&!usageModel.P.antigravity?'both':usageShow();
+  const agButton=document.querySelector?.('[data-show="antigravity"]');
+  if(agButton)agButton.hidden=!usageModel.P.antigravity;
   const tiles = $('usageTiles');
-  tiles.classList.toggle('single', show !== "both" || usageModel.ids.length + Number(!!antigravity) < 2);
+  tiles.classList.toggle('single', show !== "both" || usageModel.ids.length < 2);
   for(const b of document.querySelectorAll?.("[data-show]") || []) b.setAttribute("aria-pressed", String(b.dataset.show === show));
   if(!usageModel.ready){
     $('usageVerdict').textContent = feedError ? 'Usage feed unavailable. Try Refresh.' : feed ? 'No provider data in the feed.' : 'Loading usage…';
     for(const id of ['runway','runwayLegend','usageInsights','dailyChart','tokenChart']) $(id).innerHTML = '';
-    tiles.innerHTML = antigravity;
+    tiles.innerHTML = '';
     return;
   }
   $('usageVerdict').innerHTML = G.verdict(usageModel);
-  drawRunway();
-  tiles.innerHTML = usageModel.ids.filter(id => show === "both" || show === id).map(id => G.tile(usageModel, id)).join('') + antigravity;
+  drawRunway(show);
+  tiles.innerHTML = usageModel.ids.filter(id => show === "both" || show === id).map(id => G.tile(usageModel, id)).join('');
   $('usageInsights').innerHTML = G.insightsHtml(usageModel);
   $('dailyChart').innerHTML = G.dailyChart(usageModel, widthOf('dailyChart'));
   $('tokenChart').innerHTML = G.tokenChart(usageModel, widthOf('tokenChart'));
 }
-function drawRunway(){
-  const G = globalThis.GrindWidgets, show = usageShow(), host = $('runway'), tip = $('runwayTip');
+function drawRunway(show){
+  const G = globalThis.GrindWidgets, host = $('runway'), tip = $('runwayTip');
   const r = G.runway(usageModel, widthOf('runway'), show);
   host.innerHTML = r.svg; $('runwayLegend').innerHTML = G.runwayLegend(usageModel, show); tip.hidden = true;
   const svg = host.querySelector?.("svg"); if(!svg || !r.t1) return;

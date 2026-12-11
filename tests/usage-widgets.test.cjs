@@ -4,15 +4,14 @@ const antigravitySample={observedAt:new Date(now).toISOString(),windows:{
  weekly:{remainingPercent:84.5,resetsAt:'2026-11-11T10:40:42Z'},
  fiveHour:{remainingPercent:62,resetsAt:'2026-11-06T18:00:00Z'}
 }};
-test('Antigravity uses a weekly headline, reset and used bar with a separate five-hour meter',()=>{
- const tile=w.antigravityTile(antigravitySample,now);
- assert.match(tile,/shared Gemini pool/);
- assert.match(tile,/class="big">84\.5%<small> left<\/small><\/div>\s*<div class="reset">Resets [^<]+ · in [^<]+/);
- assert.match(tile,/class="pbar " role="img" aria-label="15\.5% used"><div class="fill" style="width:15\.5%"/);
- assert.match(tile,/class="pbar-cap"><span>used 15\.5%/);
- assert.match(tile,/class="mini"><div class="mini-row"><span><b>Five-hour<\/b> 38% used<\/span><span>resets [^<]+/);
- assert.match(tile,/class="pbar thin" role="img" aria-label="38% used"><div class="fill" style="width:38%"/);
- assert.doesNotMatch(tile,/class="tick"|Budget|forecast/i);
+test('Antigravity shares the weekly pace, session, chart and filter',()=>{
+ const m=w.usageModel({antigravity:antigravitySample},now), tile=w.tile(m,'antigravity');
+ for(const label of ['84.5%','used 15.5%','tick = even pace','Budget','Last 24h','Week avg','Session','38% used','Shared Gemini pool','At the week average'])assert.ok(tile.includes(label),label);
+ assert.equal(m.P.antigravity.weekly.r24,null);
+ assert.match(w.runway(m,360).svg,/Antigravity/);
+ assert.match(w.runwayLegend(m),/Antigravity resets/);
+ assert.match(w.runwayTip(m,now),/Antigravity: <b>84.5%/);
+ assert.doesNotMatch(w.runway(m,360,'claude').svg,/Antigravity/);
 });
 test('A measured 0% left is shown as 100% used, even when reset time is unavailable',()=>{
  const zero={...antigravitySample,windows:{weekly:{remainingPercent:0},fiveHour:{remainingPercent:0}}};
@@ -109,4 +108,20 @@ test('a refill inside history restarts the series',()=>{
 test('daily points: refill counts new use, quiet sampled day is zero, unsampled day is absent',()=>{
  const h=[{t:'2026-11-03T15:00:00',u:{codex:{secondary:90}}},{t:'2026-11-03T20:00:00',u:{codex:{secondary:95}}},{t:'2026-11-04T12:00:00',u:{codex:{secondary:3}}},{t:'2026-11-04T13:00:00',u:{codex:{secondary:3}}},{t:'2026-11-05T12:00:00',u:{codex:{secondary:3}}},{t:'2026-11-07T12:00:00',u:{codex:{secondary:9}}}];
  assert.deepEqual(w.dailyPoints(h,'codex','secondary').map(d=>[d.date,d.pts]),[['2026-11-03',5],['2026-11-04',3],['2026-11-05',0],['2026-11-07',6]]);
+});
+test('manual reset notice distinguishes confirmed zero, unknown, expired and stale',()=>{
+ const notice=(resetCredits,age=0)=>w.resetNotice(model({providers:[{id:'codex',updatedAt:new Date(now-age).toISOString(),resetCredits}]},now));
+ const offer={available:2,nextExpiresAt:new Date(now+H).toISOString()};
+ assert.match(notice(offer),/2 free full resets/);
+ assert.match(notice({available:0}),/no free resets/);
+ for(const s of [notice(),notice(offer,H),notice({...offer,nextExpiresAt:new Date(now).toISOString()})])assert.match(s,/unable to verify/);
+});
+test('Gemini history excludes other resets and supplies the 24h rate',()=>{
+ const reset=antigravitySample.windows.weekly.resetsAt;
+ const sample=(hours,r)=>({t:new Date(now-hours*H).toISOString(),u:{antigravity:{weekly:5.5}},r:{antigravity:{weekly:r}}});
+ const m=model({antigravity:antigravitySample,history:[sample(25,'2026-11-04T10:40:42Z'),sample(24,reset)]},now);
+ const ag=m.P.antigravity.weekly;
+ assert.equal(ag.series.length,2);close(ag.r24.r*24,10);
+ assert.match(w.runway(m,360,'antigravity').svg,/polygon/);
+ assert.doesNotMatch(w.runway(model({antigravity:antigravitySample},now,true)).svg,/circle/);
 });
