@@ -214,6 +214,10 @@ body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 .usage-cc .tile-head{margin-bottom:0}
 .cc-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .verdict{margin:0;font-size:clamp(17px,2.4vw,20px);font-weight:650;line-height:1.35;text-wrap:balance;letter-spacing:-.01em}
+.offer-note{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin:12px 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font-size:13px;line-height:1.5;color:var(--muted)}
+.offer-note.active{background:#302718;border-color:#815f2e;color:#e0d5c4}
+.offer-note.active strong{color:#ffcf80}
+.offer-note a{color:inherit;text-underline-offset:3px}
 .verdict .v-antigravity{color:#9eecc9} .verdict .v-codex{color:var(--codex)} .verdict .v-claude{color:var(--claude)}
 .cc-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .chips{display:flex;gap:6px;flex-wrap:wrap}

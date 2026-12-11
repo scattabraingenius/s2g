@@ -144,6 +144,21 @@ const ok=m=>m&&m.state==='ok';
 function spare(m){const a=Math.round(Math.min(m.recent.left,m.week.left)),b=Math.round(Math.max(m.recent.left,m.week.left));return a===b?`${a}%`:`${a}–${b}%`;}
 
 /* One sentence: which provider needs attention and what to do about it. */
+function currentCredits(p,now,failed){
+ const age=now-when(p?.updatedAt),rc=p?.resetCredits;
+ if(failed||p?.error||age< -60000||age>STALE_MS||!Number.isSafeInteger(rc?.available)||rc.available<0)return null;
+ return rc.available===0||when(rc.nextExpiresAt)>now?rc:null;
+}
+function resetNotice(model){
+ const rc=currentCredits(model.P.codex?.p,model.now,model.failed);
+ let msg='Codex · unable to verify offers';
+ if(rc?.available===0)msg='Codex · no free resets available';
+ if(rc?.available>0){
+  const expiry=new Date(rc.nextExpiresAt).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+  msg=`Codex · ${rc.available} free full reset${rc.available===1?'':'s'} · next expires ${esc(expiry)}`;
+ }
+ return `<aside class="offer-note${rc?.available?' active':''}"><strong>${msg}</strong><span><a href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer">Check Claude limit resets ↗</a> · Gemini offers unverified</span></aside>`;
+}
 function verdict(model){
  const ms=model.ids.map(id=>model.P[id].weekly).filter(ok);
  const nm=m=>`<b class="v-${m.id}">${NAMES[m.id]}</b>`;
@@ -172,7 +187,7 @@ function insights(model){
   if(m.recent.out&&m.L>0)out.push({sev:m.status==='bad'?0:1,kind:m.status,text:`${n} runs out about ${span$(m.end-m.recent.out)} before its reset at your ${m.recentKind==='24h'?'last-24h':'week-average'} rate. Staying under ${f1(m.safe*24)}%/day gets it to ${fmtWhen(m.end)}.`,ev:`${m.recentKind==='24h'?'24h':'week avg'} ${f1(m.recent.r*24)}%/day · ${Math.round(m.L)}% left · ${span$(m.end-m.M)} to reset`});
   if(m.r24&&m.avg>m.safe*1.15&&m.r24.r<=m.safe*1.1)out.push({sev:2,kind:'good',text:`${n} has slowed. The last 24h is close to what it can sustain, after a heavier start to the week.`,ev:`24h ${f1(m.r24.r*24)}%/day · week avg ${f1(m.avg*24)}%/day · budget ${f1(m.safe*24)}%/day`});
   if(m.r6&&m.r24&&m.r24.r>0&&m.r6.r>=1.5*m.r24.r&&m.r6.d>=4)out.push({sev:1.7,kind:'warn',text:`${n} sped up: ${m.r6.d} points in the last 6h, ${f1(m.r6.r/m.r24.r)}× your 24h rate.`,ev:`6h ${f1(m.r6.r*24)}%/day pace · 24h ${f1(m.r24.r*24)}%/day · budget ${f1(m.safe*24)}%/day`});
-  const rc=m.p.resetCredits;
+  const rc=currentCredits(m.p,model.now,model.failed);
   if(rc?.available>0&&(m.recent.out||m.week.out))out.push({sev:1.5,kind:'info',text:`${rc.available} free ${n} reset${rc.available>1?'s are':' is'} available if you hit the limit before ${fmtWeekday(m.end)}.`,ev:`CodexBar "Full reset" credit${rc.available>1?'s':''} · next expires ${fmtDate(when(rc.nextExpiresAt))}`});
  }
  const tight=model.ids.map(id=>model.P[id].weekly).filter(m=>ok(m)&&m.forecastOk&&(m.recent.out||m.week.out));
@@ -282,7 +297,7 @@ function tile(model,id){
    h+=`<div class="mini"><div class="mini-row"><span><b>Session</b> ${s.used}% used · ${Math.round(s.E*100)}% of 5h gone</span><span>resets ${esc(fmtClock(s.end))}</span></div>${paceBar(s,'thin')}<div class="mini-row"><span>${s.L<=0?'Used up until reset':s.stale?'Reading is old':sr==null?'Too early to forecast':sr>0?`At this session's pace: ${Math.round(sr)}% left at reset`:'At this session\'s pace it runs out before reset'}</span></div></div>`;}
  }
  if(id==='antigravity')h+='<div class="reset">Shared Gemini pool · pace based on weekly and 5h resets</div>';
- const rc=p.resetCredits;
+ const rc=currentCredits(p,model.now,model.failed);
  if(rc?.available>0)h+=`<div class="credit"><b>${rc.available} free full reset${rc.available>1?'s':''}</b> available${rc.nextExpiresAt?` · next expires ${esc(fmtDate(when(rc.nextExpiresAt)))}`:''}</div>`;
  return h+'</article>';
 }
@@ -372,6 +387,6 @@ function antigravityFallback(data,now,failed){
 }
 
 const api={esc,colors,valid,pct,left,when,rounded,status,quota,points,graph,windowRows,money,tokens,costChart,card,countdown,
- sameReset,observed,forecast,usageModel,verdict,insights,insightsHtml,runway,runwayTip,runwayLegend,tile,dailyPoints,dailyChart,tokenChart,antigravityTile};
+ sameReset,observed,forecast,usageModel,resetNotice,verdict,insights,insightsHtml,runway,runwayTip,runwayLegend,tile,dailyPoints,dailyChart,tokenChart,antigravityTile};
 if(typeof module!=='undefined')module.exports=api;else root.GrindWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

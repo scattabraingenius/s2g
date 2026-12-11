@@ -241,6 +241,7 @@ function renderUsage(){
   $('feedAge').classList.toggle('warn', !!feedError || age > FEED_STALE_MS);
   if(typeof G?.usageModel !== "function") return;
   usageModel = G.usageModel(feedError ? feed : withGeminiHistory(feed,now), now, !!feedError);
+  if($('resetNotice'))$('resetNotice').innerHTML=G.resetNotice(usageModel);
   const show = usageShow()==='antigravity'&&!usageModel.P.antigravity?'both':usageShow();
   const agButton=document.querySelector?.('[data-show="antigravity"]');
   if(agButton)agButton.hidden=!usageModel.P.antigravity;

@@ -109,6 +109,13 @@ test('daily points: refill counts new use, quiet sampled day is zero, unsampled 
  const h=[{t:'2026-11-03T15:00:00',u:{codex:{secondary:90}}},{t:'2026-11-03T20:00:00',u:{codex:{secondary:95}}},{t:'2026-11-04T12:00:00',u:{codex:{secondary:3}}},{t:'2026-11-04T13:00:00',u:{codex:{secondary:3}}},{t:'2026-11-05T12:00:00',u:{codex:{secondary:3}}},{t:'2026-11-07T12:00:00',u:{codex:{secondary:9}}}];
  assert.deepEqual(w.dailyPoints(h,'codex','secondary').map(d=>[d.date,d.pts]),[['2026-11-03',5],['2026-11-04',3],['2026-11-05',0],['2026-11-07',6]]);
 });
+test('manual reset notice distinguishes confirmed zero, unknown, expired and stale',()=>{
+ const notice=(resetCredits,age=0)=>w.resetNotice(model({providers:[{id:'codex',updatedAt:new Date(now-age).toISOString(),resetCredits}]},now));
+ const offer={available:2,nextExpiresAt:new Date(now+H).toISOString()};
+ assert.match(notice(offer),/2 free full resets/);
+ assert.match(notice({available:0}),/no free resets/);
+ for(const s of [notice(),notice(offer,H),notice({...offer,nextExpiresAt:new Date(now).toISOString()})])assert.match(s,/unable to verify/);
+});
 test('Gemini history excludes other resets and supplies the 24h rate',()=>{
  const reset=antigravitySample.windows.weekly.resetsAt;
  const sample=(hours,r)=>({t:new Date(now-hours*H).toISOString(),u:{antigravity:{weekly:5.5}},r:{antigravity:{weekly:r}}});
