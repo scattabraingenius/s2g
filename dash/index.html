@@ -10,7 +10,7 @@
 <meta name="application-name" content="SB2G Dashboard">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261203-upnext2">
+<link rel="stylesheet" href="dashboard.css?v=20261211-agchart">
 </head>
 <body>
 <div class="wrap">
@@ -86,8 +86,9 @@
           <button class="chip" type="button" data-show="both" aria-pressed="true">All</button>
           <button class="chip" type="button" data-show="codex" aria-pressed="false">Codex</button>
           <button class="chip" type="button" data-show="claude" aria-pressed="false">Claude</button>
+          <button class="chip" type="button" data-show="antigravity" aria-pressed="false" hidden>Antigravity</button>
         </div>
-        <span class="small muted">Codex and Claude weekly quota, on one clock</span>
+        <span class="small muted">Weekly quota remaining · each provider resets separately</span>
       </div>
       <div class="runway-wrap" id="runwayWrap"><div id="runway"></div><div class="tip" id="runwayTip" hidden></div></div>
       <div class="legend" id="runwayLegend"></div>
@@ -96,7 +97,7 @@
       <details class="more" id="usageDaily">
         <summary>Quota spent per day</summary>
         <div id="dailyChart"></div>
-        <p class="note">Percentage points of each provider's own weekly quota, from the stored samples, by local day. Dashed line: what you can spend per day from now until reset. Faded bars are partial days.</p>
+        <p class="note">Percentage points of each provider's own weekly quota, from the stored samples, by local day. Dashed line: what you can spend per day from now until reset. Faded bars are partial days. Antigravity history builds on this device while the dashboard is open.</p>
       </details>
       <details class="more" id="usageLogs">
         <summary>Local log activity (API-price estimates)</summary>
@@ -108,7 +109,7 @@
 
   <p class="foot muted small">Usage comes from CodexBar and the Antigravity CLI on the Mac. Weather: Open-Meteo.</p>
 </div>
-<script src="usage-widgets.js?v=20261203-antigravity2"></script>
+<script src="usage-widgets.js?v=20261211-agchart"></script>
 <script src="../capture/vault-sync.js?v=20261109-vault2"></script>
 <script src="../capture/vault-store.js?v=20261109-vault2"></script>
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
@@ -116,7 +117,7 @@
 <script src="next-task.js?v=20261109-vault2"></script>
 <script src="layout.js?v=20261112-clock1"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
-<script src="dashboard.js?v=20261203-antigravity2"></script>
+<script src="dashboard.js?v=20261211-agchart"></script>
 <script src="up-next.js?v=20261203-upnext2"></script>
 </body>
 </html>
