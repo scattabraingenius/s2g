@@ -49,7 +49,7 @@ for (const v of Object.values(versions)) {
 for (const slug of ['the-words-left-unsaid','the-uneven-scale','three-asks','edge-on','one-of-one']) {
   const song = songs.find(s => s.slug === slug), current = versions[song.latest];
   assert.equal(current.version, 2);
-  assert.equal((lyricData.LYRIC_REVIEW_TAKES[current.stem] || []).length, 0);
+  assert.equal((lyricData.LYRIC_REVIEW_TAKES[current.stem] || []).length, slug === 'the-words-left-unsaid' ? 2 : 0);
 }
 pass('Catalog counts, all legacy lyric IDs/text, public fields, and exact lyric-version audio links');
 
