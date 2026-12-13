@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 | Desk My Voice A-Z | Switchboard (GPT Astra)
+
+`desk/voice-az`: Added verified 416-clip Suno order to Vocals and refreshed offline cache. Six sessions unchanged. Chrome Desk/Tracker, 390/1440, reload, exact IDs and unified PWA passed. Separate album-sessions line 21 fails also on unchanged b095135. Local only; publish after approval and check live assets.
+
 ## 2026-12-13 | Desk take runtimes | Neon via Antigravity + Switchboard (GPT Astra)
 
 `desk/runtime`: Desk joins Suno duration by exact clip ID and shows m:ss on the selected song row, Workbench, Take map, A/B and Library. Unknown times show --:--. No score or backup schema change. Refreshed offline shell. Local Chrome tests checked 533 map entries, sibling switches, a 46-second take, owner gate, backups and scoring; 390/1440 layouts and unified PWA passed. Next: publish and compare deployed files to the commit.

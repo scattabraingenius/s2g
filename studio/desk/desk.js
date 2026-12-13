@@ -239,7 +239,7 @@ function setBand(n){band=n===band?-1:n;filterChange()}
 $('bands').onclick=e=>{const b=e.target.closest('[data-band]');if(b)setBand(+b.dataset.band)};$('elite').onclick=()=>setBand(7);$('unrated').onclick=()=>setBand(0);$('reset').onclick=()=>{resetFilters();filterChange()};$('sort').onchange=filterChange;$('search').oninput=filterChange;
 function sessionTakes(x){return x.takes.map(c=>byTake.get('t'+c)).filter(available)}
 function sessionUI(){
- const label=x=>{const ts=sessionTakes(x),n=ts.filter(t=>t.score!==null).length;return `${x.name.replace('Studio ','').replace('Instrumentals','Inst')} · ${n}/${ts.length}${n===ts.length&&ts.length?' ✓':''}`};
+ const label=x=>{const ts=sessionTakes(x),n=ts.filter(t=>t.score!==null).length;return `${x.id==='mine-az'?'My Voice A-Z':x.name.replace('Studio ','').replace('Instrumentals','Inst')} · ${n}/${ts.length}${n===ts.length&&ts.length?' ✓':''}`};
  const groups=[['vocals','Vocals'],['inst','Instrumentals'],['radio','Studio Radio']].map(([m,g])=>{const xs=sessionList.filter(x=>x.mode===m);return xs.length?`<optgroup label="${g}">${xs.map(x=>`<option value="${esc(x.id)}">${esc(label(x))}</option>`).join('')}</optgroup>`:''}).join('');
  $('session').innerHTML=`<option value="">All takes</option>`+groups;$('session').value=session?.id||'';$('session').disabled=!sessionList.length;
  $('session').classList.toggle('on',!!session);$('sort').disabled=!!session;$('sort').title=session?'Sorted by the listening session':'';

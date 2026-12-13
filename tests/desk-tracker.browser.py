@@ -118,6 +118,15 @@ with sync_playwright() as pw:
     # progress follows a rating, the choice survives reload, and leaving restores the library.
     assert E("sessionList.length>0&&sessionList.every(x=>x.playlist.startsWith('https://suno.com/playlist/')&&sessionTakes(x).length===x.takes.length)")
     assert E("sessionList.every(x=>new Set(x.takes).size===x.takes.length)")
+    L('#session').select_option('mine-az')
+    assert E("session.id==='mine-az' && session.takes.length===416 && $('sessionOpen').href===session.playlist && $('session').selectedOptions[0].textContent.includes('My Voice A-Z')")
+    assert E("JSON.stringify(sessionTakes(session).map(t=>t.stem))===JSON.stringify(session.takes)")
+    for w in [390,1440]:
+        p.set_viewport_size({'width':w,'height':900});p.wait_for_timeout(180)
+        assert E('document.documentElement.scrollWidth<=innerWidth'),w
+        if os.getenv('AZ_SHOTS'):p.screenshot(path=os.environ['AZ_SHOTS']+str(w)+'.png')
+    p.reload();opened();assert E("session?.id==='mine-az'")
+    L('#session').select_option('')
     first=E('sessionList[0].id')
     before=E('snapshot()')
     L('#session').select_option(first)
