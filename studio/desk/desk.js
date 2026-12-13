@@ -315,16 +315,37 @@ function showVersion(v){lyric=v;pending=[];compare=null;wordsPanel();mapPanel()}
 function baseInk(){for(const [id,m] of DeskCatalog.marks)if(byVer.has(id))marks.set(id,new Map([...m].map(([i,a])=>[i,a.slice()])))}
 baseInk();
 function lineMarks(v){if(!marks.has(v.id))marks.set(v.id,new Map());return marks.get(v.id)}
+const penKeys='gyrbp',keyPref='s2g.studio.penKeys.'+s2gOwner.scope;
+let shortcuts='colors';
+try{const saved=localStorage.getItem(keyPref);if(['colors','numbers','off'].includes(saved))shortcuts=saved}catch{}
+function showKeys(){
+ const colors=shortcuts==='colors',off=shortcuts==='off';
+ $('inkKeys').value=shortcuts;
+ for(const btn of all('#palette [data-pen]')){
+  const i=+btn.dataset.pen,num=i+1,letter=i<0?'E':penKeys[i].toUpperCase();
+  const keys=colors||i<0?letter+' '+num:String(num);
+  btn.querySelector('kbd').textContent=off?'':colors?letter:num;
+  btn.querySelector('kbd').hidden=off;
+  btn.title=(i<0?'Eraser':labels[i])+(off?'':' ('+keys.replace(' ',' / ')+')');
+  if(off)btn.removeAttribute('aria-keyshortcuts');else btn.setAttribute('aria-keyshortcuts',keys);
+ }
+ for(const btn of all('#penbar [data-mode]')){
+  const precise=btn.dataset.mode==='word',key=(colors?'Shift+':'')+(precise?'P':'B');
+  btn.title=(precise?'Precise: exact words':'Bars: whole lines')+(off?'':' ('+key+')');
+  if(off)btn.removeAttribute('aria-keyshortcuts');else btn.setAttribute('aria-keyshortcuts',key);
+ }
+}
 function wordsPanel(){const body=$('wordsBody'),v=lyric;const list=versions(current);$('wordsCount').textContent=v?v.label+' · '+v.writer:'No text';if(!v){body.innerHTML='<div class="blank">No active lyric version.</div>';return}
  if(!alive(compare)||compare===v||owner.get(compare.id)!==current)compare=null;
  const opts=x=>`<option value="${x.id}">${esc(x.label)} · ${esc(x.writer)}${alive(x)?'':' (retired)'}</option>`;
  body.innerHTML=`<div class="row spread"><b class="cut">${esc(current.title)}</b><small>${esc(takes(current).filter(t=>t.vid===v.id).map(t=>t.label).join(' + ')||'No takes')}</small></div><div class="row"><select id="version" class="grow" aria-label="Lyric version">${(alive(v)?list:[v,...list]).map(opts).join('')}</select><select class="grow" id="compareText" aria-label="Compare text with another version"><option value="">Compare…</option>${list.filter(x=>x!==v).map(opts).join('')}</select><button id="retireVer" class="danger">${esc(alive(v)?'Retire '+v.label:'Restore')}</button></div>
  <div id="penbar"><div class="penhead"><span id="penNow" role="status" title="Active pen. It stays armed until you pick another ink."><i></i><span class="cut"></span></span><span class="seg" role="group" aria-label="Stroke mode"><button data-mode="word" data-test="precise" title="Precise: click a word, or drag across exact words (P)">Precise<small>exact words</small></button><button data-mode="bars" data-test="bars" title="Bars: drag up or down to ink whole lines in one stroke (B)">Bars<small>whole lines</small></button></span></div>
  <div id="palette" class="row wrap">${labels.map((l,i)=>`<button data-pen="${i}" ${i===0?'data-test="mark"':''} style="--tone:${inks[i]}" title="Arm ${esc(l)} ink (${i+1})"><i></i><span class="cut">${esc(l)}</span><kbd>${i+1}</kbd></button>`).join('')}<button data-pen="-1" style="--tone:#e0e8ec" title="Eraser (0)"><i></i><span>Eraser</span><kbd>0</kbd></button></div></div>
- <div class="row spread wordbar"><span id="wordStatus"></span><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
+ <div class="row spread wordbar"><span id="wordStatus"></span><label>Shortcuts <select id="inkKeys"><option value="colors">Colors + numbers</option><option value="numbers">Numbers</option><option value="off">Off</option></select></label><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
  <div id="labels" ${editingLabels?'':'hidden'}>${labels.map((l,i)=>`<label style="color:${inks[i]}">■ <input aria-label="Highlight label ${i+1}" maxlength="34" data-label="${i}" value="${esc(l)}"></label>`).join('')}</div>
  <div id="lines">${v.lines.map((text,i)=>`<div class="lyric" data-test="line" tabindex="0" data-i="${i}" data-n="${String(i+1).padStart(2,'0')}"><span class="txt">${lineHTML(text)}</span></div>${compare&&compare.lines[i]!==text?`<div class="other">${esc(compare.label)} · ${esc(compare.lines[i]??'')}</div>`:''}`).join('')}</div>${compare?`<small class="warm">${esc(compare.label)} differences shown below each change.</small>`:''}`;
  $('version').value=v.id;$('version').onchange=e=>showVersion(byVer.get(e.target.value));$('compareText').value=compare?.id||'';$('compareText').onchange=e=>{compare=byVer.get(e.target.value);pending=[];wordsPanel()};$('retireVer').onclick=()=>alive(v)?archive('version',[v]):restore([v.id]);
+ showKeys();$('inkKeys').onchange=e=>{shortcuts=e.target.value;showKeys();e.target.blur();try{localStorage.setItem(keyPref,shortcuts)}catch{say('Shortcut choice is temporary')}};
  $('editLabels').onclick=()=>{editingLabels=!editingLabels;$('labels').hidden=!editingLabels;$('editLabels').textContent=editingLabels?'Done':'Edit labels'};
  $('labels').oninput=e=>{const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];paintLines()};paintLines();
 }
@@ -426,7 +447,12 @@ function playerUI(){
 }
 window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;const k=(e.key||'').toLowerCase(),t=e.target,typing=!!t.matches?.('input:not([type=range]):not([type=checkbox]):not([type=color]),textarea,[contenteditable]');
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(k==='z'||(k==='y'&&e.ctrlKey&&!e.metaKey))){if(typing&&!t.matches('.num'))return;e.preventDefault();if(e.shiftKey||k==='y')redoStep();else undoStep();return}
- if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!typing&&!t.matches?.('select,input')&&$('lines')&&$('words').getClientRects().length){if(/^[1-5]$/.test(e.key)){setPen(+e.key-1);say('Pen · '+labels[pen]);return}if(e.key==='0'||k==='e'){setPen(-1);say('Pen · Eraser');return}if(k==='p'||k==='b'){setMode(k==='p'?'word':'bars');say(k==='p'?'Precise · exact words':'Bars · whole lines');return}}
+ if(shortcuts!=='off'&&!e.defaultPrevented&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!typing&&!t.matches?.('select,input')&&$('lines')&&$('words').getClientRects().length){
+  const color=shortcuts==='colors'&&!e.shiftKey&&k.length===1?penKeys.indexOf(k):-1;
+  if(color>=0||/^[1-5]$/.test(e.key)){setPen(color>=0?color:+e.key-1);say('Pen · '+labels[pen]);return}
+  if(e.key==='0'||k==='e'){setPen(-1);say('Pen · Eraser');return}
+  if(k==='p'||k==='b'){setMode(k==='p'?'word':'bars');say(k==='p'?'Precise · exact words':'Bars · whole lines');return}
+ }
  if(e.key==='Escape'){$('history').hidden=true;if(zoom){zoom=false;arrange()}pending=[];stroke=null;ghost([]);paintLines()}});
 let anchor=null,hold=0;const tops=new Map();
 function noteScroll(el){if(!el.clientHeight||performance.now()<hold)return;if(el.id==='scroll'){const b=el.getBoundingClientRect(),r=all('.song',el).find(x=>x.getBoundingClientRect().bottom>b.top+30);anchor=r&&el.scrollTop>0?{id:r.dataset.row,off:r.getBoundingClientRect().top-b.top}:null}else if(el.id)tops.set(el.id,el.scrollTop)}

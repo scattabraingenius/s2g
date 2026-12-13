@@ -56,6 +56,21 @@ with sync_playwright() as pw:
     print('Desk entries, takes, lyrics:',E('[DeskCatalog.all.length,byTake.size,DeskCatalog.versionCount]'))
     widths()
     L('[data-tool="column"]').click()
+    for idx,key in enumerate('gyrbp'):
+        p.keyboard.press(key);assert E('pen')==idx
+    p.keyboard.press('Shift+b');assert E("penMode==='bars'&&pen===4")
+    p.keyboard.press('Shift+p');assert E("penMode==='word'&&pen===4")
+    p.keyboard.press('e');assert E('pen')==-1
+    p.keyboard.press('3');assert E('pen')==2
+    L('#search').fill('');L('#search').focus();p.keyboard.press('b');assert E('pen')==2
+    L('#search').fill('');L('#inkKeys').select_option('numbers');p.reload();opened()
+    assert L('#inkKeys').input_value()=='numbers'
+    p.keyboard.press('b');assert E("penMode==='bars'&&pen===2")
+    L('#inkKeys').select_option('off');p.keyboard.press('1');assert E('pen')==2
+    L('#inkKeys').select_option('colors');p.keyboard.press('Shift+p');p.keyboard.press('g')
+    L('#layout').click()
+    print('Color initials, numbers, modes, typing, off and reload passed')
+    L('[data-tool="column"]').click()
     box=lambda q:L(q).bounding_box()
     assert box('#words')['height']>box('#desk')['height']-24 and box('#bench') and box('#songs')
     def drag(q,x,y):

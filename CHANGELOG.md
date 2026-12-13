@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Highlight shortcuts | Switchboard (GPT-6.3 Astra)
+
+Added saved per-account color, numeric and off choices, with Shift+B/P for stroke modes in color mode. Updated README and offline cache. Isolated Chrome passed key conflicts, typing, reload and Desk/Tracker regression checks. Local pending publication.
+
 ## 2026-12-12 | Lyric contrast | Switchboard (GPT-6.3 Astra)
 
 Black text over lightened highlights for saved marks and drag previews in Desk. Refreshed cache. Chrome samples of all five saved colors exceeded 10:1 at 390/1440 px; Desk/Tracker regression suite passed. Local only alongside the pending violet theme.
