@@ -14,7 +14,8 @@ const names={songs:'Songs',bench:'Workbench',map:'Take map',words:'Lyrics',duel:
 let order=defaults.slice(),active='songs',zoom=false,rail='middle';
 const songShell=`<div id="filters"><div class="row spread"><span class="tag" id="overview"></span><span id="scaleHint" class="dim" title="Each take is a bar. Height is the exact overall score, color is its band. Hollow grey is unrated.">Bar height = overall · color = band</span></div><div id="stripe"></div><div id="bands"></div><div hidden id="scaleBox"></div>
 <div class="libraryModes" id="modes" role="group" aria-label="Take library"><button data-mode="vocals" aria-pressed="false">Vocals</button><button data-mode="inst" aria-pressed="false">Instrumentals</button><button data-mode="all" aria-pressed="true">Both</button><button id="lyricsOnly">Lyrics only</button><button id="newAlbum">+ Album</button><button id="renameAlbum">Rename</button><button id="deleteAlbum" class="danger">Delete album</button></div>
-<div class="row filterline"><input type="search" id="search" placeholder="Search" aria-label="Search songs or writers"><select id="sort" aria-label="Sort"><option value="order">Original</option><option value="new">Suno newest</option><option value="old">Suno oldest</option><option value="best">Best first</option><option value="blank">Most blanks</option><option value="title">Title A to Z</option></select><button id="unrated">Unrated</button><button id="elite">90+</button><button id="reset" title="Reset search, sort and filters">All</button></div>
+<div class="row filterline"><input type="search" id="search" placeholder="Search" aria-label="Search songs or writers"><select id="sort" aria-label="Sort"><option value="order">Original</option><option value="new">Suno newest</option><option value="old">Suno oldest</option><option value="best">Best first</option><option value="blank">Most blanks</option><option value="title">Title A to Z</option></select><select id="session" data-test="session" aria-label="Listening session" title="Listening session: show one Suno playlist's takes in its play order"></select><button id="unrated">Unrated</button><button id="elite">90+</button><button id="reset" title="Reset search, sort and filters">All</button></div>
+<div class="row sessionline" id="sessionBar" hidden><span class="tag" id="sessionProgress" data-test="session-progress"></span><a id="sessionOpen" data-test="session-open" target="_blank" rel="noopener" title="Open this playlist in Suno, turn shuffle off and press Play once">Open playlist ↗</a></div>
 <div class="row albumline"><label><span class="tag">Album</span><select id="album" data-test="album" aria-label="Target album"></select></label><button id="picksOnly">Picks only</button><span id="detail" class="cut"></span><span id="hover" class="cut"></span><input id="compactKeys" type="checkbox" aria-label="Select all results"><button id="bulk" class="danger" disabled>Clear checked</button></div></div>
 <div id="scroll"><div class="headings songgrid"><input id="checkAll" type="checkbox" aria-label="Select all results"><span class="titlecol">Song / take</span><span>Overall</span><span>Writing</span><span>Delivery</span><span>Hook</span><span>Production</span><span class="pickcol">Album</span><span class="clearcol">Board</span></div><div id="rows"></div></div>`;
 for(const [i,id] of defaults.entries()){
@@ -155,14 +156,20 @@ const metrics=['Overall','Writing','Delivery','Hook','Production'], keys=['score
 const bySong=new Map(),byTake=new Map(),byVer=new Map(),owner=new Map(),target=new Map(),checked=new Set(),retired=new Map(),changes=[],trail=[],marks=new Map(),inkEdited=new Set();
 for(const s of songs){bySong.set(s.id,s);target.set(s.id,s.takes[0].id);for(const t of s.takes){byTake.set(t.id,t);prior.set(t.id,t.score);originalNotes.set(t.id,t.note??"");owner.set(t.id,s);for(const k of keys.slice(1))t[k]=null}for(const v of s.versions){byVer.set(v.id,v);owner.set(v.id,s)}}
 let mode='all';
-const inMode=t=>mode==='all'||(t.type==='Instrumental')===(mode==='inst');
+// Listening sessions (sessions.js): numbered Suno playlists frozen in board order. While one is
+// selected, the list, take arrows and counts follow that playlist's play order only.
+const sessionKey='s2g.studio.session.v1.'+s2gOwner.scope;
+const sessionList=(Array.isArray(window.LISTENING_SESSIONS)?window.LISTENING_SESSIONS:[]).filter(x=>x&&typeof x.id==='string'&&Array.isArray(x.takes)&&x.takes.length).map(x=>({...x,order:new Map(x.takes.map((c,i)=>['t'+c,i]))}));
+let session=null;try{session=sessionList.find(x=>x.id===localStorage.getItem(sessionKey))||null}catch{}
+const inMode=t=>session?session.order.has(t.id):mode==='all'||(t.type==='Instrumental')===(mode==='inst');
 const dated=()=>['new','old'].includes($('sort').value);
+const bySession=(a,b)=>session.order.get(a.id)-session.order.get(b.id);
 function byDate(a,b){
  const x=Date.parse(a?.createdAt),y=Date.parse(b?.createdAt);
  if(!Number.isFinite(x)||!Number.isFinite(y))return Number.isFinite(y)-Number.isFinite(x);
  return $('sort').value==='new'?y-x:x-y;
 }
-function ordered(list){return dated()?list.sort(byDate):list}
+function ordered(list){return session?list.sort(bySession):dated()?list.sort(byDate):list}
 const alive=x=>!!x&&!x.unavailable&&!retired.has(x.id),takes=s=>s?ordered(s.takes.filter(t=>alive(t)&&inMode(t))):[],versions=s=>s?s.versions.filter(v=>alive(v)&&takes(s).some(t=>t.vid===v.id)):[],score=x=>x??'·',rate=t=>t.score===null?'unrated':t.score,ver=t=>byVer.get(t?.vid),getTarget=s=>byTake.get(target.get(s?.id)),best=s=>Math.max(-1,...takes(s).map(t=>t.score??-1)),blank=s=>takes(s).filter(t=>t.score===null).length;
 let current=songs[0],lyric=current.versions.find(v=>v.id===current.takes[0].vid)||current.versions[0],compare=null,results=[],album=0,band=-1,onlyPicks=false,pair=[current.takes[0],current.takes[1]||songs.flatMap(s=>s.takes)[1]||current.takes[0]],lastEdit=null;
 const focusTake=()=>getTarget(current),picked=s=>membership[album].has(s.id),slotName=t=>t?`${owner.get(t.id).title} · ${t.label} / ${ver(t).label}`:'Empty',available=t=>alive(t)&&alive(owner.get(t.id));
@@ -175,7 +182,7 @@ function overview(){const activeSongs=songs.filter(s=>alive(s)&&takes(s).length>
  $('overview').textContent=`${ts.length} takes · ${ts.length-counts[0]} rated`;$('songsCount').textContent=`${results.length}/${activeSongs.length}`;
  $('stripe').innerHTML=counts.map((n,i)=>n?`<i style="flex:${n};background:${colors[i]}"></i>`:'').join('');
  $('bands').innerHTML=ranges().map((r,i)=>`<button data-band="${i}" class="${band===i?'on':''}" style="--c:${colors[i]}" title="${bandNames[i]} · ${r} · ${counts[i]} takes · click to filter"><b>${counts[i]}</b><em>${bandNames[i]}</em><span>${r}</span></button>`).join('');
- $('unrated').classList.toggle('on',band===0);$('elite').classList.toggle('on',band===7);$('picksOnly').classList.toggle('on',onlyPicks);$('reset').classList.toggle('on',band<0&&!onlyPicks&&!$('search').value);$('nextBlank').disabled=!results.some(s=>blank(s));
+ $('unrated').classList.toggle('on',band===0);$('elite').classList.toggle('on',band===7);$('picksOnly').classList.toggle('on',onlyPicks);$('reset').classList.toggle('on',band<0&&!onlyPicks&&!$('search').value);$('nextBlank').disabled=!results.some(s=>blank(s));sessionUI();
 }
 let weights=defaultsW.slice();
 const values=t=>keys.slice(1).map(k=>t[k]), total=w=>w.reduce((sum,n)=>sum+n,0);
@@ -204,9 +211,10 @@ const validWeights=w=>Array.isArray(w)&&w.length===4&&w.every(n=>Number.isFinite
 $('scale').onclick=()=>{scaleBox();$('scaleBox').hidden=!$('scaleBox').hidden;$('scale').classList.toggle('on',!$('scaleBox').hidden)};
 function albumOptions(){ $('album').innerHTML=albums.map((a,i)=>`<option value="${i}">${esc(a==='Classic picks · local copy'?'Classic picks':a)} (${songs.filter(s=>alive(s)&&membership[i].has(s.id)).length})</option>`).join('');$('album').value=album;$('album').title=albums[album];$('deleteAlbum').disabled=albums.length===1 }
 function filtered(){const q=$('search').value.trim().toLowerCase();const out=songs.filter(s=>alive(s)&&takes(s).length>0&&(!onlyPicks||picked(s))&&(band<0||takes(s).some(match))&&[s.title,...versions(s).flatMap(v=>[v.writer,who(v)]),...takes(s).flatMap(t=>[t.writer,who(t)])].some(v=>v.toLowerCase().includes(q)));
+ if(session)return out.sort((a,b)=>bySession(takes(a).find(match),takes(b).find(match)));
  if(dated())return out.sort((a,b)=>byDate(takes(a).find(match),takes(b).find(match)));
  const sort={title:(a,b)=>a.title.localeCompare(b.title),best:(a,b)=>best(b)-best(a),blank:(a,b)=>blank(b)-blank(a)}[$('sort').value];return sort?out.sort(sort):out}
-function ensure(s,align=false){const list=takes(s),old=getTarget(s);if(!list.includes(old)||(align&&dated())||(align&&band>=0&&!match(old)))target.set(s.id,(list.find(match)||list[0])?.id)}
+function ensure(s,align=false){const list=takes(s),old=getTarget(s);if(!list.includes(old)||(align&&(dated()||session))||(align&&band>=0&&!match(old)))target.set(s.id,(list.find(match)||list[0])?.id)}
 function number(t,i,s,inline){return `<input ${i?'':'readonly tabindex="-1" aria-readonly="true"'} type="number" inputmode="numeric" min="0" max="100" step="1" autocomplete="off" class="num" data-index="${i}" data-song="${s.id}" data-test="${inline?'inline':i?'metric':'score'}" aria-label="${esc(s.title)} ${esc(t?.label||'')} ${metrics[i]}" value="${t?.[keys[i]]??''}" placeholder="·" ${t?'':'disabled'} style="--c:${tone(t?.score??null)}">`}
 function dotTitle(t){return `${t.createdAt?.slice(0,10)||"Undated"} · ${t.label} / ${ver(t).label} · ${t.score===null?'unrated':t.score+' '+bandNames[bucket(t.score)]} · ${source(t)}`}
 function rowHTML(s){const ts=takes(s),t=getTarget(s),sid=s.id;
@@ -220,13 +228,32 @@ function syncRow(s,skip){const r=rowOf(s),t=getTarget(s);if(!r||!t)return;r.quer
 function bulkState(){const n=results.filter(s=>checked.has(s.id)).length;for(const el of [$('checkAll'),$('compactKeys')]){el.checked=!!n&&n===results.length;el.indeterminate=!!n&&n<results.length;el.disabled=!results.length}$('bulk').disabled=!n;$('bulk').textContent=n?'Clear '+n+' checked':'Clear checked';$('detail').textContent=n?`${n} selected`:'Tab across · select a bar to rate'}
 function renderRows(reset=false,align=false){const top=$('scroll').scrollTop;results=filtered();for(const s of results)ensure(s,align);$('rows').innerHTML=results.map(rowHTML).join('')||'<div class="blank">No active matches. Try All or restore from History.</div>';$('scroll').scrollTop=reset?0:top;bulkState();albumOptions();overview();playerUI()}
 function book(t){if(!t)return;const i=trail.indexOf(t);if(i>=0)trail.splice(i,1);trail.unshift(t);trail.length=Math.min(12,trail.length)}
-function select(s,t=getTarget(s),skip){const old=current,was=focusTake();current=s;if(t)target.set(s.id,t.id);if(old!==s||was!==t){lyric=t?ver(t):versions(s)[0];compare=null;pending=[];book(t);rowOf(old)?.classList.remove('current');rowOf(s)?.classList.add('current');syncRow(s,skip);work();playerUI()}}
+function select(s,t=getTarget(s),skip){const old=current,was=focusTake();current=s;if(t)target.set(s.id,t.id);if(old!==s||was!==t){lyric=t?ver(t):versions(s)[0];compare=null;pending=[];book(t);rowOf(old)?.classList.remove('current');rowOf(s)?.classList.add('current');syncRow(s,skip);work();playerUI();if(session)sessionUI()}}
 function reveal(s){const r=rowOf(s);if(r){const a=r.getBoundingClientRect(),b=$('scroll').getBoundingClientRect();if(a.top<b.top+28||a.bottom>b.bottom)$('scroll').scrollTop+=a.top-b.top-32}}
 function resetFilters(){band=-1;onlyPicks=false;$('sort').value='order';$('search').value=''}
 function filterChange(){const was=focusTake(),old=current;renderRows(true,true);if(results.length&&!results.includes(current)){current=results[0]}if(old!==current||focusTake()!==was||!current){lyric=ver(focusTake())||versions(current)[0];compare=null;pending=[]}for(const r of all('.song.current'))r.classList.remove('current');rowOf(current)?.classList.add('current');work();playerUI()}
 function setBand(n){band=n===band?-1:n;filterChange()}
 $('bands').onclick=e=>{const b=e.target.closest('[data-band]');if(b)setBand(+b.dataset.band)};$('elite').onclick=()=>setBand(7);$('unrated').onclick=()=>setBand(0);$('reset').onclick=()=>{resetFilters();filterChange()};$('sort').onchange=filterChange;$('search').oninput=filterChange;
+function sessionTakes(x){return x.takes.map(c=>byTake.get('t'+c)).filter(available)}
+function sessionUI(){
+ const label=x=>{const ts=sessionTakes(x),n=ts.filter(t=>t.score!==null).length;return `${x.name.replace('Studio ','').replace('Instrumentals','Inst')} · ${n}/${ts.length}${n===ts.length&&ts.length?' ✓':''}`};
+ const groups=[['vocals','Vocals'],['inst','Instrumentals']].map(([m,g])=>{const xs=sessionList.filter(x=>x.mode===m);return xs.length?`<optgroup label="${g}">${xs.map(x=>`<option value="${esc(x.id)}">${esc(label(x))}</option>`).join('')}</optgroup>`:''}).join('');
+ $('session').innerHTML=`<option value="">All takes</option>`+groups;$('session').value=session?.id||'';$('session').disabled=!sessionList.length;
+ $('session').classList.toggle('on',!!session);$('sort').disabled=!!session;$('sort').title=session?'Sorted by the listening session':'';
+ $('sessionBar').hidden=!session;if(!session)return;
+ const ts=sessionTakes(session),n=ts.filter(t=>t.score!==null).length,t=focusTake(),at=ts.indexOf(t);
+ $('sessionProgress').textContent=`${n}/${ts.length} rated · ${at<0?'':'take '+(at+1)+' of '+ts.length+' · '}${session.name} · ${Math.round(session.minutes)} min`;
+ $('sessionOpen').hidden=!session.playlist;if(session.playlist)$('sessionOpen').href=session.playlist;
+}
+function setSession(id){
+ session=sessionList.find(x=>x.id===id)||null;try{session?localStorage.setItem(sessionKey,session.id):localStorage.removeItem(sessionKey)}catch{}
+ checked.clear();if(session){band=-1;onlyPicks=false;$('search').value=''}
+ filterChange();
+ if(session){const ts=sessionTakes(session),t=ts.find(x=>x.score===null)||ts[0];if(t){const s=owner.get(t.id);select(s,t);reveal(s)}say(session.name+' · press Play once in Suno')}
+}
+$('session').onchange=e=>setSession(e.target.value);
 function setLibrary(value){
+ if(session)setSession('');
  mode=value;checked.clear();
  for(const el of all('#modes [data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));
  filterChange();

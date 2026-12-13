@@ -71,6 +71,27 @@ with sync_playwright() as pw:
     L('#closeLibrary').click();p.reload();opened()
     assert E('LYRIC_SONGS.every(s=>s.versions.every(v=>DeskCatalog.all.some(d=>d.versions.some(a=>a.stem===v.stem))))')
     print('Desk entries, takes, lyrics:',E('[DeskCatalog.all.length,byTake.size,DeskCatalog.versionCount]'))
+    # Listening sessions: every playlist take resolves, the dropdown filters to play order,
+    # progress follows a rating, the choice survives reload, and leaving restores the library.
+    assert E("sessionList.length>0&&sessionList.every(x=>x.playlist.startsWith('https://suno.com/playlist/')&&sessionTakes(x).length===x.takes.length)")
+    assert E("new Set(sessionList.flatMap(x=>x.takes)).size===sessionList.reduce((n,x)=>n+x.takes.length,0)")
+    before=E('snapshot()')
+    L('#session').select_option('v001')
+    assert E("session.id==='v001'&&$('sort').disabled&&!$('sessionBar').hidden&&$('sessionOpen').href===session.playlist")
+    assert E("JSON.stringify(results.map(s=>getTarget(s).stem))===JSON.stringify(session.takes.filter((c,i,a)=>a.findIndex(d=>owner.get(byTake.get('t'+d).id)===owner.get(byTake.get('t'+c).id))===i))")
+    assert E("results.flatMap(takes).length===session.takes.length&&results.flatMap(takes).every(t=>session.order.has(t.id))")
+    progress=L('#sessionProgress').inner_text().lower();assert '/'+str(E('session.takes.length'))+' rated' in progress, progress
+    rated=E("sessionTakes(session).filter(t=>t.score!==null).length")
+    E("()=>{const t=sessionTakes(session).find(x=>x.score===null);if(t){select(owner.get(t.id),t);for(const k of keys.slice(1))t[k]=80;calculate(t);persist(true);sessionUI()}}")
+    assert E("sessionTakes(session).filter(t=>t.score!==null).length")==min(rated+1,E('session.takes.length'))
+    for w in [390,1440]:
+        p.set_viewport_size({'width':w,'height':900});p.wait_for_timeout(150)
+        assert E('document.documentElement.scrollWidth<=innerWidth'),w
+        if os.getenv('SESSION_SHOTS'):p.screenshot(path=os.environ['SESSION_SHOTS']+str(w)+'.png')
+    p.reload();opened();assert E("session?.id==='v001'&&$('session').value==='v001'")
+    L('#session').select_option('');assert E("!session&&!$('sort').disabled&&$('sessionBar').hidden&&results.length>14")
+    E('raw=>{install(validate(raw));persist(true)}',before)
+    print('Listening sessions:',E('sessionList.length'),'playlists, filter, order, progress, reload and exit passed')
     widths()
     L('[data-tool="column"]').click()
     initial=E('snapshot()')

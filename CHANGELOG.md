@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-13 | Listening sessions | Switchboard (Claude Opus)
+
+Added a Listening Session dropdown to Studio Desk (`studio/desk/sessions.js`, Desk JS/HTML, loader, cache, browser test). Created 32 Suno playlists with Scatta's approval: Studio Vocals 001–024 (423 takes) and Studio Instrumentals 001–008 (110 takes), all 533 active takes once each in board Suno-newest order. Sessions are about 1 hour long, and take pairs are never split. Every playlist was read back across all pages: 32/32 exact order. Selecting a session filters the Desk to its takes in play order, shows rated/total progress and take position, and links to the playlist. The selection persists per account. Ratings and marks unchanged. Full browser suite passed; visual check at 390 and 1440 px. Plan, receipts and tools: Hermes-Sandbox/Studio/Outputs/listening-sessions/. New takes are not added automatically; build the next numbered session from them.
+
+## 2026-12-13 | Mobile Songs published | Switchboard (GPT-6.3 Astra)
+
+Pushed 19bfab6 to main with approval. Live Desk HTML, JS and service worker matched commit bytes. Isolated local JSON restore and reload preserved albums, picks, ratings and marks. No private data published. Cross-device sync remains separate.
+
 ## 2026-12-12 | Mobile Songs controls | Switchboard (GPT-6.3 Astra)
 
 desk/mobile-songs-fold: active Songs tab folds the filter panel on phones. Updated Desk JS, HTML, cache and browser tests. Chrome verified scroll and selection, tab switches, desktop controls, backup compatibility and reload; 21 widget checks passed. Live catalog and audio each match all 533 active inventory IDs. No cross-device sync or user data changes. Local only, pending publish approval. Shared inbox unavailable at /Users/sbgmac/ALL CAPS/98 Handoffs; used 98 HANDOFFS (1)/README.md.
