@@ -13,7 +13,7 @@ let timer;function say(msg){$('toast').textContent=msg;$('toast').hidden=false;c
 const names={songs:'Songs',bench:'Workbench',map:'Take map',words:'Lyrics',duel:'A/B'}, defaults=Object.keys(names), slots=all('.slot'), density=['standard','dense','roomy'];
 let order=defaults.slice(),active='songs',zoom=false,rail='middle';
 const songShell=`<div id="filters"><div class="row spread"><span class="tag" id="overview"></span><span id="scaleHint" class="dim" title="Each take is a bar. Height is the exact overall score, color is its band. Hollow grey is unrated.">Bar height = overall · color = band</span></div><div id="stripe"></div><div id="bands"></div><div hidden id="scaleBox"></div>
-<div class="libraryModes" id="modes" role="group" aria-label="Take library"><button data-mode="vocals" aria-pressed="false">Vocals</button><button data-mode="inst" aria-pressed="false">Instrumentals</button><button data-mode="all" aria-pressed="true">Both</button><button id="newAlbum">+ Album</button></div>
+<div class="libraryModes" id="modes" role="group" aria-label="Take library"><button data-mode="vocals" aria-pressed="false">Vocals</button><button data-mode="inst" aria-pressed="false">Instrumentals</button><button data-mode="all" aria-pressed="true">Both</button><button id="lyricsOnly">Lyrics only</button><button id="newAlbum">+ Album</button><button id="renameAlbum">Rename</button><button id="deleteAlbum" class="danger">Delete album</button></div>
 <div class="row filterline"><input type="search" id="search" placeholder="Search" aria-label="Search songs or writers"><select id="sort" aria-label="Sort"><option value="order">Original</option><option value="new">Suno newest</option><option value="old">Suno oldest</option><option value="best">Best first</option><option value="blank">Most blanks</option><option value="title">Title A to Z</option></select><button id="unrated">Unrated</button><button id="elite">90+</button><button id="reset" title="Reset search, sort and filters">All</button></div>
 <div class="row albumline"><label><span class="tag">Album</span><select id="album" data-test="album" aria-label="Target album"></select></label><button id="picksOnly">Picks only</button><span id="detail" class="cut"></span><span id="hover" class="cut"></span><input id="compactKeys" type="checkbox" aria-label="Select all results"><button id="bulk" class="danger" disabled>Clear checked</button></div></div>
 <div id="scroll"><div class="headings songgrid"><input id="checkAll" type="checkbox" aria-label="Select all results"><span class="titlecol">Song / take</span><span>Overall</span><span>Writing</span><span>Delivery</span><span>Hook</span><span>Production</span><span class="pickcol">Album</span><span class="clearcol">Board</span></div><div id="rows"></div></div>`;
@@ -24,13 +24,17 @@ for(const [i,id] of defaults.entries()){
 }
 // Slot zero spans the desk. Other slots share two independent vertical splits.
 const layoutKey='s2g.studio.layout.v1.'+s2gOwner.scope;
-const initialSizes=()=>({wide:[.49,.25,.26],compact:[.59,.41],middle:[.49,.51],right:[.56,.44]});
-let sizes=initialSizes(),beforeColumn=null;
+const initialSizes=()=>({wide:[.49,.25,.26],compact:[.59,.41],middle:[.49,.51],right:[.56,.44],four:[.25,.25,.25,.25],triple:[.44,.29,.27],lyrics:[.37,.28,.35]});
+let sizes=initialSizes(),beforeColumn=null,fullLyrics=false,hiddenCards=new Set();
 const validOrder=a=>Array.isArray(a)&&a.length===defaults.length&&defaults.every(id=>a.includes(id));
 try{
  const savedLayout=JSON.parse(localStorage.getItem(layoutKey));
  if(validOrder(savedLayout?.order)){
   order=savedLayout.order;
+  fullLyrics=savedLayout.fullLyrics??(order[0]==='words'&&validOrder(savedLayout.beforeColumn));
+  if(fullLyrics)order=['songs','bench','map','duel','words'];
+  if(Array.isArray(savedLayout.hidden))hiddenCards=new Set(defaults.filter(id=>savedLayout.hidden.includes(id)));
+  if(hiddenCards.size===defaults.length)hiddenCards.clear();
   if(validOrder(savedLayout.beforeColumn))beforeColumn=savedLayout.beforeColumn;
   for(const key of Object.keys(sizes)){
    const parts=savedLayout.sizes?.[key];
@@ -38,14 +42,17 @@ try{
   }
  }
 }catch{/* Layout storage must not block opening scores. */}
-function keepLayout(){try{localStorage.setItem(layoutKey,JSON.stringify({order,sizes,beforeColumn}))}catch{say('Layout is temporary in this browser')}}
+function keepLayout(){try{localStorage.setItem(layoutKey,JSON.stringify({order,sizes,beforeColumn,fullLyrics,hidden:[...hiddenCards]}))}catch{say('Layout is temporary in this browser')}}
+const phone=()=>innerWidth<=810;
+const layoutStamp=()=>phone()?'phone':innerWidth<960?'compact':'desktop';
+let stamp='',columnKey='wide';
 function drawSizes(){
  for(const [key,parts] of Object.entries(sizes)){
-  const min=key==='wide'||key==='compact'?'300px':'min(145px, 35%)';
+  const min=['wide','compact','lyrics'].includes(key)?'300px':key==='four'?'min(95px,20%)':key==='triple'?'min(120px,25%)':'min(145px,35%)';
   $('desk').style.setProperty('--split-'+key,parts.map(n=>`minmax(${min},${n*100}fr)`).join(' 10px '));
  }
  for(const handle of all('.split')){
-  const key=handle.dataset.axis|| (innerWidth>1260?'wide':'compact');
+  const key=handle.dataset.axis||columnKey;
   handle.setAttribute('aria-valuenow',Math.round(100*sizes[key][+handle.dataset.index]));
  }
 }
@@ -54,13 +61,13 @@ function divider(parent,before,axis,index,label){
  el.dataset.axis=axis;el.dataset.index=index;el.setAttribute('role','separator');el.setAttribute('aria-label',label);
  el.setAttribute('aria-orientation',axis?'horizontal':'vertical');el.title=label+' · Drag or use arrows · Double-click to reset';
  parent.insertBefore(el,before);
- const key=()=>axis||(innerWidth>1260?'wide':'compact');
+ const key=()=>axis||columnKey;
  function geometry(){
   const boxes=[...parent.children].filter(x=>!x.classList.contains('split')&&x.getClientRects().length);
   return boxes.map(x=>axis?x.offsetHeight:x.offsetWidth);
  }
  function resize(widths,delta){
-  const total=widths.reduce((a,b)=>a+b,0),min=axis?Math.min(145,total*.35):300;
+  const total=widths.reduce((a,b)=>a+b,0),min=axis==='four'?Math.min(95,total*.20):axis==='triple'?Math.min(120,total*.25):axis?Math.min(145,total*.35):300;
   if(!total||index+1>=widths.length)return;
   const step=Math.max(min-widths[index],Math.min(delta,widths[index+1]-min));
   sizes[key()]=widths.map((w,i)=>(w+(i===index?step:i===index+1?-step:0))/total);drawSizes();
@@ -73,28 +80,60 @@ function divider(parent,before,axis,index,label){
  el.ondblclick=()=>{sizes[key()]=initialSizes()[key()];drawSizes();keepLayout()};
  el.onkeydown=e=>{const dir=(axis?['ArrowUp','ArrowDown']:['ArrowLeft','ArrowRight']).indexOf(e.key);if(dir<0)return;e.preventDefault();resize(geometry(),dir?16:-16);keepLayout()};
 }
-divider($('desk'),$('middle'),'',0,'Resize first column');
-divider($('desk'),$('right'),'',1,'Resize last column');
-divider($('middle'),slots[2],'middle',0,'Resize middle cards');
-divider($('right'),slots[4],'right',0,'Resize right cards');
-drawSizes();window.addEventListener('resize',drawSizes);
+// Reflow existing sections without rebuilding rating or lyric controls.
+function placeCards(){
+ const desk=$('desk'),mobile=phone(),ids=order.filter(id=>mobile||!hiddenCards.has(id));
+ if(!ids.includes(active))active=ids[0];
+ const groups=mobile?[ids]:fullLyrics?
+  [['songs'],order.filter(id=>id!=='songs'&&id!=='words'),['words']]:
+  [[order[0]],order.slice(1,3),order.slice(3)];
+ let cols=groups.map(group=>group.filter(id=>ids.includes(id))).filter(group=>group.length);
+ if(!mobile&&innerWidth<960&&cols.length===3)cols=[cols[0].concat(cols[1]),cols[2]];
+ const next=JSON.stringify([layoutStamp(),cols,fullLyrics]);if(stamp===next)return;stamp=next;
+ const positions=new Map(order.map((id,i)=>[id,slots[i]]));
+ const rails=[$('left'),$('middle'),$('right')];
+ for(const handle of all('.split',desk))handle.remove();
+ for(const [i,r] of rails.entries()){
+  const group=cols[i]||[];
+  r.classList.toggle('empty',!group.length);r.classList.add('visible');
+  const axis=group.length===4?'four':group.length===3?'triple':i===2?'right':'middle';
+  r.style.gridTemplateRows=group.length<=1?'minmax(0,1fr)':`var(--split-${axis})`;
+  if(i&&group.length&&!mobile)divider(desk,r,'',i-1,'Resize columns '+i+' and '+(i+1));
+  group.forEach((id,j)=>{const slot=positions.get(id);r.append(slot);if(j&&!mobile)divider(r,slot,axis,j-1,'Resize '+names[group[j-1]]+' and '+names[id])});
+ }
+ for(const id of order)if(!ids.includes(id))$('parked').append(positions.get(id));
+ columnKey=cols.length===2?'compact':fullLyrics?'lyrics':'wide';
+ desk.style.gridTemplateColumns=cols.length===1?'minmax(0,1fr)':`var(--split-${columnKey})`;
+ drawSizes();
+}
+let priorStamp=layoutStamp();window.addEventListener('resize',()=>{if(priorStamp!==layoutStamp()){priorStamp=layoutStamp();arrange()}});
 function arrange(){
+ placeCards();
  order.forEach((id,i)=>{const p=$(id);if(p.parentNode!==slots[i]) slots[i].append(p);p.classList.toggle('big',zoom&&active===id);p.classList.toggle('focused',active===id);
  const den=+p.dataset.density||0;p.classList.toggle('dense',den===1);p.classList.toggle('roomy',den===2);
  p.querySelector('.tools').innerHTML=[['up','Move earlier'],['down','Move later'],['density','Density: '+density[den]+'. Switch to '+density[(den+1)%3]],['expand',zoom?'Restore size':'Expand panel']].map(([action,title])=>`<button class="${(action==='density'&&den)||(action==='expand'&&zoom)?'changed':''}" title="${title}" aria-label="${names[id]}: ${title}" data-tool="${action}">${ico(action==='expand'&&zoom?'shrink':action)}</button>`).join('');});
- $('words').querySelector('.tools').insertAdjacentHTML('afterbegin',`<button data-tool="column" title="Toggle full-height lyrics beside other cards" aria-pressed="${order[0]==='words'}">${order[0]==='words'?'Restore':'Full column'}</button>`);
- const i=order.indexOf(active);if(i>0)rail=i<3?'middle':'right';for(const r of ['middle','right'])$(r).classList.toggle('visible',rail===r);
- $('desk').classList.toggle('zoom',zoom);$('tabs').innerHTML=order.map(id=>`<button class="${id===active?'on':''}" data-tab="${id}">${names[id]}</button>`).join('');
+ $('words').querySelector('.tools').insertAdjacentHTML('afterbegin',`<button data-tool="column" title="Toggle full-height lyrics beside other cards" aria-pressed="${fullLyrics}">${fullLyrics?'Restore':'Full column'}</button>`);
+ $('desk').classList.toggle('zoom',zoom);
+ $('tabs').innerHTML=order.map(id=>{const on=phone()?id===active:!hiddenCards.has(id);
+  return `<button class="${on?'on':''}" aria-pressed="${on}" title="${phone()?'Show':on?'Hide':'Show'} ${names[id]}" data-tab="${id}">${names[id]}</button>`}).join('');
 }
-function view(id){active=id;if(zoom&& !$(id).classList.contains('big'))zoom=false;arrange()}
-$('tabs').onclick=e=>{if(e.target.dataset.tab)view(e.target.dataset.tab)};
+function view(id){active=id;if(!phone()&&hiddenCards.delete(id))keepLayout();if(zoom&&!$(id).classList.contains('big'))zoom=false;arrange()}
+$('tabs').onclick=e=>{
+ const id=e.target.dataset.tab;if(!id)return;
+ if(phone())return view(id);
+ zoom=false;
+ if(hiddenCards.delete(id))active=id;
+ else if(hiddenCards.size<defaults.length-1)hiddenCards.add(id);
+ else return say('Show another card before hiding the last one');
+ arrange();keepLayout();
+};
 $('desk').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;const p=b.closest('section'),i=order.indexOf(p.id),a=b.dataset.tool;active=p.id;
  if(a==='column'){
   zoom=false;rail='middle';
-  if(order[0]==='words'){order=beforeColumn||defaults.slice();beforeColumn=null}
-  else{beforeColumn=order.slice();order=['words','songs','bench','map','duel']}
- }else if(a==='density'){p.dataset.density=((+p.dataset.density||0)+1)%3;say(names[p.id]+' · '+density[p.dataset.density])}else if(a==='expand')zoom=!zoom;else{beforeColumn=null;const j=(i+(a==='up'?-1:1)+order.length)%order.length;[order[i],order[j]]=[order[j],order[i]];say(names[p.id]+' moved to slot '+(j+1))}arrange();keepLayout()});
-$('layout').onclick=()=>{sizes=initialSizes();drawSizes();beforeColumn=null;zoom=false;order=defaults.slice();for(const id of defaults)$(id).dataset.density=0;rail='middle';view('songs');keepLayout();say('Layout restored')};
+  if(fullLyrics){order=beforeColumn||defaults.slice();beforeColumn=null;fullLyrics=false}
+  else{beforeColumn=order.slice();fullLyrics=true;order=['songs','bench','map','duel','words']}
+ }else if(a==='density'){p.dataset.density=((+p.dataset.density||0)+1)%3;say(names[p.id]+' · '+density[p.dataset.density])}else if(a==='expand')zoom=!zoom;else{beforeColumn=null;fullLyrics=false;const j=(i+(a==='up'?-1:1)+order.length)%order.length;[order[i],order[j]]=[order[j],order[i]];say(names[p.id]+' moved to slot '+(j+1))}arrange();keepLayout()});
+$('layout').onclick=()=>{sizes=initialSizes();drawSizes();beforeColumn=null;hiddenCards.clear();fullLyrics=false;zoom=false;order=defaults.slice();for(const id of defaults)$(id).dataset.density=0;rail='middle';view('songs');keepLayout();say('Layout restored')};
 const metrics=['Overall','Writing','Delivery','Hook','Production'], keys=['score','writing','delivery','hook','production'],
  defaultsW=[30,30,20,20], prior=new Map(), originalNotes=new Map(),
  albums=['Classic picks · local copy','Shortlist','Alternates'],membership=albums.map((a,i)=>new Set(i?[]:songs.filter(s=>s.album).map(s=>s.id)));
@@ -109,13 +148,13 @@ function byDate(a,b){
  return $('sort').value==='new'?y-x:x-y;
 }
 function ordered(list){return dated()?list.sort(byDate):list}
-const alive=x=>!!x&&!retired.has(x.id),takes=s=>s?ordered(s.takes.filter(t=>alive(t)&&inMode(t))):[],versions=s=>s?s.versions.filter(v=>alive(v)&&(mode==='all'||takes(s).some(t=>t.vid===v.id))):[],score=x=>x??'·',rate=t=>t.score===null?'unrated':t.score,ver=t=>byVer.get(t?.vid),getTarget=s=>byTake.get(target.get(s?.id)),best=s=>Math.max(-1,...takes(s).map(t=>t.score??-1)),blank=s=>takes(s).filter(t=>t.score===null).length;
+const alive=x=>!!x&&!x.unavailable&&!retired.has(x.id),takes=s=>s?ordered(s.takes.filter(t=>alive(t)&&inMode(t))):[],versions=s=>s?s.versions.filter(v=>alive(v)&&takes(s).some(t=>t.vid===v.id)):[],score=x=>x??'·',rate=t=>t.score===null?'unrated':t.score,ver=t=>byVer.get(t?.vid),getTarget=s=>byTake.get(target.get(s?.id)),best=s=>Math.max(-1,...takes(s).map(t=>t.score??-1)),blank=s=>takes(s).filter(t=>t.score===null).length;
 let current=songs[0],lyric=current.versions.find(v=>v.id===current.takes[0].vid)||current.versions[0],compare=null,results=[],album=0,band=-1,onlyPicks=false,pair=[current.takes[0],current.takes[1]||songs.flatMap(s=>s.takes)[1]||current.takes[0]],lastEdit=null;
 const focusTake=()=>getTarget(current),picked=s=>membership[album].has(s.id),slotName=t=>t?`${owner.get(t.id).title} · ${t.label} / ${ver(t).label}`:'Empty',available=t=>alive(t)&&alive(owner.get(t.id));
 const colors=['#7c8a98','#ff5c66','#ff9948','#60afff','#c598ff','#3fdc8a'],bandNames=['Unrated','Low','Develop','Promising','Contender','Elite'];let low=74,mid=89;
 const bucket=x=>x===null?0:x<=50?1:x<=low?2:x<=mid?3:x<=95?4:5,tone=x=>colors[bucket(x)],ranges=()=>['Unrated','0-50','51-'+low,(low+1)+'-'+mid,(mid+1)+'-95','96-100'];
 const match=t=>band===7?t.score>=90:band<0||bucket(t.score)===band;
-function overview(){const activeSongs=songs.filter(s=>alive(s)&&(mode==='all'||takes(s).length)),ts=activeSongs.flatMap(takes),counts=colors.map(()=>0);for(const t of ts)counts[bucket(t.score)]++;
+function overview(){const activeSongs=songs.filter(s=>alive(s)&&takes(s).length>0),ts=activeSongs.flatMap(takes),counts=colors.map(()=>0);for(const t of ts)counts[bucket(t.score)]++;
  $('overview').textContent=`${ts.length} takes · ${ts.length-counts[0]} rated`;$('songsCount').textContent=`${results.length}/${activeSongs.length}`;
  $('stripe').innerHTML=counts.map((n,i)=>n?`<i style="flex:${n};background:${colors[i]}"></i>`:'').join('');
  $('bands').innerHTML=ranges().map((r,i)=>`<button data-band="${i}" class="${band===i?'on':''}" style="--c:${colors[i]}" title="${bandNames[i]} · ${r} · ${counts[i]} takes · click to filter"><b>${counts[i]}</b><em>${bandNames[i]}</em><span>${r}</span></button>`).join('');
@@ -146,8 +185,8 @@ function scaleBox(){
 }
 const validWeights=w=>Array.isArray(w)&&w.length===4&&w.every(n=>Number.isFinite(n)&&n>0)&&Number.isFinite(total(w)*100);
 $('scale').onclick=()=>{scaleBox();$('scaleBox').hidden=!$('scaleBox').hidden;$('scale').classList.toggle('on',!$('scaleBox').hidden)};
-function albumOptions(){ $('album').innerHTML=albums.map((a,i)=>`<option value="${i}">${esc(i===0?'Classic picks':a)} (${songs.filter(s=>alive(s)&&membership[i].has(s.id)).length})</option>`).join('');$('album').value=album;$('album').title=albums[album] }
-function filtered(){const q=$('search').value.trim().toLowerCase();const out=songs.filter(s=>alive(s)&&(mode==='all'||takes(s).length)&&(!onlyPicks||picked(s))&&(band<0||takes(s).some(match))&&[s.title,...versions(s).map(v=>v.writer)].some(v=>v.toLowerCase().includes(q)));
+function albumOptions(){ $('album').innerHTML=albums.map((a,i)=>`<option value="${i}">${esc(a==='Classic picks · local copy'?'Classic picks':a)} (${songs.filter(s=>alive(s)&&membership[i].has(s.id)).length})</option>`).join('');$('album').value=album;$('album').title=albums[album];$('deleteAlbum').disabled=albums.length===1 }
+function filtered(){const q=$('search').value.trim().toLowerCase();const out=songs.filter(s=>alive(s)&&takes(s).length>0&&(!onlyPicks||picked(s))&&(band<0||takes(s).some(match))&&[s.title,...versions(s).map(v=>v.writer)].some(v=>v.toLowerCase().includes(q)));
  if(dated())return out.sort((a,b)=>byDate(takes(a).find(match),takes(b).find(match)));
  const sort={title:(a,b)=>a.title.localeCompare(b.title),best:(a,b)=>best(b)-best(a),blank:(a,b)=>blank(b)-blank(a)}[$('sort').value];return sort?out.sort(sort):out}
 function ensure(s,align=false){const list=takes(s),old=getTarget(s);if(!list.includes(old)||(align&&dated())||(align&&band>=0&&!match(old)))target.set(s.id,(list.find(match)||list[0])?.id)}
@@ -182,6 +221,17 @@ $('newAlbum').onclick=()=>{
  if(name.length>60||albums.some(a=>a.toLowerCase()===name.toLowerCase()))return say('Use a unique album name up to 60 characters');
  album=albums.push(name)-1;membership.push(new Set());onlyPicks=false;filterChange();
 };
+$('renameAlbum').onclick=()=>{
+ const name=prompt('Rename local album',albums[album])?.trim();if(!name||name===albums[album])return;
+ if(name.length>60||albums.some((a,i)=>i!==album&&a.toLowerCase()===name.toLowerCase()))return say('Use a unique album name up to 60 characters');
+ albums[album]=name;renderRows();historyPanel();
+};
+$('deleteAlbum').onclick=()=>{
+ if(albums.length===1)return;
+ const name=albums[album];
+ if(!confirm(`Delete local album “${name}” (${membership[album].size} picks)? Only this list is removed. Songs, ratings, notes, other albums and Suno stay unchanged.`))return;
+ membership.splice(album,1);albums.splice(album,1);album=Math.min(album,albums.length-1);onlyPicks=false;filterChange();historyPanel();say('Removed album: '+name);
+};
 $('album').onchange=()=>{album=+$('album').value;if(onlyPicks)filterChange();else renderRows()};$('picksOnly').onclick=()=>{onlyPicks=!onlyPicks;filterChange()};
 for(const el of [$('compactKeys'),$('checkAll')])el.onchange=()=>{for(const s of results)el.checked?checked.add(s.id):checked.delete(s.id);for(const box of all('.check'))box.checked=el.checked;bulkState()};
 $('rows').onchange=e=>{if(e.target.matches('.check')){const id=e.target.closest('.song').dataset.row;e.target.checked?checked.add(id):checked.delete(id);bulkState()}};
@@ -193,7 +243,7 @@ $('rows').onclick=e=>{const el=e.target,r=el.closest('.song');if(!r||el.matches(
  const t=b?.matches('.dot')?byTake.get(b.dataset.take):getTarget(s);select(s,t);if(b?.matches('.play'))openSuno(t,b);if(b?.matches('.titleBtn'))view('bench')};
 $('rows').onmouseover=e=>{const b=e.target.closest('.dot');if(b){$('hover').textContent=b.title;$('detail').hidden=true}};
 $('rows').onmouseout=e=>{if(e.target.closest('.dot')){$('hover').textContent='';$('detail').hidden=false}};
-function locate(t,where='songs'){if(t&&!inMode(t))setLibrary('all');if(!available(t))return say('Restore this item in History first');const s=owner.get(t.id);if(!results.includes(s)){resetFilters();renderRows()}select(s,t);view(where);reveal(s);$('history').hidden=true}
+function locate(t,where='songs'){if(t?.unavailable)return say('No active Suno audio · see Lyrics only');if(t&&!inMode(t))setLibrary('all');if(!available(t))return say('Restore this item in History first');const s=owner.get(t.id);if(!results.includes(s)){resetFilters();renderRows()}select(s,t);view(where);reveal(s);$('history').hidden=true}
 function queue(){return ordered(results.flatMap(takes)).filter(match)}
 function step(list,start,delta){if(!list.length)return;let i=list.indexOf(start);return list[i<0?(delta>0?0:list.length-1):(i+delta+list.length)%list.length]}
 $('nextBlank').onclick=()=>{const list=ordered(results.flatMap(takes)),start=list.indexOf(focusTake());for(let i=1;i<=list.length;i++){const t=list[(start+i)%list.length];if(t.score===null){locate(t);return}}};
@@ -245,18 +295,18 @@ $('desk').addEventListener('focusout',e=>{
 $('desk').addEventListener('input',e=>{if(e.target.matches('.num,.meter'))edit(e.target)});
 function benchPanel(){const t=focusTake(),ts=takes(current);$('benchCount').textContent=t?`${t.label} / ${ver(t).label}`:'No take';const body=$('benchBody');
  if(!current){body.innerHTML='<div class="blank">Restore songs from History.</div>';return}
- body.innerHTML=`<div class="row spread"><div id="identity" class="cut">${esc(current.title)}</div><div class="row"><button id="prevSong" title="Previous filtered song">↑</button><button id="nextSong" title="Next filtered song">↓</button></div></div>`+(t?`<div class="row spread subtitle"><span id="rated"></span><span>${esc(ver(t).writer)} · ${esc(alive(ver(t))?ver(t).label:'text retired')}</span></div><div class="row transport"><button id="prevTake" title="Previous matching take">‹ Take</button><button id="audition" class="hot"></button><button id="nextTake" title="Next matching take">Take ›</button></div><div id="meters">${metrics.map((m,i)=>`<div class="scaleRow"><label for="range${i}">${m}${i?' '+ +(weights[i-1]/total(weights)*100).toFixed(1)+'%':''}</label><input class="meter" ${i?'':'disabled'} id="range${i}" type="range" data-index="${i}" data-song="${current.id}" min="0" max="100" step="1">${number(t,i,current,false)}</div>`).join('')}</div><div class="benchfoot row rule"><button id="setA">Set A</button><button id="setB">Set B</button><button id="readText">Lyrics ↗</button><span class="grow"></span><button class="danger" id="retireTake">Retire ${esc(t.label)}</button></div><label>Take notes<textarea id="takeNote" rows="2" placeholder="Add a note for this take"></textarea></label><small id="songNote"></small>`:'<div class="blank">No active takes. Recover in History.</div>');
+ body.innerHTML=`<div class="row spread"><div id="identity" class="cut">${esc(current.title)}</div><div class="row"><button id="prevSong" title="Previous filtered song">↑</button><button id="nextSong" title="Next filtered song">↓</button></div></div>`+(t?`<div class="row spread subtitle"><span id="rated"></span><span>${esc(ver(t).writer)} · ${esc(alive(ver(t))?ver(t).label:'text retired')}</span></div><div class="row transport"><button id="prevTake" title="Previous matching take">‹ Take</button><button id="audition" class="hot"></button><button id="nextTake" title="Next matching take">Take ›</button></div><div id="meters">${metrics.map((m,i)=>`<div class="scaleRow"><label for="range${i}">${m}${i?' '+ +(weights[i-1]/total(weights)*100).toFixed(1)+'%':''}</label><input class="meter" ${i?'':'disabled'} id="range${i}" type="range" data-index="${i}" data-song="${current.id}" min="0" max="100" step="1">${number(t,i,current,false)}</div>`).join('')}</div><div class="benchfoot row rule"><button id="setA">Set A</button><button id="setB">Set B</button><button id="readText">Lyrics ↗</button><button id="directSuno" title="Open this exact take on Suno if the player fails">Song ↗</button><span class="grow"></span><button class="danger" id="retireTake" title="Remove from rating only. Restore from History.">Retire ${esc(t.label)}</button></div><label>Take notes<textarea id="takeNote" rows="2" placeholder="Add a note for this take"></textarea></label><small id="songNote"></small>`:'<div class="blank">No active takes. Recover in History.</div>');
  for(const [id,d] of [['prevSong',-1],['nextSong',1]]){$(id).disabled=!results.length;$(id).onclick=()=>{const s=step(results,current,d);if(!s)return;select(s);reveal(s)}}if(!t)return;
  for(const [id,d] of [['prevTake',-1],['nextTake',1]]){$(id).disabled=!queue().length;$(id).onclick=()=>{const x=step(queue(),t,d);if(!x)return;const s=owner.get(x.id);select(s,x);reveal(s)}}
  $('takeNote').value=t.note??'';$('takeNote').oninput=e=>{t.note=e.target.value;saveEdit(t)};
  $('songNote').textContent=current.note||'';
- $('audition').onclick=e=>openSuno(t,e.currentTarget);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
+ $('directSuno').onclick=()=>{window.open('https://suno.com/song/'+encodeURIComponent(t.stem),'_blank','noopener,noreferrer')};$('audition').onclick=e=>openSuno(t,e.currentTarget);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
 function syncBench(skip){const t=focusTake();if(!t||!$('meters'))return;$('rated').textContent=`${t.label} · ${rate(t)} · ${source(t)} · ${t.createdAt?.slice(0,10)||"Undated"}`;
  all('.scaleRow',$('meters')).forEach((r,i)=>{const n=t[keys[i]],slider=r.querySelector('.meter'),num=r.querySelector('.num');r.classList.toggle('missing',n===null);if(num!==skip)num.value=n??'';if(slider!==skip)slider.value=n??0;slider.style.setProperty('--pct',(n??0)+'%');slider.style.setProperty('--rail',i?'var(--ice)':tone(n));num.style.setProperty('--c',tone(n));slider.setAttribute('aria-valuetext',n===null?'Blank':String(n))})}
 $('benchBody').addEventListener('focusin',e=>{if(e.target.matches('.num'))e.target.select()});
 $('benchBody').addEventListener('click',e=>{const el=e.target;if(el.matches('.meter')&&focusTake()[keys[el.dataset.index]]===null)edit(el)});
 function mapPanel(){const s=current,t=focusTake(),ts=takes(s);$('mapCount').textContent=`${versions(s).length}V · ${ts.length}T`;
- $('mapBody').innerHTML=s?`<div class="mapLegend row spread"><b class="cut">${esc(s.title)}</b><small>${ts.length-blank(s)} rated · ${ts.length} takes</small></div><div class="row spread dim"><span>Version → lyrics</span><span>Take · overall</span></div><div>${s.versions.filter(v=>mode==='all'||ts.some(t=>t.vid===v.id)).map(v=>{const linked=ts.filter(x=>x.vid===v.id);return !alive(v)&&!linked.length?'':`<div class="mapline ${!alive(v)?'off':''} ${t?.vid===v.id?'attached':''}"><button class="version ${v===lyric?'ice':''}" data-ver="${v.id}" title="${alive(v)?'Read lyrics':'Retired text · view linked copy'}">${esc(v.label)} <small>${esc(alive(v)?v.writer:'retired')}</small></button><div class="takes">${linked.map(x=>`<button class="take ${x===t?'active':''}" data-map="${x.id}" title="${esc(dotTitle(x))}" style="--c:${tone(x.score)}"><i class="bead"></i>${esc(x.label)}<b>${x.score??'··'}</b></button>`).join('')||'<small>No active takes</small>'}</div></div>`}).join('')}</div>`:'<div class="blank">No active song</div>'}
+ $('mapBody').innerHTML=s?`<div class="mapLegend row spread"><b class="cut">${esc(s.title)}</b><small>${ts.length-blank(s)} rated · ${ts.length} takes</small></div><div class="row spread dim"><span>Version → lyrics</span><span>Take · overall</span></div><div>${s.versions.filter(v=>ts.some(t=>t.vid===v.id)).map(v=>{const linked=ts.filter(x=>x.vid===v.id);return !alive(v)&&!linked.length?'':`<div class="mapline ${!alive(v)?'off':''} ${t?.vid===v.id?'attached':''}"><button class="version ${v===lyric?'ice':''}" data-ver="${v.id}" title="${alive(v)?'Read lyrics':'Retired text · view linked copy'}">${esc(v.label)} <small>${esc(alive(v)?v.writer:'retired')}</small></button><div class="takes">${linked.map(x=>`<button class="take ${x===t?'active':''}" data-map="${x.id}" title="${esc(dotTitle(x))}" style="--c:${tone(x.score)}"><i class="bead"></i>${esc(x.label)}<b>${x.score??'··'}</b></button>`).join('')||'<small>No active takes</small>'}</div></div>`}).join('')}</div>`:'<div class="blank">No active song</div>'}
 $('mapBody').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.map){select(current,byTake.get(b.dataset.map));view('bench')}else{showVersion(byVer.get(b.dataset.ver));view('words')}};
 const labels=['Keep / favourite','Revisit','Rewrite','Alternate / idea','Emotionally heavy'],inks=['#70dc93','#f4d360','#ff8383','#79b8ff','#cb9aff'];let pen=0,pending=[],editingLabels=false,penMode='word',stroke=null;
 const wc=l=>String(lyric?.lines[l]??'').split(/\s+/).filter(Boolean).length;
@@ -319,7 +369,7 @@ function duelPanel(){const [a,b]=pair;const valid=pair.every(available);$('duelC
  $('swap').onclick=()=>{pair.reverse();duelPanel()};$('twin').onclick=()=>{const t=focusTake();if(!t)return say('Select an active take first');const other=takes(current).filter(x=>x!==t&&x.vid===t.vid).sort((a,b)=>(b.score??-1)-(a.score??-1))[0];if(!other)return say('No other active take uses '+ver(t).label);pair=[t,other];duelPanel();say('Same lyrics · '+t.label+' vs '+other.label)};playerUI()}
 $('duelBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.inspect!==undefined)locate(pair[+b.dataset.inspect],'bench');if(b.dataset.switch!==undefined)openSuno(pair[+b.dataset.switch],b)});
 function work(){benchPanel();mapPanel();wordsPanel();duelPanel()}
-function refresh(){for(const s of songs)ensure(s);if(!alive(current))current=filtered()[0]||songs.find(alive);if(!lyric||owner.get(lyric.id)!==current||(!alive(lyric)&&lyric!==ver(focusTake()))){lyric=versions(current).find(v=>v===ver(focusTake()))||versions(current)[0];compare=null;pending=[]}renderRows();work();historyPanel();playerUI()}
+function refresh(){for(const s of songs)ensure(s);if(!alive(current)||!takes(current).length)current=filtered()[0]||songs.find(s=>alive(s)&&takes(s).length);if(!lyric||owner.get(lyric.id)!==current||!takes(current).some(t=>t.vid===lyric.id)||(!alive(lyric)&&lyric!==ver(focusTake()))){lyric=versions(current).find(v=>v===ver(focusTake()))||versions(current)[0];compare=null;pending=[]}renderRows();work();historyPanel();playerUI()}
 const redos=[];
 function pushChange(label,undo,ids=[],redo){changes.push({label,undo,ids,redo,all:ids.slice(),archive:ids.length>0});redos.length=0;undoUI();historyPanel()}
 function undoUI(){const c=changes.at(-1),d=redos.at(-1);$('undo').disabled=!c;$('undo').title=c?'Undo '+c.label+' (Ctrl/Cmd+Z)':'Nothing to undo';$('redo').disabled=!d;$('redo').title=d?'Redo '+d.label+' (Ctrl/Cmd+Shift+Z)':'Nothing to redo'}
@@ -345,7 +395,7 @@ function openSuno(t,button){
  const r=button.getBoundingClientRect();
  const left=Math.round(window.screenX+r.left-35),top=Math.round(window.screenY+window.outerHeight-window.innerHeight+r.top-70);
  if(!sunoWindow||sunoWindow.closed){
-  sunoWindow=window.open('about:blank','_blank',`popup,width=440,height=190,left=${left},top=${top}`);
+  sunoWindow=window.open('about:blank','_blank',`popup,width=460,height=232,left=${left},top=${top}`);
   if(!sunoWindow){$('sunoFallback').href=url;$('sunoFallback').hidden=false;return say('Popup blocked. Use Open Suno in the header.')}
   sunoWindow.opener=null;
  }
@@ -353,10 +403,21 @@ function openSuno(t,button){
  const doc=sunoWindow.document;
  doc.title=slotName(t)+' · Suno';
  doc.body.style.cssText='margin:0;background:#090b16;overflow:hidden';
- const frame=doc.createElement('iframe');
- frame.title=doc.title;frame.allow='autoplay; encrypted-media; fullscreen';
- frame.style.cssText='display:block;width:100vw;height:100vh;border:0';
- frame.src=url;doc.body.replaceChildren(frame);
+ const bar=doc.createElement('div'),hint=doc.createElement('span'),retry=doc.createElement('button'),link=doc.createElement('a');
+ bar.style.cssText='display:flex;align-items:center;gap:10px;padding:0 10px;height:42px;background:#121e38;color:#d8eaff;font:13px system-ui';
+ hint.style.flex='1';link.target='_blank';link.rel='noopener noreferrer';link.href='https://suno.com/song/'+encodeURIComponent(t.stem);
+ link.textContent='Open song ↗';link.style.color='#9ccaff';retry.textContent='Retry';retry.style.cssText='background:#243f71;color:white;border:1px solid #608cd4;border-radius:5px;padding:5px 9px;cursor:pointer';
+ bar.append(hint,retry,link);
+ function load(){
+  const frame=doc.createElement('iframe');frame.title=doc.title;frame.allow='autoplay; encrypted-media; fullscreen';
+  frame.style.cssText='display:block;width:100vw;height:calc(100vh - 42px);border:0';
+  hint.textContent='Loading '+t.label+'…';
+  frame.onload=()=>{if(!frame.isConnected)return;hint.textContent='Let Suno load…';sunoWindow.setTimeout(()=>{if(frame.isConnected){frame.style.pointerEvents='auto';hint.textContent='Press Play · Stuck at 0:00?'}},1700)};
+  // Let the player initialize. Cross-origin load is not proof of playable audio.
+  frame.style.pointerEvents='none';frame.src=url;doc.body.replaceChildren(frame,bar);
+  sunoWindow.setTimeout(()=>{if(frame.isConnected){frame.style.pointerEvents='auto';hint.textContent='Press Play · Stuck at 0:00?'}},6500);
+ }
+ retry.onclick=load;load();
  sunoWindow.focus();
 }
 function playerUI(){
@@ -401,12 +462,12 @@ function validate(raw){
   }
  }
  const ids=(a,valid)=>list(a)&&new Set(a).size===a.length&&a.every(valid);
- if(d?.version===1&&!Object.hasOwn(d,'albumNames')&&list(d.albums,3))Object.assign(d,{albumNames:albums.slice(0,3),mode:'all',sort:'order'});
+ if(d?.version===1&&!Object.hasOwn(d,'albumNames')&&list(d.albums,3))Object.assign(d,{albumNames:['Classic picks · local copy','Shortlist','Alternates'],mode:'all',sort:'order'});
  const fields=Object.keys(JSON.parse(snapshot()));
  check(d?.version===1&&Object.keys(d).length===fields.length&&fields.every(k=>Object.hasOwn(d,k))&&validWeights(d.weights));
  check(list(d.labels,5)&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34));
  check(int(d.pen,-1,4)&&['word','bars'].includes(d.penMode));
- check(ids(d.retired,record)&&['all','vocals','inst'].includes(d.mode)&&[...$('sort').options].some(o=>o.value===d.sort)&&list(d.albumNames)&&d.albumNames.length>=3&&d.albumNames.every(a=>typeof a==='string'&&a.trim()&&a.length<=60)&&int(d.album,0,d.albumNames.length-1)&&list(d.albums,d.albumNames.length)&&d.albums.every(a=>ids(a,id=>bySong.has(id))));
+ check(ids(d.retired,record)&&['all','vocals','inst'].includes(d.mode)&&[...$('sort').options].some(o=>o.value===d.sort)&&list(d.albumNames)&&d.albumNames.length>=1&&d.albumNames.every(a=>typeof a==='string'&&a.trim()&&a.length<=60)&&int(d.album,0,d.albumNames.length-1)&&list(d.albums,d.albumNames.length)&&d.albums.every(a=>ids(a,id=>bySong.has(id))));
  check(list(d.pair,2)&&d.pair.every(id=>byTake.has(id))&&(d.last===null||byTake.has(d.last)));
  check((d.song===null||bySong.has(d.song))&&(d.lyric===null||byVer.has(d.lyric)&&owner.get(d.lyric).id===d.song));
  entries(d.targets,id=>bySong.has(id),(id,v)=>check(byTake.has(v)&&owner.get(v).id===id));
@@ -480,7 +541,8 @@ if(saved)install(saved);else refresh();
 const catalogInfo=window.DeskCatalog;
 function listLibrary(){
  const query=$('findRecord').value.trim().toLowerCase(),kind=$('libKind').value,results=$('recordList');
- const rows=catalogInfo.all.filter(s=>(kind==='all'||(s.takes.length?'with':s.linked?'lyrics':'other')===kind)&&(!query||[s.title,...s.takes.map(t=>t.sourceTitle)].some(x=>x.toLowerCase().includes(query))));
+ const orphan=v=>!v.placeholder&&v.lines.some(x=>x.trim())&&!owner.get(v.id)?.takes.some(t=>alive(t)&&t.vid===v.id);
+ const rows=catalogInfo.all.filter(s=>(kind==='all'||(kind==='lyrics'?s.versions.some(orphan):(s.takes.length?'with':s.linked?'lyrics':'other')===kind))&&(!query||[s.title,...s.takes.map(t=>t.sourceTitle)].some(x=>x.toLowerCase().includes(query))));
  $('found').textContent=rows.length+' matches';results.replaceChildren();
  function add(parent,name,txt){const el=document.createElement(name);el.textContent=txt;parent.append(el);return el}
  const legacy=(catalogInfo.legacy||[]).filter(v=>(kind==='legacy'||kind==='all')&&(!query||[v.title,v.lyric,v.stem,v.record.note].some(x=>String(x||'').toLowerCase().includes(query))));
@@ -496,16 +558,17 @@ function listLibrary(){
    const detail=add(cell,'details','');add(detail,'summary','Original fields');add(detail,'pre',JSON.stringify(r,null,2));
   }
  }
- for(const s of rows){const art=add(results,'article',''),cell=add(art,'div','');add(cell,'b',s.title);add(cell,'small',[s.takes.length+' takes',s.linked+' lyric versions',s.decision.status,s.decision.next,s.note].filter(Boolean).join(' · '));
- if(s.linked){const box=add(cell,'details','');add(box,'summary','Lyric versions');box.ontoggle=()=>{if(!box.open||box.childElementCount>1)return;for(const v of s.versions.filter(v=>!v.placeholder)){const det=add(box,'details','');add(det,'summary',[v.label,v.writer,v.description].filter(Boolean).join(' · '));add(det,'pre',v.lines.join('\n'));if(v.classicScore!=null)add(det,'small','Classic lyric score: '+v.classicScore);if(v.note)add(det,'small',v.note)}}}
- if(s.takes.length){const takeBox=add(cell,'details','');add(takeBox,'summary','Takes and Classic ratings');takeBox.ontoggle=()=>{if(!takeBox.open||takeBox.childElementCount>1)return;for(const t of s.takes){const d=add(takeBox,'div',''),r=t.priorData;
- const btn=add(d,'button',t.label+' · '+(prior.get(t.id)??'Unrated'));btn.disabled=!available(t);btn.onclick=()=>{$('library').close();locate(t,'bench')};add(d,'small',[t.sourceTitle,t.type,t.writer,t.voice===false?'Not personal voice':'',t.picks.join(' / '),t.classicDecision.outcome,t.classicDecision.notes,t.stem===s.decision.chosen?'Chosen take':'',...['score','mark:rate-lyrics','mark:rate-chorus','mark:rate-sound','mark:rate-true','mark:rate-best','mark:rate-missed','readiness','note'].filter(k=>['string','number'].includes(typeof r[k])).map(k=>k.replace('mark:rate-','')+': '+r[k])].filter(Boolean).join(' · '))}};
+ for(const s of rows){const art=add(results,'article',''),cell=add(art,'div','');add(cell,'b',s.title);if(kind==='lyrics')add(cell,'small',s.versions.filter(orphan).length+' lyric versions without active audio');else add(cell,'small',[s.takes.length+' takes',s.linked+' lyric versions',s.decision.status,s.decision.next,s.note].filter(Boolean).join(' · '));
+ if(s.linked){const box=add(cell,'details','');add(box,'summary','Lyric versions');box.ontoggle=()=>{if(!box.open||box.childElementCount>1)return;for(const v of s.versions.filter(v=>!v.placeholder&&(kind!=='lyrics'||orphan(v)))){const det=add(box,'details','');add(det,'summary',[v.label,v.writer,v.description].filter(Boolean).join(' · '));add(det,'pre',v.lines.join('\n'));if(v.classicScore!=null)add(det,'small','Classic lyric score: '+v.classicScore);if(v.note)add(det,'small',v.note)}}}
+ if(kind!=='lyrics'&&s.takes.length){const takeBox=add(cell,'details','');add(takeBox,'summary','Takes and Classic ratings');takeBox.ontoggle=()=>{if(!takeBox.open||takeBox.childElementCount>1)return;for(const t of s.takes){const d=add(takeBox,'div',''),r=t.priorData;
+ const btn=add(d,'button',t.label+' · '+(t.unavailable?'No audio':prior.get(t.id)??'Unrated'));btn.disabled=!available(t);btn.onclick=()=>{$('library').close();locate(t,'bench')};add(d,'small',[t.sourceTitle,t.type,t.writer,t.voice===false?'Not personal voice':'',t.picks.join(' / '),t.classicDecision.outcome,t.classicDecision.notes,t.stem===s.decision.chosen?'Chosen take':'',...['score','mark:rate-lyrics','mark:rate-chorus','mark:rate-sound','mark:rate-true','mark:rate-best','mark:rate-missed','readiness','note'].filter(k=>['string','number'].includes(typeof r[k])).map(k=>k.replace('mark:rate-','')+': '+r[k])].filter(Boolean).join(' · '))}};
  const t=getTarget(s);if(available(t)){const btn=add(art,'button','Desk');btn.onclick=()=>{$('library').close();locate(t)}}}
  add(art,'a','Classic').href=s.classic;
  }
  results.scrollTop=0;
 }
-$('openLibrary').onclick=()=>{const d=catalogInfo;$('tally').textContent=`${d.all.length} catalog entries · ${d.byId.size} takes · ${d.versionCount} lyric versions · ${d.prior} prior scores · ${d.anchors} valid marks · ${d.albums.length} Classic albums · ${d.sessionCount} saved collections. `+(d.removed.size?`${d.removed.size} previously removed. `:'')+(d.missing.size?`${d.missing.size} unlinked Classic audio records below. `:'')+(d.unmatched?`${d.unmatched} out-of-date marks remain in Classic. `:'')+(d.errors.length?'Could not read: '+d.errors.join(', '):'');listLibrary();$('library').showModal()};
+$('lyricsOnly').onclick=()=>{$('openLibrary').click();$('libKind').value='lyrics';$('findRecord').value='';listLibrary()};
+$('openLibrary').onclick=()=>{$('libKind').value='all';const d=catalogInfo;$('tally').textContent=`${d.all.length} catalog entries · ${d.byId.size} takes · ${d.versionCount} lyric versions · ${d.prior} prior scores · ${d.anchors} valid marks · ${d.albums.length} Classic albums · ${d.sessionCount} saved collections. `+(d.removed.size?`${d.removed.size} previously removed. `:'')+(d.missing.size?`${d.missing.size} unlinked Classic audio records below. `:'')+(d.unmatched?`${d.unmatched} out-of-date marks remain in Classic. `:'')+(d.errors.length?'Could not read: '+d.errors.join(', '):'');listLibrary();$('library').showModal()};
 $('closeLibrary').onclick=()=>$('library').close();$('findRecord').oninput=listLibrary;$('libKind').onchange=listLibrary;
 if(catalogInfo.errors.length)say('Some Classic data is unavailable. Check Library.');
 if(catalogInfo.asked&&!catalogInfo.wanted){const s=songs.find(s=>s.source===catalogInfo.asked);if(s&&available(getTarget(s)))locate(getTarget(s))}

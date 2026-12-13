@@ -11,6 +11,7 @@ window.DeskCatalog=(()=>{
  let lyrics=read('album');try{lyrics=StudioStores.migrateLyric(lyrics,m.lyricBySlug)}catch{errors.push('lyric migration')}
  const custom=Object.fromEntries(Object.entries(obj(lyrics.custom)).map(([k,v])=>[k,arr(v).filter(x=>typeof x?.stem==='string')]));
  const key=(kind,x)=>kind+Array.from(new TextEncoder().encode(x),n=>n.toString(16).padStart(2,'0')).join('');
+ const clips=new Map(arr(st.clips).map(c=>[c.id,c]));
  const all=[],catalog=[],marks=new Map(),byId=new Map(),missing=new Set(Object.keys(obj(audio.ratings))),removed=new Set();
  const albums=Object.entries(obj(planner.albums)).filter(([,a])=>a&&typeof a==='object').map(([id,a])=>({id,name:str(a.name)||'Album',order:new Set(arr(a.order)),cut:new Set(arr(a.cut))}));
  let prior=0,anchors=0,unmatched=0,versionCount=0;
@@ -32,7 +33,9 @@ window.DeskCatalog=(()=>{
    const rating=Number.isFinite(r.score)&&r.score>=0&&r.score<=100?r.score:null;
    missing.delete(stem);if(rating!==null)prior++;
    const picks=albums.filter(a=>a.order.has(stem)).map(a=>a.name);if(picks.length)item.album=true;
-   const row={id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
+   // Keep original IDs available for saved scores even when the catalog retires audio.
+   const clip=clips.get(stem),unavailable=!clip||!!clip.trashed||!(Number(clip.duration)>0);
+   const row={unavailable,id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
    item.takes.push(row);byId.set(row.id,row);
   }
   all.push(item);if(item.takes.length)catalog.push(item);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Rating cleanup and card layout | Switchboard (GPT-6.3 Astra)
+
+`studio/blue-libraries` from `5a9ac2f`. Guarded Desk against missing, trashed and nonpositive-duration catalog clips without dropping saved IDs. Separated lyric versions with no active take. Added player startup delay, Retry, direct links, desktop card visibility, right-side lyrics, three-card middle stack, and local album rename/delete. Updated docs, tests and cache. No catalog or Suno writes. Live inventory matched all 533 IDs; observed both reported examples advancing in muted Chrome using official embeds. Isolated Desk/Tracker browser tests, active parity, widgets and eight Python sync tests passed. Private companion comparison not run (workspace source check blocked); used the supplied handoff rules. Next: publish with approval already given and verify Pages.
+
 ## 2026-12-12 | Desk published | Switchboard (GPT-6.3 Astra)
 
 Scatta approved publication. Verified origin/main at `4360a81` and byte-matched the live GitHub Pages Desk HTML, desk.js, catalog-bridge.js and service-worker.js to that commit. Signed-in Suno playback and autoplay remain unverified.

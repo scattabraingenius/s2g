@@ -61,21 +61,37 @@ with sync_playwright() as pw:
     def drag(q,x,y):
         b=box(q);cx=b['x']+b['width']/2;cy=b['y']+b['height']/2
         p.mouse.move(cx,cy);p.mouse.down();p.mouse.move(cx+x,cy+y,steps=5);p.mouse.up()
-    first=box('#words')['width'];second=box('#songs')['height']
-    drag('.vertical[data-index="0"]',-88,0)
-    drag('#middle .horizontal',0,48)
-    drag('#right .horizontal',0,-40)
-    assert abs(box('#words')['width']-first+88)<3 and abs(box('#songs')['height']-second-48)<3
+    assert box('#words')['x']>box('#bench')['x']>box('#songs')['x']
+    assert box('#bench')['y']<box('#map')['y']<box('#duel')['y']
+    first=box('#words')['width'];second=box('#bench')['height']
+    drag('.vertical[data-index="1"]',45,0)
+    drag('#middle .horizontal[data-index="0"]',0,24)
+    drag('#middle .horizontal[data-index="1"]',0,-15)
+    assert abs(box('#words')['width']-first+45)<3 and abs(box('#bench')['height']-second-24)<3
+    L('[data-tab="duel"]').click();assert not box('#duel') and box('#map')
     p.reload();opened()
-    assert abs(box('#words')['width']-first+88)<3 and abs(box('#songs')['height']-second-48)<3
-    assert E("!zoom&&order[0]==='words'&&defaults.every(id=>$(id).offsetHeight>0)")
+    assert not box('#duel') and E('fullLyrics')
+    L('[data-tab="duel"]').click()
+    assert abs(box('#words')['width']-first+45)<3 and abs(box('#bench')['height']-second-24)<3
+    for card in ['words','bench','map','songs']:
+        L('[data-tab="'+card+'"]').click();assert not box('#'+card)
+    assert box('#duel')['width']>1390
+    for card in ['words','bench','map','songs']:L('[data-tab="'+card+'"]').click()
     p.set_viewport_size({'width':1024,'height':810})
-    assert box('#words') and box('#bench') and box('#songs') and not box('#right')
-    L('[data-tab="duel"]').click();assert box('#words') and box('#duel')
-    L('[data-tool="column"]').click();assert E("order[0]==='songs'")
+    assert box('#words') and box('#bench') and box('#songs') and box('#duel')
+    L('[data-tool="column"]').click();assert E("order[0]==='songs'&&!fullLyrics")
+    p.set_viewport_size({'width':390,'height':810})
+    L('[data-tab="words"]').click();assert box('#words') and not box('#songs')
     p.set_viewport_size({'width':1440,'height':900})
     L('#layout').click();assert E('JSON.stringify(sizes)===JSON.stringify(initialSizes())')
-    print('Full column, drag, persistence, compact switching, restore and reset passed')
+    print('Right lyrics, 3-card stack, tabs, resize, restore and phone passed')
+    assert E('results.every(s=>takes(s).length&&versions(s).every(v=>takes(s).some(t=>t.vid===v.id)))')
+    assert E("queue().length===byTake.size")
+    assert E("()=>{const s=current,old=focusTake();s.takes.forEach(x=>x.unavailable=true);refresh();const ok=!results.includes(s)&&!queue().includes(old)&&current!==s&&!available(old)&&!!byTake.get(old.id);s.takes.forEach(x=>x.unavailable=false);refresh();select(s,old);return ok}")
+    L('#lyricsOnly').click()
+    assert E("$('libKind').value==='lyrics'&&!$('recordList').querySelector('button')")
+    print('Lyrics-only groups',L('#found').inner_text(),E('DeskCatalog.all.filter(s=>!s.takes.length&&s.linked).length'))
+    L('#closeLibrary').click()
     assert E('new Set([...document.querySelectorAll(".headings span")].map(e=>e.offsetTop)).size')==1
     old=E(r"""()=>{
       const t=focusTake(),v=ver(t),text=v.lines.join('\n'),quote=text.slice(0,4);
@@ -130,7 +146,14 @@ with sync_playwright() as pw:
         p.wait_for_timeout(25)
     print("Popup requests and windows",len(calls),len(ctx.pages))
     assert len(calls)==4 and len(ctx.pages)==2
-    ctx.pages[-1].close()
+    popup=ctx.pages[-1]
+    assert popup.locator('a').get_attribute('href')==calls[-1].replace('/embed/','/song/')
+    popup.get_by_text('Retry').click()
+    for _ in range(80):
+        if len(calls)==5:break
+        p.wait_for_timeout(25)
+    assert len(calls)==5 and calls[-1]==calls[-2]
+    popup.close()
     p.bring_to_front()
     E('window.open=()=>null')
     L('#audition').click()
@@ -150,6 +173,14 @@ with sync_playwright() as pw:
     p.reload();opened()
     assert E("albums[album]==='Blue test'&&picked(current)&&mode==='vocals'&&$('sort').value==='new'&&!blocked")
     assert E('pairs=>pairs.every(([k,v])=>localStorage.getItem(k)===v)',old)
+    oldData=E('[JSON.parse(snapshot()).ratings,JSON.parse(snapshot()).notes,JSON.parse(snapshot()).albums.slice(0,-1)]')
+    p.once('dialog',lambda d:d.accept('Changed name'))
+    L('#renameAlbum').click();assert E("albums[album]==='Changed name'&&picked(current)")
+    p.once('dialog',lambda d:d.dismiss());L('#deleteAlbum').click();assert E("albums[album]==='Changed name'")
+    p.once('dialog',lambda d:d.accept());L('#deleteAlbum').click();p.reload();opened()
+    assert E("!albums.includes('Changed name')&&!blocked")
+    assert oldData==E('[JSON.parse(snapshot()).ratings,JSON.parse(snapshot()).notes,JSON.parse(snapshot()).albums]')
+    print('Album cancel, rename, delete and preservation passed')
     print('Classic copy, weighted ratings, Tab, undo, restore, Suno URL and reload passed')
     p.goto(url+'tracker/');opened()
     assert E("localStorage.getItem('s2g.tracker.v1.'+s2gOwner.scope)") is None

@@ -513,8 +513,13 @@ body:has(.zoom) #top{grid-template-rows:42px}
  .tools [data-tool=column]{display:inline-flex;width:auto;color:#a9d2ff;border:1px solid #4165a5;background:#17294b;padding:0 5px;font-size:11px;white-space:nowrap}
  #words .cap .pill{flex-shrink:1;overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap}
 }
-@media(min-width:811px) and (max-width:1260px){main:not(.zoom) .vertical[data-index="1"]{display:none}}
+#desk .rail.empty,#parked{display:none!important}
+@media(min-width:811px){#tabs button:not(.on){opacity:.67;text-decoration:line-through}#tabs button.on{background:#182849}}
+@container(max-width:370px){#words .cap .pill{display:none}}
+
 @media(min-width:1261px){main:not(.zoom){grid-template-columns:var(--split-wide)}}
+#lyricsOnly{color:#bec8ed} .benchfoot{flex-wrap:wrap}
+@container(max-width:530px){.libraryModes button{padding:4px 6px}#newAlbum{margin-left:0}}
 </style>
 <style>
 html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
@@ -540,7 +545,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
  <input hidden id="upload" type="file" accept=".json,application/json">
  <p id="report" role="status"></p>
 </dialog>
-<main id="desk"><div class="slot"></div><div class="rail visible" id="middle"><div class="slot"></div><div class="slot"></div></div><div class="rail" id="right"><div class="slot"></div><div class="slot"></div></div></main>
+<div id="parked" hidden></div><main id="desk"><div class="rail" id="left"><div class="slot"></div></div><div class="rail visible" id="middle"><div class="slot"></div><div class="slot"></div></div><div class="rail" id="right"><div class="slot"></div><div class="slot"></div></div></main>
 <aside id="history" hidden></aside><div id="toast" role="status" hidden></div>
 
 <dialog id="library" aria-label="All Studio records"><div class="row spread"><h2>Studio library</h2><button id="closeLibrary">Close</button></div>
