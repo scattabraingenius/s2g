@@ -2,7 +2,7 @@
 'use strict';
 window.DeskCatalog=(()=>{
  if(!window.s2gOwner?.ok()||window.top!==window.self||new URLSearchParams(location.search).has('layout'))return null;
- const errors=[],own=(o,k)=>Object.hasOwn(o||{},k)?o[k]:undefined, obj=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:{}, str=x=>typeof x==='string'?x:'', arr=x=>Array.isArray(x)?x:[];
+ const errors=[],own=(o,k)=>Object.hasOwn(o||{},k)?o[k]:undefined, obj=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:{}, str=x=>typeof x==='string'?x:'', arr=x=>Array.isArray(x)?x:[], dur=x=>{if(typeof x==='boolean'||x==null||x==='')return null;const n=Number(x);return Number.isFinite(n)&&n>0?n:null};
  function read(k){try{const raw=localStorage.getItem('grind.'+k+'.v1');if(!raw)return {};const o=JSON.parse(raw);if(obj(o)!==o)throw Error();if(o._sync?.owner && o._sync.owner!==s2gOwner.uid){errors.push(k+' (account mismatch)');return {}}return o}catch{errors.push(k);return {}}}
  const audio=read('audio'),planner=read('planner'),studio=read('studio'),outcomes=read('outcomes');
  const ls=window.LYRIC_SONGS,ts=window.TAKE_SONGS,st=window.STUDIO;
@@ -54,7 +54,8 @@ window.DeskCatalog=(()=>{
    const picks=albums.filter(a=>a.order.has(stem)).map(a=>a.name);if(picks.length)item.album=true;
    // Keep original IDs available for saved scores even when the catalog retires audio.
    const clip=clips.get(stem),unavailable=!clip||!!clip.trashed||!(Number(clip.duration)>0);
-   const row={unavailable,id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
+   const duration=dur(clip?.id===stem?clip.duration:null)??dur(t.stem===stem?t.duration:null);
+   const row={unavailable,id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),duration,score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
    credit(row,clip);item.takes.push(row);byId.set(row.id,row);
   }
   creditVersions(item);all.push(item);if(item.takes.length)catalog.push(item);

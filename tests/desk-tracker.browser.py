@@ -52,6 +52,49 @@ with sync_playwright() as pw:
     p.goto(url+'studio/desk/');opened()
     assert E('DeskCatalog.byId.size===TAKE_SONGS.length && !DeskCatalog.errors.length && !DeskCatalog.missing.size')
     assert E('TAKE_SONGS.every(t=>byTake.has("t"+t.slug))')
+    # Match each visible take to its own clip, even among same-title siblings.
+    runtimes=E(r"""()=>{
+      const clips=new Map(STUDIO.clips.map(c=>[c.id,c.duration])), rows=[];
+      for(const s of DeskCatalog.all){
+        const t=takes(s)[0]; if(!t)continue;
+        select(s,t);
+        for(const b of document.querySelectorAll('#mapBody [data-map]')){
+          const x=byTake.get(b.dataset.map);
+          rows.push([x.stem,clips.get(x.stem),b.textContent]);
+        }
+      }
+      return rows
+    }""")
+    assert len(set(x[0] for x in runtimes))==len(runtimes)==E('byTake.size')
+    for stem,seconds,text in runtimes:
+        if seconds and seconds>0:
+            mins,secs=divmod(int(seconds+0.5),60)
+            assert f'{mins}:{secs:02}' in text,(stem,text,seconds)
+    print('Take map runtimes checked against exact clip IDs:',len(runtimes))
+    # Prefer the reported short clip while present; tolerate later catalog changes.
+    short,seconds,_=min((row for row in runtimes if row[1]),key=lambda row:abs(row[1]-46.4))
+    mins,secs=divmod(int(seconds+0.5),60)
+    E("id=>{const x=byTake.get('t'+id);select(owner.get(x.id),x);view('bench')}",short)
+    for w in [1440,390]:
+        p.set_viewport_size({'width':w,'height':900});p.wait_for_timeout(180)
+        for panel in ['bench','map']:
+            E('id=>view(id)',panel);p.wait_for_timeout(120)
+            box=L('#'+panel)
+            assert f'{mins}:{secs:02}' in box.inner_text(),panel
+            assert box.evaluate('b=>b.scrollWidth<=b.clientWidth') and E('document.documentElement.scrollWidth<=innerWidth')
+            if os.getenv('RUNTIME_SHOTS'):box.screenshot(path=os.environ['RUNTIME_SHOTS']+panel+str(w)+'.png')
+    p.set_viewport_size({'width':1440,'height':900});E("view('bench')")
+    print('Short take check:',L('#identity').inner_text(),L('#mapBody [data-map]').all_text_contents())
+    # Selecting a sibling must update the rating panel, not just the highlight.
+    for tile in L('#mapBody [data-map]').all():
+        tid=tile.get_attribute('data-map')
+        tile.click()
+        assert E('focusTake().id')==tid
+        clock=tile.locator('.takeDur').inner_text()
+        assert clock==L('#audition .takeTime').inner_text(),(tid,clock)
+        assert clock==L('.song.current .runtime').inner_text(),(tid,clock)
+    assert E("[0,null,-1,Infinity,NaN].every(n=>runtime(n)==='--:--') && runtime(599.9)==='10:00'")
+    p.reload();opened()
     summary=E(r"""()=>{
       const ts=[...DeskCatalog.byId.values()].filter(t=>t.provenance), clips=new Map(STUDIO.clips.map(c=>[c.id,c.title]));
       for(const t of ts){const m=clips.get(t.stem).trim().match(/v(\d+)_(coldread|mischief)$/i);

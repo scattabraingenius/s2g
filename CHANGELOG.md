@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 | Desk take runtimes | Neon via Antigravity + Switchboard (GPT Astra)
+
+`desk/runtime`: Desk joins Suno duration by exact clip ID and shows m:ss on the selected song row, Workbench, Take map, A/B and Library. Unknown times show --:--. No score or backup schema change. Refreshed offline shell. Local Chrome tests checked 533 map entries, sibling switches, a 46-second take, owner gate, backups and scoring; 390/1440 layouts and unified PWA passed. Next: publish and compare deployed files to the commit.
+
 ## 2026-12-13 | Tracker profiles: Life, Studio, ALL CAPS, Work | Switchboard (Opus 5.5)
 
 Replaced the Home/Work toggle with profiles. Each item belongs to one profile: Life, Studio, ALL CAPS or Work. Home shows Life, Studio and ALL CAPS together. **H** switches between Home and Work, and keys **1–4** show one profile (pressing the same key again returns to Home). The app bar chips do the same thing and show open counts. An item without an explicit profile is filed by its project: Studio/Seeds go to Studio; Hermes/S2G/Runway/Lab/4 Elements go to ALL CAPS; THCE goes to Work; everything else goes to Life. Existing items sort themselves this way, and no synced data is rewritten. The item's profile syncs. The chosen view is per device. Quick add uses the current profile. The drawer's Profile picker moves an item. Chip classes use a `pf-` prefix because `.work` is the page grid. `tests/tracker-spaces-browser.test.cjs` was rewritten and passes 9/9. Also passed: tracker-sync 9/9, desk-tracker browser suite, unified PWA. No overflow at 390, 768 or 1440 px.
