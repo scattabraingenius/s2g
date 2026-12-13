@@ -125,6 +125,7 @@ function buildStoragePayload(){
   };
 }
 let locked=true,lastBytes;
+const sync={store:null,applying:false,timer:0,waiting:false,note:''};
 function saveLocal(){
   if(locked||!s2gOwner.ok())return false;
   if(RESTRICTED_STARTUP){
@@ -133,15 +134,17 @@ function saveLocal(){
   }
   try{
     const json=JSON.stringify(buildStoragePayload());
-    if(window.localStorage.getItem(STORAGE_KEY)!==lastBytes){locked=true;S.storage={ok:false,mode:'error',savedAt:null,error:'Another tab changed the board. Back up these edits and reload. Nothing overwritten.'};return false}
+    if(!sync.store&&window.localStorage.getItem(STORAGE_KEY)!==lastBytes){locked=true;S.storage={ok:false,mode:'error',savedAt:null,error:'Another tab changed the board. Back up these edits and reload. Nothing overwritten.'};return false}
     window.localStorage.setItem(STORAGE_KEY,json);lastBytes=json;
     S.storage={ok:true,mode:S.items.length?'saved':'empty',savedAt:Date.now(),error:''};
+    syncCommit();
     return true;
   }catch(err){
     const msg=(err&&err.name==='QuotaExceededError')
       ?'Local storage is full (QuotaExceededError). Download a backup so changes are not lost.'
       :'Local storage unavailable ('+(err&&err.message?err.message:'write failed')+'). Changes stay in memory only until exported.';
     S.storage={ok:false,mode:'error',savedAt:S.storage.savedAt,error:msg};
+    syncCommit();
     return false;
   }
 }
@@ -957,6 +960,16 @@ function updateStorageUI(){
     if(ban)ban.hidden=true;
   }
 }
+function updateSyncUI(){
+  const pill=$('#sync-pill'),txt=$('#sync-text');if(!pill||!txt)return;
+  pill.className='save-pill';
+  if(!sync.store){pill.classList.add('warn');txt.textContent=sync.note||'This browser only';pill.title='Cloud sync is not running. Changes stay in this browser.';return}
+  const st=sync.store.status(),wait=st.pending?' · '+st.pending+' waiting':'';
+  if(st.cloud==='synced'&&!st.pending){pill.classList.add('ok');txt.textContent='Synced · '+clockShort(st.lastSynced||Date.now());pill.title='Saved to your account. Other signed-in devices update automatically.'}
+  else if(st.cloud==='error'){pill.classList.add('err');txt.textContent='Sync error'+wait;pill.title=(st.error||'Cloud sync failed')+'. Changes are kept on this device and retried.'}
+  else if(st.cloud==='offline'){pill.classList.add('warn');txt.textContent='Offline'+wait;pill.title='Saved on this device. Sends when the connection returns.'}
+  else{txt.textContent='Syncing…'+wait;pill.title='Sending and merging changes.'}
+}
 function focusFirst(sels,scroll){
   for(const s of sels){
     let el=null;
@@ -973,7 +986,7 @@ function updateProjectDatalist(){
 }
 function render(opts){
   opts=opts||{};
-  updateStorageUI();
+  updateStorageUI();updateSyncUI();
   if(RESTRICTED_STARTUP){
     $('#board').hidden=true;
     $('#restricted-view').hidden=false;
@@ -1003,8 +1016,9 @@ function render(opts){
 
   const cb=$('#clear-btn'),ch=$('#clear-hint');
   if(cb&&ch){
-    cb.textContent=S.clearArmed?'Confirm: clear all local items':'Clear all local data';
-    ch.textContent=S.clearArmed?'Click again to permanently clear s2g.tracker.v1 (download a backup first if needed).':'Clear removes all local items from this browser.';
+    const every=!!sync.store;
+    cb.textContent=S.clearArmed?(every?'Confirm: delete every item on all devices':'Confirm: clear all local items'):(every?'Delete all items':'Clear all local data');
+    ch.textContent=S.clearArmed?(every?'Click again to delete every item on every synced device. Undo works until you reload. Download a backup first.':'Click again to permanently clear s2g.tracker.v1 (download a backup first if needed).'):(every?'Deletes all items on every synced device.':'Clear removes all local items from this browser.');
   }
 
   const t=$('#toast');
@@ -1192,6 +1206,79 @@ setInterval(()=>{
   }
 },1000);
 
+/* ---------- cloud sync (Tracker Sync v1) ----------
+   Same engine as The Grind tasks and the Vault (sync/list-sync.js, sync/list-store.js): one record per
+   item and one revision per field, so a change made on one device never overwrites a different change
+   made on another, and nothing is lost offline. Cloud: planners/the-grind-scattabrain-2026/
+   trackerSync/accounts/<uid>. The s2g.tracker.v1.* key stays as this browser's copy and backup source. */
+const SYNC_FIELDS=TRACKED_FIELDS.concat(['createdAt','updatedAt','doneAt','doneOrder','prevState','editedLocally','localFields','log']);
+const SEEDED_KEY='s2g.tracker.sync-seeded.v1.'+s2gOwner.scope;
+function toSync(it){
+  const o={id:it.id};
+  for(const f of SYNC_FIELDS){const v=it[f];if(v!==undefined&&v!==null&&v!==''&&v!==false&&!(Array.isArray(v)&&!v.length))o[f]=v}
+  return o;
+}
+const syncBytes=list=>JSON.stringify(list.map(toSync));
+/* The store's live items as tracker items, keeping this browser's order and its device-only flags. */
+function fromStore(){
+  const raw=sync.store.items().map(r=>{const o={...r};delete o.updated;delete o.created;return o});
+  const v=validatePayload({format:STORAGE_FORMAT,items:raw},{allowOpen:false,allowBackup:true});
+  if(!v.ok){sync.note='Cloud copy unreadable';return null}
+  const old=new Map(S.items.map((it,i)=>[it.id,{it,i}]));
+  for(const it of v.items){const o=old.get(it.id);if(o)it.isNew=!!o.it.isNew}
+  return v.items.sort((a,b)=>{const x=old.get(a.id),y=old.get(b.id);
+    if(x&&y)return x.i-y.i;if(x)return -1;if(y)return 1;return String(a.createdAt).localeCompare(String(b.createdAt))||(a.id<b.id?-1:1)});
+}
+function syncCommit(){
+  if(!sync.store||sync.applying||RESTRICTED_STARTUP)return;
+  const list=S.items.map(toSync);
+  /* An id this browser still holds but the store has deleted can only come from an explicit action here
+     (Undo of a delete or clear, a re-import): S.items is replaced from the store on every cloud update. */
+  const dead=new Set(sync.store.deleted().map(d=>d.id));
+  for(const it of list)if(dead.has(it.id))sync.store.restore(it.id);
+  sync.store.commitList(list);
+}
+function applyRemote(){
+  sync.timer=0;
+  if(!sync.store)return;
+  const ae=document.activeElement;
+  if(ae&&(ae.tagName==='TEXTAREA'||(ae.tagName==='INPUT'&&ae.dataset.field))){sync.waiting=true;updateSyncUI();return}
+  sync.waiting=false;
+  const next=fromStore();
+  if(!next){updateSyncUI();return}
+  if(syncBytes(next)===syncBytes(S.items)){updateSyncUI();return}
+  S.items=next;
+  for(const it of next)if(typeof it.doneOrder==='number'&&it.doneOrder>S.seq)S.seq=it.doneOrder;
+  if(S.drawerId&&!byId(S.drawerId)){S.drawerId=null;setHash('')}
+  if(S.focus&&!byId(S.focus.id))S.focus=null;
+  if(S.pinned&&!byId(S.pinned))S.pinned=null;
+  sync.applying=true;try{saveLocal()}finally{sync.applying=false}
+  render();
+}
+const scheduleRemote=()=>{if(!sync.timer)sync.timer=setTimeout(applyRemote,30)};
+function startSync(){
+  if(RESTRICTED_STARTUP||locked)return;
+  const fb=window.firebase;
+  if(!window.ListStore||!window.ListSync||!fb||typeof fb.database!=='function'){sync.note='Sync unavailable · this browser only';return}
+  let db;try{db=fb.database()}catch(e){sync.note='Sync unavailable · this browser only';return}
+  sync.store=ListStore.create({list:'tracker',label:'Tracker',groups:[['state','doneAt','doneOrder','prevState']]});
+  /* First signed-in visit in this browser: its board joins the shared one. Union only: an item deleted
+     elsewhere is never brought back, and any newer cloud edit wins over this copy. */
+  let seeded=null;try{seeded=localStorage.getItem(SEEDED_KEY)}catch(e){}
+  if(seeded!=='1'){
+    if(S.items.length)sync.store.importLegacy(S.items.map(toSync),{file:true});
+    try{localStorage.setItem(SEEDED_KEY,'1')}catch(e){}
+  }
+  const first=fromStore();
+  if(first){S.items=first;sync.applying=true;try{saveLocal()}finally{sync.applying=false}}
+  sync.store.subscribe(scheduleRemote);
+  sync.store.attach(db.ref(ListSync.pathFor('tracker')+s2gOwner.uid));
+  try{db.ref('.info/connected').on('value',s=>{if(sync.store)sync.store.setOffline(s.val()!==true)})}catch(e){}
+  document.addEventListener('focusout',()=>{if(sync.waiting)setTimeout(()=>{if(sync.waiting)applyRemote()},0)});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sync.store)sync.store.sync()});
+  addEventListener('online',()=>{if(sync.store)sync.store.sync()});
+}
+
 /* ---------- boot ---------- */
 loadLocal();
 // Local one-way copy. No cloud session, write-back, or automatic reopening of a closed copy.
@@ -1224,7 +1311,8 @@ if(!RESTRICTED_STARTUP){
  $('#copy-old').onclick=copyOld;
  $('#raw-save').onclick=()=>{if(typeof lastBytes!=='string')return;const a=document.createElement('a');a.download='tracker-prior-'+Date.now()+'.json';a.href=URL.createObjectURL(new Blob([lastBytes],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
  if(locked&&typeof lastBytes==='string')$('#raw-save').hidden=false;
- if(!locked&&lastBytes===null)copyOld();
+ startSync();
+ if(!sync.store&&!locked&&lastBytes===null)copyOld();
 }
 applyHash();
 window.s2gBoardReady=true;

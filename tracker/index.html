@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/9.23.0/ https://apis.google.com; style-src 'unsafe-inline'; img-src data: blob: https://www.gstatic.com; media-src blob:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://family-planner-ccafc.firebaseapp.com https://accounts.google.com; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/9.23.0/ https://apis.google.com https://*.firebaseio.com; style-src 'unsafe-inline'; img-src data: blob: https://www.gstatic.com; media-src blob:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src https://family-planner-ccafc.firebaseapp.com https://accounts.google.com; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>S2G Tracker — Runway</title>
 <style>
 :root{
@@ -353,16 +353,17 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <header class="top">
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
-    <div><b>S2G Tracker</b><small>Runway · local workspace</small></div>
+    <div><b>S2G Tracker</b><small>Runway · synced to your account</small></div>
   </div>
   <a class="btn sm ghost" href="../dash/">← Dashboard</a>
   <div id="save-pill" class="save-pill" role="status" aria-live="polite"><span class="sdot" aria-hidden="true"></span><span id="save-text">Local · empty</span></div>
+  <div id="sync-pill" class="save-pill" role="status" aria-live="polite"><span class="sdot" aria-hidden="true"></span><span id="sync-text">Cloud · starting</span></div>
   <div class="search"><label for="search" class="sr">Search open items</label><input id="search" type="search" placeholder="Search  ( / )" autocomplete="off" maxlength="80"></div>
   <details class="data-menu" id="data-menu">
     <summary>Data</summary>
     <div class="menu">
-      <p>Private to the signed-in board. Stored locally in <code>s2g.tracker.v1.*</code> only. Not synced. Backups contain private text. Use only on a trusted profile.</p>
-      <button class="btn sm" id="copy-old" type="button">Copy new local tasks</button><p id="copy-status">Copies open Grind and Up next tasks from this browser only, once on first visit. No write-back.</p>
+      <p>Private to the signed-in account. Synced to your account and kept in this browser (<code>s2g.tracker.v1.*</code>), so adds and completions merge across devices. Backups contain private text. Use only on a trusted profile.</p>
+      <button class="btn sm" id="copy-old" type="button">Copy new local tasks</button><p id="copy-status">Copies open Grind and Up next tasks from this browser when pressed. No write-back.</p>
       <button id="raw-save" type="button" class="btn sm" hidden>Download unreadable original</button>
       <label class="btn sm file-btn">Import JSON (open / backup)<input type="file" id="import-file" accept=".json,application/json"></label>
       <button type="button" class="btn sm" data-act="export-json">Download backup (.json)</button>
@@ -427,11 +428,14 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <div id="scrim" class="scrim" data-act="close" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <div id="live" class="sr" aria-live="polite" aria-atomic="true"></div>
-<footer>S2G Tracker · Runway · local-only storage (<code>s2g.tracker.v1.*</code>) · Google sign-in · durations are optional estimates</footer>
+<footer>S2G Tracker · Runway · synced per field across signed-in devices, offline changes kept until sent · Google sign-in · durations are optional estimates</footer>
 
 
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="../sync/list-sync.js?v=20261109-tasks2"></script>
+<script src="../sync/list-store.js?v=20261109-tasks2"></script>
 <script src="../sync/owner-board.js" data-board="tracker"></script>
 </body></html>
