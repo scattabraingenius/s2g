@@ -189,7 +189,7 @@ section.big .body:not(#songsBody){width:100%;max-width:850px;align-self:center}
 .inkRow button{min-width:29px;min-height:29px;padding:4px}
 .inkRow span{font:12px var(--mono);min-width:26px}
 .lyric{display:flex;gap:7px;cursor:text;align-items:baseline;position:relative;user-select:text;line-height:1.5;padding:calc(var(--rh)*.63) 4px;border-radius:2px;border-left:3px solid transparent;overflow-wrap:anywhere}
-.lyric:before{content:attr(data-n);font:10px var(--mono);color:#9c92b9;user-select:none;flex:none}
+#lines.nums .lyric:before{content:attr(data-n);font:10px var(--mono);color:#9c92b9;user-select:none;flex:none}
 .lyric:hover{background:#2b2142}
 .lyric.marked{border-left-color:var(--tone);background:color-mix(in srgb,var(--tone) 18%,#150f22);color:color-mix(in srgb,var(--tone) 60%,white)}
 .lyric.pending{box-shadow:inset 0 0 0 1px var(--ice);background:#3a2d58}

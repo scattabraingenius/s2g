@@ -374,14 +374,18 @@ function syncInks(){
  inks.splice(0,inks.length,...baseInks,...extraIds.map(i=>extraInks[i]));
  penKeys='gyrbo'+extraIds.map(i=>inkNames[i+5][0].toLowerCase()).join('');
 }
+const inkIdForColor=c=>c<5?c:(extraIds.includes(c-5)?5+extraIds.indexOf(c-5):-1);
 function inkEditor(){
- const rows=inkOrder.map((id,pos)=>`<div class="inkRow" data-ink="${id}"><span style="color:${inks[id]}" title="${inkNames[id<5?id:5+extraIds[id-5]]}">■ ${pos+1}</span><input aria-label="Highlight label ${pos+1}" maxlength="34" data-label="${id}" value="${esc(labels[id])}"><button data-shift="-1" aria-label="Move ${esc(labels[id])} up" ${pos?'':'disabled'}>↑</button><button data-shift="1" aria-label="Move ${esc(labels[id])} down" ${pos===inkOrder.length-1?'disabled':''}>↓</button></div>`).join('');
- const options=extraInks.map((color,i)=>extraIds.includes(i)?'':`<option value="${i}">${inkNames[5+i]}</option>`).join('');
+ const rows=inkOrder.map((id,pos)=>`<div class="inkRow" data-ink="${id}"><span style="color:${inks[id]}" title="${inkNames[id<5?id:5+extraIds[id-5]]}">■ ${pos+1}</span><input aria-label="Highlight label ${pos+1}" maxlength="34" data-label="${id}" value="${esc(labels[id])}"><button data-shift="-1" aria-label="Move ${esc(labels[id])} up" ${pos?'':'disabled'}>↑</button><button data-shift="1" aria-label="Move ${esc(labels[id])} down" ${pos===inkOrder.length-1?'disabled':''}>↓</button><button class="danger" data-del="" aria-label="Delete ${esc(labels[id])}" title="Delete ${esc(labels[id])}" ${inkOrder.length<=1?'disabled':''}>×</button></div>`).join('');
+ const options=inkNames.map((name,c)=>{const existing=inkIdForColor(c);return existing>=0&&inkOrder.includes(existing)?'':`<option value="${c}">${name}</option>`}).join('');
  return rows+(options?`<div class="row"><select id="nextInk" aria-label="New highlight color">${options}</select><button id="addInk">+ Color</button></div>`:'');
 }
 const keyPref='s2g.studio.penKeys.'+s2gOwner.scope;
 let shortcuts='colors';
 try{const saved=localStorage.getItem(keyPref);if(['colors','numbers','off'].includes(saved))shortcuts=saved}catch{}
+const numPref='s2g.studio.lineNums.'+s2gOwner.scope;
+let showNums=false;
+try{showNums=localStorage.getItem(numPref)==='1'}catch{}
 function showKeys(){
  const colors=shortcuts==='colors',off=shortcuts==='off';
  $('inkKeys').value=shortcuts;
@@ -405,18 +409,56 @@ function wordsPanel(){const body=$('wordsBody'),v=lyric;const list=versions(curr
  body.innerHTML=`<div class="row spread"><b class="cut">${esc(current.title)}</b><small>${esc(takes(current).filter(t=>t.vid===v.id).map(t=>t.label).join(' + ')||'No takes')}</small></div><div class="row"><select id="version" class="grow" aria-label="Lyric version">${(alive(v)?list:[v,...list]).map(opts).join('')}</select><select class="grow" id="compareText" aria-label="Compare text with another version"><option value="">Compare…</option>${list.filter(x=>x!==v).map(opts).join('')}</select><button id="retireVer" class="danger">${esc(alive(v)?'Retire '+v.label:'Restore')}</button></div>
  <div id="penbar"><div class="penhead"><span id="penNow" role="status" title="Active pen. It stays armed until you pick another ink."><i></i><span class="cut"></span></span><span class="seg" role="group" aria-label="Stroke mode"><button data-mode="word" data-test="precise" title="Precise: click a word, or drag across exact words (P)">Precise<small>exact words</small></button><button data-mode="bars" data-test="bars" title="Bars: drag up or down to ink whole lines in one stroke (B)">Bars<small>whole lines</small></button></span></div>
  <div id="palette" class="row wrap">${inkOrder.map(i=>`<button data-pen="${i}" ${i===0?'data-test="mark"':''} style="--tone:${inks[i]}" title="${esc(labels[i])}"><i></i><span class="cut">${esc(labels[i])}</span><kbd></kbd></button>`).join('')}<button data-pen="-1" style="--tone:#e0e8ec" title="Eraser (0)"><i></i><span>Eraser</span><kbd>0</kbd></button></div></div>
- <div class="row spread wordbar"><span id="wordStatus"></span><label>Shortcuts <select id="inkKeys"><option value="colors">Colors + numbers</option><option value="numbers">Numbers</option><option value="off">Off</option></select></label><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
+ <div class="row spread wordbar"><span id="wordStatus"></span><label class="row"><input type="checkbox" id="lineNums"${showNums?' checked':''}>Line #</label><label>Shortcuts <select id="inkKeys"><option value="colors">Colors + numbers</option><option value="numbers">Numbers</option><option value="off">Off</option></select></label><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
  <div id="labels" ${editingLabels?'':'hidden'}>${inkEditor()}</div>
- <div id="lines">${v.lines.map((text,i)=>`<div class="lyric" data-test="line" tabindex="0" data-i="${i}" data-n="${String(i+1).padStart(2,'0')}"><span class="txt">${lineHTML(text)}</span></div>${compare&&compare.lines[i]!==text?`<div class="other">${esc(compare.label)} · ${esc(compare.lines[i]??'')}</div>`:''}`).join('')}</div>${compare?`<small class="warm">${esc(compare.label)} differences shown below each change.</small>`:''}`;
+ <div id="lines"${showNums?' class="nums"':''}>${v.lines.map((text,i)=>`<div class="lyric" data-test="line" tabindex="0" data-i="${i}" data-n="${String(i+1).padStart(2,'0')}"><span class="txt">${lineHTML(text)}</span></div>${compare&&compare.lines[i]!==text?`<div class="other">${esc(compare.label)} · ${esc(compare.lines[i]??'')}</div>`:''}`).join('')}</div>${compare?`<small class="warm">${esc(compare.label)} differences shown below each change.</small>`:''}`;
  $('version').value=v.id;$('version').onchange=e=>showVersion(byVer.get(e.target.value));$('compareText').value=compare?.id||'';$('compareText').onchange=e=>{compare=byVer.get(e.target.value);pending=[];wordsPanel()};$('retireVer').onclick=()=>alive(v)?archive('version',[v]):restore([v.id]);
  showKeys();$('inkKeys').onchange=e=>{shortcuts=e.target.value;showKeys();e.target.blur();try{localStorage.setItem(keyPref,shortcuts)}catch{say('Shortcut choice is temporary')}};
+ $('lineNums').onchange=e=>{showNums=e.target.checked;$('lines')?.classList.toggle('nums',showNums);e.target.blur();try{localStorage.setItem(numPref,showNums?'1':'0')}catch{say('Line number choice is temporary')}};
  $('editLabels').onclick=()=>{editingLabels=!editingLabels;$('labels').hidden=!editingLabels;$('editLabels').textContent=editingLabels?'Done':'Edit labels'};
  $('labels').onclick=e=>{
   const button=e.target.closest('button');if(!button)return;
   const y=body.scrollTop;let id;
   if(button.id==='addInk'){
-   const extra=Number($('nextInk').value);if(extraIds.includes(extra)||!extraInks[extra])return;
-   id=labels.length;extraIds.push(extra);labels.push(inkNames[5+extra]);inkOrder.push(id);syncInks();
+   const c=Number($('nextInk').value);if(!Number.isInteger(c)||c<0||c>=inkNames.length)return;
+   const existing=inkIdForColor(c);
+   if(existing>=0){
+    if(inkOrder.includes(existing))return;
+    id=existing;labels[id]=inkNames[c];inkOrder.push(id);
+   }else{
+    id=labels.length;extraIds.push(c-5);labels.push(inkNames[c]);inkOrder.push(id);syncInks();
+   }
+  }else if(button.dataset.del!==undefined){
+   id=+button.closest('[data-ink]').dataset.ink;
+   const pos=inkOrder.indexOf(id);
+   if(pos<0||inkOrder.length<=1)return;
+   let wordCount=0,verCount=0;
+   for(const map of marks.values()){
+    let found=false;
+    for(const arr of map.values()){
+     if(!Array.isArray(arr))continue;
+     for(const cell of arr)if(cell===id){wordCount++;found=true}
+    }
+    if(found)verCount++;
+   }
+   if(wordCount>0&&!confirm(`Delete ${labels[id]}? Its marks on ${wordCount} words across ${verCount} versions will be erased.`))return;
+   for(const [vid,map] of marks){
+    let touched=false;
+    for(const [lineIdx,arr] of [...map]){
+     if(!Array.isArray(arr))continue;
+     let changed=false;
+     for(let k=0;k<arr.length;k++)if(arr[k]===id){arr[k]=null;changed=true}
+     if(changed){touched=true;if(!arr.some(x=>x!=null))map.delete(lineIdx)}
+    }
+    if(touched)inkEdited.add(vid);
+   }
+   inkOrder.splice(pos,1);
+   if(pen===id)pen=inkOrder[0];
+   changes.length=0;redos.length=0;undoUI();historyPanel();
+   persist();
+   wordsPanel();body.scrollTop=y;
+   say('Deleted '+labels[id]);
+   return;
   }else{
    id=+button.closest('[data-ink]').dataset.ink;
    const pos=inkOrder.indexOf(id),next=pos+Number(button.dataset.shift);
@@ -425,12 +467,12 @@ function wordsPanel(){const body=$('wordsBody'),v=lyric;const list=versions(curr
   }
   wordsPanel();body.scrollTop=y;
   const input=$('labels').querySelector(`[data-label="${id}"]`);
-  input.scrollIntoView({block:'nearest'});if(button.id==='addInk')input.select();
+  if(input){input.scrollIntoView({block:'nearest'});if(button.id==='addInk')input.select()}
  };
- $('labels').oninput=e=>{if(!e.target.matches('[data-label]'))return;const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];showKeys();paintLines()};paintLines();
+ $('labels').oninput=e=>{if(!e.target.matches('[data-label]'))return;const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];const row=e.target.closest('.inkRow');if(row){row.querySelector('[data-del]')?.setAttribute('aria-label','Delete '+labels[i]);row.querySelector('[data-shift="-1"]')?.setAttribute('aria-label','Move '+labels[i]+' up');row.querySelector('[data-shift="1"]')?.setAttribute('aria-label','Move '+labels[i]+' down')}showKeys();paintLines()};paintLines();
 }
 function paintLines(){if(!$('lines')||!lyric)return;const map=lineMarks(lyric),dead=!alive(lyric),ln=$('lines');let words=0;
- ln.classList.toggle('bars',penMode==='bars');ln.classList.toggle('erasing',pen<0);ln.style.setProperty('--pen',pen<0?'#e0e8ec':inks[pen]);
+ ln.classList.toggle('bars',penMode==='bars');ln.classList.toggle('erasing',pen<0);ln.classList.toggle('nums',showNums);ln.style.setProperty('--pen',pen<0?'#e0e8ec':inks[pen]);
  all('.lyric',ln).forEach((el,i)=>{const arr=map.get(i)||[];let first;
   for(const w of all('.w',el)){const n=arr[+w.dataset.w];w.classList.toggle('ink',n!=null);if(n!=null){w.style.setProperty('--tone',inks[n]);w.title=labels[n];words++;first??=n}else{w.style.removeProperty('--tone');w.removeAttribute('title')}}
   for(const g of all('.sp',el)){const k=+g.dataset.after,a=arr[k],on=a!=null&&a===arr[k+1];g.classList.toggle('ink',on);on?g.style.setProperty('--tone',inks[a]):g.style.removeProperty('--tone')}
@@ -528,7 +570,8 @@ function playerUI(){
 window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;const k=(e.key||'').toLowerCase(),t=e.target,typing=!!t.matches?.('input:not([type=range]):not([type=checkbox]):not([type=color]),textarea,[contenteditable]');
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(k==='z'||(k==='y'&&e.ctrlKey&&!e.metaKey))){if(typing&&!t.matches('.num'))return;e.preventDefault();if(e.shiftKey||k==='y')redoStep();else undoStep();return}
  if(shortcuts!=='off'&&!e.defaultPrevented&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!typing&&!t.matches?.('select,input')&&$('lines')&&$('words').getClientRects().length){
-  const color=shortcuts==='colors'&&!e.shiftKey&&k.length===1?penKeys.indexOf(k):-1;
+  const rawColor=shortcuts==='colors'&&!e.shiftKey&&k.length===1?penKeys.indexOf(k):-1;
+  const color=inkOrder.includes(rawColor)?rawColor:-1;
   if(color>=0||(/^[1-9]$/.test(e.key)&&+e.key<=inkOrder.length)){setPen(color>=0?color:inkOrder[+e.key-1]);say('Pen · '+labels[pen]);return}
   if(e.key==='0'||k==='e'){setPen(-1);say('Pen · Eraser');return}
   if(k==='p'||k==='b'){setMode(k==='p'?'word':'bars');say(k==='p'?'Precise · exact words':'Bars · whole lines');return}
@@ -580,7 +623,7 @@ function validate(raw){
  }
  check(ids(d?.extraIds,i=>int(i,0,extraInks.length-1))&&d.extraIds[0]===0);
  const count=5+d.extraIds.length;
- check(list(d.inkOrder,count)&&ids(d.inkOrder,i=>int(i,0,count-1)));
+ check(list(d.inkOrder)&&d.inkOrder.length>=1&&ids(d.inkOrder,i=>int(i,0,count-1)));
  const fields=Object.keys(JSON.parse(snapshot()));
  check(d?.version===1&&Object.keys(d).length===fields.length&&fields.every(k=>Object.hasOwn(d,k))&&validWeights(d.weights));
  check(list(d.labels,count)&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34));
@@ -600,7 +643,7 @@ function validate(raw){
  return d
 }
 function install(d){
- weights=d.weights;labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();pen=d.pen;penMode=d.penMode;
+ weights=d.weights;labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();pen=d.pen===-1||inkOrder.includes(d.pen)?d.pen:inkOrder[0];penMode=d.penMode;
  const notes=new Map(d.notes),ratings=new Map(d.ratings);
  for(const [id,t] of byTake){
   t.note=notes.get(id)??originalNotes.get(id);
