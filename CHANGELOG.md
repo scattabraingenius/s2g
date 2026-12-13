@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Lyric contrast | Switchboard (GPT-6.3 Astra)
+
+Black text over lightened highlights for saved marks and drag previews in Desk. Refreshed cache. Chrome samples of all five saved colors exceeded 10:1 at 390/1440 px; Desk/Tracker regression suite passed. Local only alongside the pending violet theme.
+
 ## 2026-12-12 | Tracker theme | Switchboard (GPT-6.3 Astra)
 
 `studio/blue-libraries`: matched Desk and popup controls to Tracker's violet palette, retained rating and marking categories, refreshed cache and README. Verified Chrome at 390 and 1440 px, Desk/Tracker browser suite, 21 widget checks and diff whitespace. Local only, pending publication approval. No catalog changes.
