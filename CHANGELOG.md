@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Tracker theme | Switchboard (GPT-6.3 Astra)
+
+`studio/blue-libraries`: matched Desk and popup controls to Tracker's violet palette, retained rating and marking categories, refreshed cache and README. Verified Chrome at 390 and 1440 px, Desk/Tracker browser suite, 21 widget checks and diff whitespace. Local only, pending publication approval. No catalog changes.
+
 ## 2026-12-12 | Rating cleanup and card layout | Switchboard (GPT-6.3 Astra)
 
 `studio/blue-libraries` from `5a9ac2f`. Guarded Desk against missing, trashed and nonpositive-duration catalog clips without dropping saved IDs. Separated lyric versions with no active take. Added player startup delay, Retry, direct links, desktop card visibility, right-side lyrics, three-card middle stack, and local album rename/delete. Updated docs, tests and cache. No catalog or Suno writes. Live inventory matched all 533 IDs; observed both reported examples advancing in muted Chrome using official embeds. Isolated Desk/Tracker browser tests, active parity, widgets and eight Python sync tests passed. Private companion comparison not run (workspace source check blocked); used the supplied handoff rules. Published `9f99d8d`; matched live Desk HTML, both scripts, service worker and both catalogs byte-for-byte. Voice-related reasons for historic trash remain unverified.

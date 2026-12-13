@@ -402,11 +402,11 @@ function openSuno(t,button){
  $('sunoFallback').hidden=true;
  const doc=sunoWindow.document;
  doc.title=slotName(t)+' · Suno';
- doc.body.style.cssText='margin:0;background:#090b16;overflow:hidden';
+ doc.body.style.cssText='margin:0;background:#0c0814;overflow:hidden';
  const bar=doc.createElement('div'),hint=doc.createElement('span'),retry=doc.createElement('button'),link=doc.createElement('a');
- bar.style.cssText='display:flex;align-items:center;gap:10px;padding:0 10px;height:42px;background:#121e38;color:#d8eaff;font:13px system-ui';
+ bar.style.cssText='display:flex;align-items:center;gap:10px;padding:0 10px;height:42px;background:#1b1430;color:#efeafd;font:13px system-ui';
  hint.style.flex='1';link.target='_blank';link.rel='noopener noreferrer';link.href='https://suno.com/song/'+encodeURIComponent(t.stem);
- link.textContent='Open song ↗';link.style.color='#9ccaff';retry.textContent='Retry';retry.style.cssText='background:#243f71;color:white;border:1px solid #608cd4;border-radius:5px;padding:5px 9px;cursor:pointer';
+ link.textContent='Open song ↗';link.style.color='#e9c2ff';retry.textContent='Retry';retry.style.cssText='background:#7e22ce;color:white;border:1px solid #b26df8;border-radius:5px;padding:5px 9px;cursor:pointer';
  bar.append(hint,retry,link);
  function load(){
   const frame=doc.createElement('iframe');frame.title=doc.title;frame.allow='autoplay; encrypted-media; fullscreen';
