@@ -2,7 +2,7 @@
 
 ## 2026-12-12 | Desk writer credits | Jig (Claude) and Switchboard
 
-Desk bridge and UI fill missing credits from exact Suno clip titles and display searchable writer versions without renumbering. Isolated Chrome tests checked 533 take IDs, 58 credits (30 MisChief, 28 Cold Read), 9 songs, 28 lyric versions, both searches, owner gates, layout and saved data. All 21 widget tests passed. Cache refreshed. Pending Pages verification. Classic and catalog files unchanged.
+Desk bridge and UI fill missing credits from exact Suno clip titles and display searchable writer versions without renumbering. Isolated Chrome tests checked 533 take IDs, 58 credits (30 MisChief, 28 Cold Read), 9 songs, 28 lyric versions, both searches, owner gates, layout and saved data. All 21 widget tests passed. Cache refreshed. Pages verified byte-for-byte at 553eede (bridge, Desk JS and worker). Classic and catalog files unchanged.
 
 ## 2026-12-12 | Studio palette release | Switchboard (GPT-6.3 Astra)
 
