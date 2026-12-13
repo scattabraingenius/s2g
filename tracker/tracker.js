@@ -17,7 +17,11 @@ const BUCKET_LABEL={q:'≤5 min',s:'10–15 min',l:'30+ min',none:'No estimate'}
 const PROJ_PALETTE=['#c084fc','#22d3ee','#fb923c','#a3e635','#f472b6','#60a5fa','#fcd34d','#34d399','#e879f9','#f87171'];
 const UNASSIGNED_COLOR='#d8b4fe';
 const ZONE_FALLBACK={hero:['#hero-step'],explore:['#explore-h'],results:['#res-h'],drawer:['#dr-h','#res-h']};
-const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','due','source','value'];
+const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','due','source','value','space'];
+/* Home / Work spaces. An item is Work only when space==='work'; everything else is Home. The chosen
+   space is per device (where you are), not synced; the item's space is synced like any field. */
+const SPACE_KEY='s2g.tracker.space.v1.'+s2gOwner.scope;
+const normSpace=v=>v==='work'?'work':'';
 
 /* ---------- startup privacy gate ---------- */
 function checkRestrictedStartup(){
@@ -64,7 +68,7 @@ function findByDataKey(key){
 }
 
 /* ---------- state ---------- */
-let S={
+let S={space:'',
   items:[],
   f:{state:new Set(),time:new Set(),project:new Set(),budget:null,due:'',q:''},
   drawerId:null,drawerReturn:null,focus:null,pausing:false,undo:[],skipped:new Set(),pinned:null,
@@ -77,7 +81,9 @@ let S={
 
 const byId=id=>S.items.find(i=>i.id===id);
 const isDone=it=>it.state==='done';
-const openItems=()=>S.items.filter(i=>!isDone(i));
+const inSpace=i=>normSpace(i.space)===S.space;
+const spaceItems=()=>S.items.filter(inSpace);
+const openItems=()=>spaceItems().filter(i=>!isDone(i));
 const lane=it=>isDone(it)?'done':(OPEN_LANES.includes(it.state)?it.state:'ready');
 const isActionable=it=>ACTIONABLE_LANES.includes(lane(it));
 const est=m=>m==null?'no estimate':'~'+m+' min';
@@ -94,7 +100,7 @@ function cloneItem(it){
   return {
     id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
     project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
-    source:it.source,value:it.value,createdAt:it.createdAt,updatedAt:it.updatedAt,
+    source:it.source,value:it.value,space:normSpace(it.space),createdAt:it.createdAt,updatedAt:it.updatedAt,
     doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,isNew:!!it.isNew,
     editedLocally:!!it.editedLocally,
     localFields:Array.isArray(it.localFields)?it.localFields.slice():[],
@@ -118,7 +124,7 @@ function buildStoragePayload(){
     items:S.items.map(it=>({
       id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
       project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
-      source:it.source,value:it.value,createdAt:it.createdAt,updatedAt:it.updatedAt,
+      source:it.source,value:it.value,space:normSpace(it.space),createdAt:it.createdAt,updatedAt:it.updatedAt,
       doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,
       editedLocally:!!it.editedLocally,localFields:it.localFields||[],log:it.log||[]
     }))
@@ -262,13 +268,14 @@ function validatePayload(payload,opts){
     const blocker=readOptStr(raw,'blocker',200,errors,i);
     const notes=readOptStr(raw,'notes',2000,errors,i);
     const source=readOptStr(raw,'source',2048,errors,i);
+    const space=readOptStr(raw,'space',10,errors,i);
     if(errors.length)break;
 
     const item={
       id,title,
       next:next.val,why:why.val,owner:owner.val,state,
       project:project.val,minutes,blocker:blocker.val,notes:notes.val,due,
-      source:source.val,value,
+      source:source.val,value,space:normSpace(space.val),
       createdAt:typeof raw.createdAt==='string'&&raw.createdAt?raw.createdAt:nowISO,
       updatedAt:typeof raw.updatedAt==='string'&&raw.updatedAt?raw.updatedAt:nowISO,
       doneAt:typeof raw.doneAt==='string'?raw.doneAt:(state==='done'?nowISO:null),
@@ -282,7 +289,7 @@ function validatePayload(payload,opts){
     const pmap={
       title:true,next:next.present,why:why.present,owner:owner.present,state:statePresent,
       project:project.present,minutes:minutesPresent,blocker:blocker.present,notes:notes.present,
-      due:duePresent,source:source.present,value:valuePresent
+      due:duePresent,source:source.present,value:valuePresent,space:space.present
     };
     normalized.push(item);
     presentMaps.push(pmap);
@@ -464,7 +471,7 @@ function navList(){
   const ids=listIds();
   if(S.drawerId&&!ids.includes(S.drawerId)){
     const it=byId(S.drawerId);
-    if(it&&isDone(it))return S.items.filter(isDone).map(i=>i.id);
+    if(it&&isDone(it))return spaceItems().filter(isDone).map(i=>i.id);
     return openItems().map(i=>i.id);
   }
   return ids;
@@ -517,8 +524,8 @@ function capture(raw){
   const id='t-'+Date.now().toString(36)+'-'+(++S.seq);
   const it={
     id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',due:'',
-    source:'',value:null,createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
-    isNew:true,editedLocally:true,localFields:['title','state'],log:[]
+    source:'',value:null,space:S.space,createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
+    isNew:true,editedLocally:true,localFields:S.space?['title','state','space']:['title','state'],log:[]
   };
   logEntry(it,'Added');
   S.items.push(it);S.justAdded.unshift(it.id);
@@ -580,7 +587,7 @@ function commitField(el){
   const it=byId(el.dataset.id);if(!it)return false;
   const rollback=rollbackFields(it);
   const f=el.dataset.field;let v=el.value;
-  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',due:'important date',source:'source',value:'value'};
+  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',due:'important date',source:'source',value:'value',space:'space'};
   if(f==='title'){v=v.replace(/\s+/g,' ').trim().slice(0,200);if(!v){el.value=it.title;return false;}}
   else if(f==='minutes'){
     const t=String(v).trim();
@@ -605,6 +612,7 @@ function commitField(el){
   else if(f==='owner'){v=v.trim().slice(0,80);}
   else if(f==='project'){v=v.trim().slice(0,60);}
   else if(f==='source'){v=v.trim().slice(0,2048);}
+  else if(f==='space'){v=normSpace(v);}
   else return false;
 
   if(it[f]===v)return false;
@@ -738,7 +746,7 @@ function calendarHTML(){
 }
 
 function sideHTML(){
-  const o=openItems(),fin=S.items.filter(isDone),act=o.filter(isActionable),w=o.filter(i=>lane(i)==='waiting'),blk=o.filter(i=>lane(i)==='blocked'),b=S.f.budget;
+  const o=openItems(),fin=spaceItems().filter(isDone),act=o.filter(isActionable),w=o.filter(i=>lane(i)==='waiting'),blk=o.filter(i=>lane(i)==='blocked'),b=S.f.budget;
   const lightsCap=36;
   const lights=[
     ...fin.slice(0,lightsCap).map(()=>'<span class="light lit"></span>'),
@@ -787,7 +795,7 @@ function timeHTML(){
 }
 function getProjectNames(){
   const set=new Set();
-  S.items.forEach(i=>set.add(projLabel(i.project)));
+  spaceItems().forEach(i=>set.add(projLabel(i.project)));
   return Array.from(set).sort((a,b)=>{
     if(a==='Unassigned')return 1;if(b==='Unassigned')return -1;
     return a.localeCompare(b);
@@ -800,7 +808,7 @@ function projectHTML(){
   if(!projs.length)return h+'<p class="dim small" style="padding:18px 4px">No projects yet. Items you add or import will appear here.</p>';
   h+='<div class="rings">';
   projs.forEach(p=>{
-    const all=S.items.filter(i=>projLabel(i.project)===p);
+    const all=spaceItems().filter(i=>projLabel(i.project)===p);
     const d=all.filter(isDone).length,o=all.filter(i=>!isDone(i)),m=o.filter(i=>match(i,'project')),on=S.f.project.has(p);
     const frac=all.length?d/all.length:0;
     const col=projColor(p==='Unassigned'?'':p);
@@ -870,13 +878,13 @@ function resultsHTML(){
   if(can.length)h+='<p class="grp">Actionable · ranked</p><ul class="list">'+can.map(rowHTML).join('')+'</ul>';
   if(na.length)h+='<p class="grp">Waiting &amp; blocked</p><ul class="list">'+na.map(rowHTML).join('')+'</ul>';
   if(!r.length&&!pn.length){
-    h+='<div class="empty"><p>'+(S.items.length?'No open items match current filters.':'No items yet. Use Quick add above or Data → Import JSON.')+'</p>'+
+    h+='<div class="empty"><p>'+(spaceItems().length?'No open items match current filters.':S.items.length?'Nothing in '+(S.space==='work'?'Work':'Home')+'. Press H to switch.':'No items yet. Use Quick add above or Data → Import JSON.')+'</p>'+
       (anyFilter()?'<button type="button" class="btn sm" data-act="reset-filters" data-k="reset-f2">Reset filters</button>':'')+'</div>';
   }
   return h;
 }
 function finishedHTML(){
-  const fin=S.items.filter(isDone).sort((a,b)=>(b.doneOrder||0)-(a.doneOrder||0));
+  const fin=spaceItems().filter(isDone).sort((a,b)=>(b.doneOrder||0)-(a.doneOrder||0));
   return '<details class="finished" id="fin"'+(S.finOpen?' open':'')+'><summary data-k="fin-sum">Completed <span class="pill">'+fin.length+'</span><span class="hint">re-open any item</span></summary><ul class="list" style="margin-top:6px">'+
     (fin.map(i=>'<li class="frow">'+pdot(i.project)+'<button type="button" class="fbtn" data-act="open" data-id="'+esc(i.id)+'" data-k="'+esc(safeKey('fin',i.id))+'">'+esc(i.title)+'</button>'+
       '<button type="button" class="btn xs" data-act="reopen" data-id="'+esc(i.id)+'" data-k="'+esc(safeKey('ro',i.id))+'" aria-label="Re-open '+esc(i.title)+'">Re-open</button></li>').join('')||'<li class="dim small">Nothing completed yet.</li>')+'</ul></details>';
@@ -923,6 +931,7 @@ function drawerHTML(it){
         '<label class="fl">Minutes (estimate)<input class="fi" type="number" min="0" max="10000" step="1" data-field="minutes" data-id="'+esc(it.id)+'" data-k="fld-minutes" value="'+(it.minutes==null?'':esc(it.minutes))+'" placeholder="Blank = none"></label>'+
         '<label class="fl">Owner<input class="fi" data-field="owner" data-id="'+esc(it.id)+'" data-k="fld-owner" value="'+esc(it.owner)+'" maxlength="80" placeholder="Optional owner" autocomplete="off"></label>'+
       '</div>'+
+      '<label class="fl">Space<select class="fi" data-field="space" data-id="'+esc(it.id)+'" data-k="fld-space"><option value=""'+(normSpace(it.space)?'':' selected')+'>Home</option><option value="work"'+(normSpace(it.space)?' selected':'')+'>Work</option></select></label>'+
       '<div class="two">'+
         '<label class="fl">Important date<input class="fi" type="date" data-field="due" data-id="'+esc(it.id)+'" data-k="fld-due" value="'+esc(it.due)+'"></label>'+
         '<label class="fl">Value (optional)<input class="fi" type="number" step="1" data-field="value" data-id="'+esc(it.id)+'" data-k="fld-value" value="'+(it.value==null?'':esc(it.value))+'" placeholder="Blank = none"></label>'+
@@ -986,7 +995,7 @@ function updateProjectDatalist(){
 }
 function render(opts){
   opts=opts||{};
-  updateStorageUI();updateSyncUI();
+  updateStorageUI();updateSyncUI();paintMode();
   if(RESTRICTED_STARTUP){
     $('#board').hidden=true;
     $('#restricted-view').hidden=false;
@@ -1182,6 +1191,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   switch(e.key){
+    case 'h':e.preventDefault();setSpace(S.space==='work'?'':'work');break;
     case 'n':{e.preventDefault();const c=$('#cap-board');if(c){c.focus();c.scrollIntoView({block:'center'});}break;}
     case '/':e.preventDefault();$('#search').focus();break;
     case 'j':e.preventDefault();moveRow(1);break;
@@ -1278,6 +1288,41 @@ function startSync(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sync.store)sync.store.sync()});
   addEventListener('online',()=>{if(sync.store)sync.store.sync()});
 }
+
+/* ---------- app bar: clock, date, Home/Work ---------- */
+function setSpace(v,quiet){
+  S.space=normSpace(v);
+  try{localStorage.setItem(SPACE_KEY,S.space||'home')}catch(e){}
+  document.documentElement.dataset.space=S.space||'home';
+  if(S.drawerId){const it=byId(S.drawerId);if(it&&!inSpace(it)){S.drawerId=null;setHash('')}}
+  if(S.focus){const it=byId(S.focus.id);if(it&&!inSpace(it))S.focus=null}
+  if(S.pinned){const it=byId(S.pinned);if(it&&!inSpace(it))S.pinned=null}
+  if(!quiet){announce((S.space?'Work':'Home')+' mode.');render()}
+}
+function paintMode(){
+  const b=$('#mode-btn');if(!b)return;
+  const work=S.space==='work',other=S.items.filter(i=>!isDone(i)&&normSpace(i.space)!==S.space).length;
+  b.setAttribute('aria-pressed',String(work));
+  $('#mode-label').textContent=work?'At work':'At home';
+  $('#mode-other').textContent=other?(work?'Home ':'Work ')+other:'';
+  b.title='Showing '+(work?'Work':'Home')+' items. Press H to switch to '+(work?'Home':'Work')+(other?' ('+other+' open)':'')+'.';
+}
+function tickBar(){
+  const c=$('#rw-clock');if(!c)return;
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  c.firstChild.nodeValue=p(d.getHours())+':'+p(d.getMinutes());
+  c.querySelector('.sec').textContent=':'+p(d.getSeconds());
+  $('#rw-day').textContent=d.toLocaleDateString([],{weekday:'long'});
+  $('#rw-date').textContent=d.toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'});
+}
+(()=>{
+  let saved=null;try{saved=localStorage.getItem(SPACE_KEY)}catch(e){}
+  setSpace(saved==='work'?'work':'',true);
+  tickBar();setInterval(tickBar,1000);
+  const mb=$('#mode-btn');if(mb)mb.addEventListener('click',()=>setSpace(S.space==='work'?'':'work'));
+  const life=$('#rw-life');
+  if(life)document.addEventListener('click',e=>{if(life.open&&!life.contains(e.target))life.open=false});
+})();
 
 /* ---------- boot ---------- */
 loadLocal();
