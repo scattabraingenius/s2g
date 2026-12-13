@@ -22,6 +22,25 @@ window.DeskCatalog=(()=>{
   if(valid.length){let offset=0;lines.forEach((line,n)=>{const colors=[];let j=0;for(const hit of line.matchAll(/\S+/g)){const a=offset+hit.index,b=a+hit[0].length;for(const mark of valid)if(mark.start<b&&mark.end>a)colors[j]=ReviewTools.colors.findIndex(x=>x[0]===mark.color);j++}if(colors.length)rows.set(n,colors);offset+=line.length+(text[offset+line.length]==='\r'?2:1)});if(rows.size)marks.set(id,rows)}
   versionCount++;return {id,label:'V'+(i+1),writer:str(v.writer)||'Unknown',lines,stem:v.stem,description:v.custom?str(v.label)||'My copy':m.shortVersionLabel(v,v.title)||str(v.title),note:str(rating.note),classicScore:Number.isFinite(rating.score)?rating.score:null};
  }
+ // Writer from the catalog clip's own title, joined by exact take ID. Only fills a missing or Unknown credit.
+ const titleWriters={coldread:'Cold Read',mischief:'MisChief'},unknown=w=>!w||w==='Unknown';
+ let credited=0,versionCredits=0;
+ function credit(row,clip){
+  const title=str(clip?.id===row.stem&&clip.title),hit=/\bv(\d+)_(coldread|mischief)$/i.exec(title.trimEnd());
+  if(!hit||!unknown(row.writer))return;
+  Object.assign(row,{writer:titleWriters[hit[2].toLowerCase()],writerVersion:'v'+Number(hit[1]),creditTitle:title,provenance:'From Suno title: '+title});credited++;
+ }
+ // A lyric version takes a credit only when every titled take linked to it agrees and its own credit is unknown.
+ function creditVersions(item){
+  for(const v of item.versions){
+   if(v.placeholder||v.custom||!unknown(v.writer))continue;
+   const linked=item.takes.filter(t=>t.vid===v.id),named=linked.filter(t=>t.provenance);
+   const votes=new Set(named.map(t=>t.writer+' '+t.writerVersion));
+   if(!named.length||named.length!==linked.length||votes.size!==1)continue;
+   const t=named[0];Object.assign(v,{writer:t.writer,writerVersion:t.writerVersion,provenance:'From linked take titles: '+[...new Set(named.map(x=>x.creditTitle))].join(', ')});
+   v.description=v.description.replace(/\bUnknown\b/,t.writer+' '+t.writerVersion);versionCredits++;
+  }
+ }
  for(const s of m.songs){
   const versions=m.versionsOf(s,custom).map(convert),links=new Map(versions.map(v=>[v.stem,v.id])),id=key('s',s.key),d=obj(own(studio.songs,s.key)||arr(s.aliases).map(k=>own(studio.songs,k)).find(Boolean));
   const item={id,title:str(s.title)||'Untitled',versions,takes:[],album:false,note:str(d.notes),decision:d,source:s.key,classic:'../?song='+encodeURIComponent(s.key),linked:versions.length};
@@ -36,9 +55,9 @@ window.DeskCatalog=(()=>{
    // Keep original IDs available for saved scores even when the catalog retires audio.
    const clip=clips.get(stem),unavailable=!clip||!!clip.trashed||!(Number(clip.duration)>0);
    const row={unavailable,id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
-   item.takes.push(row);byId.set(row.id,row);
+   credit(row,clip);item.takes.push(row);byId.set(row.id,row);
   }
-  all.push(item);if(item.takes.length)catalog.push(item);
+  creditVersions(item);all.push(item);if(item.takes.length)catalog.push(item);
  }
  const p=new URLSearchParams(location.search),wanted=p.get('take'),asked=p.get('song');
  const rank=s=>s.takes.some(t=>t.stem===wanted)||s.source===asked?0:s.takes.some(t=>t.type!=='Instrumental')?1:2;
@@ -51,5 +70,5 @@ window.DeskCatalog=(()=>{
   const record=obj(own(audio.ratings,stem));
   return {stem,record,lyric:lyricNames.get(stem)||'',title:str(obj(own(planner.considered,stem)).rename)||str(record.title)||stem};
  });
- return {all,catalog,byId,marks,albums,errors,legacy,prior,anchors,unmatched,removed,missing,versionCount,wanted,asked,sessionCount:Object.keys(obj(lyrics.collections)).length+Object.keys(obj(audio.collections)).length};
+ return {all,catalog,byId,marks,albums,errors,legacy,prior,anchors,unmatched,removed,missing,versionCount,credited,versionCredits,wanted,asked,sessionCount:Object.keys(obj(lyrics.collections)).length+Object.keys(obj(audio.collections)).length};
 })();

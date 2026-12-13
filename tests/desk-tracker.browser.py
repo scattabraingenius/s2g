@@ -52,6 +52,23 @@ with sync_playwright() as pw:
     p.goto(url+'studio/desk/');opened()
     assert E('DeskCatalog.byId.size===TAKE_SONGS.length && !DeskCatalog.errors.length && !DeskCatalog.missing.size')
     assert E('TAKE_SONGS.every(t=>byTake.has("t"+t.slug))')
+    summary=E(r"""()=>{
+      const ts=[...DeskCatalog.byId.values()].filter(t=>t.provenance), clips=new Map(STUDIO.clips.map(c=>[c.id,c.title]));
+      for(const t of ts){const m=clips.get(t.stem).trim().match(/v(\d+)_(coldread|mischief)$/i);
+        if(!m||who(t)!==(m[2].toLowerCase()==='coldread'?'Cold Read':'MisChief')+' v'+m[1]||who(ver(t))!==who(t))throw Error(t.id)}
+      return [ts.length,ts.filter(t=>t.writer==='MisChief').length,ts.filter(t=>t.writer==='Cold Read').length,new Set(ts.map(t=>owner.get(t.id).id)).size,new Set(ts.map(t=>t.vid)).size]
+    }""")
+    print('Title credits, MisChief, Cold Read, songs, lyrics:',summary)
+    assert summary==[58,30,28,9,28]
+    L('#search').fill('Cold Read v2');assert E("results.length>0&&results.every(s=>s.takes.some(t=>who(t)==='Cold Read v2'))")
+    E("()=>{const s=results[0];select(s,s.takes.find(t=>who(t)==='Cold Read v2'));view('bench')}")
+    assert 'Cold Read v2' in L('#benchBody .subtitle').inner_text()
+    for w in [390,1440]:
+        p.set_viewport_size({'width':w,'height':900});p.wait_for_timeout(180)
+        assert E('document.documentElement.scrollWidth<=innerWidth')
+        if os.getenv('CREDIT_SHOTS'):L('#benchBody .subtitle').screenshot(path=os.environ['CREDIT_SHOTS']+str(w)+'.png')
+    L('#openLibrary').click();L('#findRecord').fill('MisChief v4');assert 'Uneven Scale' in L('#recordList').inner_text()
+    L('#closeLibrary').click();p.reload();opened()
     assert E('LYRIC_SONGS.every(s=>s.versions.every(v=>DeskCatalog.all.some(d=>d.versions.some(a=>a.stem===v.stem))))')
     print('Desk entries, takes, lyrics:',E('[DeskCatalog.all.length,byTake.size,DeskCatalog.versionCount]'))
     widths()

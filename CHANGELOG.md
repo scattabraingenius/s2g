@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Desk writer credits | Jig (Claude) and Switchboard
+
+Desk bridge and UI fill missing credits from exact Suno clip titles and display searchable writer versions without renumbering. Isolated Chrome tests checked 533 take IDs, 58 credits (30 MisChief, 28 Cold Read), 9 songs, 28 lyric versions, both searches, owner gates, layout and saved data. All 21 widget tests passed. Cache refreshed. Pending Pages verification. Classic and catalog files unchanged.
+
 ## 2026-12-12 | Studio palette release | Switchboard (GPT-6.3 Astra)
 
 Approved release of violet theme, contrast, keyboard controls and palette editing. Order G/P/O/Y/R/B. Old purple pen ID stays with its marks and becomes orange. New All-Timer has a separate ID. Isolated browser tests passed old five-label migration, new purple reload, ordering, shortcuts, saved ratings and layout. Verified desktop/mobile rendering and 21 widget tests. No Hall of Fame board in this release. Next: verify deployed assets.
