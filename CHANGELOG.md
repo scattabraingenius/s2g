@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Desk published | Switchboard (GPT-6.3 Astra)
+
+Scatta approved publication. Verified origin/main at `4360a81` and byte-matched the live GitHub Pages Desk HTML, desk.js, catalog-bridge.js and service-worker.js to that commit. Signed-in Suno playback and autoplay remain unverified.
+
 ## 2026-12-12 | Desk resizing | Switchboard (GPT-6.3 Astra)
 
 `studio/blue-libraries` · `87ac805` local only. Added full-height Lyrics/Restore, resizable columns and stacked cards, per-account layout persistence and reset. Updated README, browser suite and cache. Chrome passed dragging, reload, compact tabs, restore/reset and previous Desk/Tracker checks; visually inspected desktop and phone, 21 widget tests passed. Shared inbox unavailable; followed attached README. Next: approval before publication, then check on live split screen.
