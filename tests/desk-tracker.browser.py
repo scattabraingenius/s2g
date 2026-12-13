@@ -59,7 +59,7 @@ with sync_playwright() as pw:
     old=E(r"""()=>{
       const t=focusTake(),v=ver(t),text=v.lines.join('\n'),quote=text.slice(0,4);
       const mark={start:0,end:4,quote,color:'blue',fingerprint:ReviewTools.fingerprint(text)};
-      const source={'grind.audio.v1':{ratings:{[t.stem]:{score:0,note:'fixture'}}},
+      const source={'grind.audio.v1':{ratings:{[t.stem]:{score:0,note:'fixture'},[v.stem]:{score:81},'archived':{score:0,note:'old note'}}},
         'grind.album.v1':{v:2,ratings:{[v.stem]:{'mark:test':mark,'mark:old':{...mark,quote:'mismatch'}}}},
         'grind.planner.v1':{albums:{x:{name:'a',order:[t.stem]}}},
         'grind.studio.v1':{songs:{[current.source]:{notes:'check'}}},
@@ -70,7 +70,12 @@ with sync_playwright() as pw:
     p.reload();opened()
     assert E('[focusTake().score,focusTake().note,DeskCatalog.anchors,DeskCatalog.unmatched,current.note,focusTake().classicDecision.outcome,current.album]')==[0,'fixture',1,1,'check','Keep',True]
     L('#openLibrary').click()
-    assert L('#recordList article').count()==E('DeskCatalog.all.length')
+    assert L('#recordList article').count()==E('DeskCatalog.all.length+2')
+    L('#libKind').select_option('legacy')
+    assert L('#recordList article').count()==2 and L('#recordList button').count()==0
+    assert 'Score: 0' in L('#recordList').inner_text() and 'old note' in L('#recordList').inner_text()
+    assert E('DeskCatalog.legacy.filter(x=>x.lyric).length')==1
+    assert E('focusTake().score')==0
     L('#closeLibrary').click()
     inputs=L('.song.current .num')
     for i,n in enumerate([92,96,85,81],1):

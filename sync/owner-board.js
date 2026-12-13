@@ -44,6 +44,7 @@
     }
     if (!ok()) return;
     if (!window.s2gBoardReady) throw Error('Board unavailable');
+    document.title=(kind==='tracker'?'Tracker':'Studio Desk')+' | S2G · Signed in';
     root.classList.add('owner-open');
     window.dispatchEvent(new Event('resize'));
   }

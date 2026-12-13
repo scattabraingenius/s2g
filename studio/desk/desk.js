@@ -404,6 +404,19 @@ function listLibrary(){
  const rows=catalogInfo.all.filter(s=>(kind==='all'||(s.takes.length?'with':s.linked?'lyrics':'other')===kind)&&(!query||[s.title,...s.takes.map(t=>t.sourceTitle)].some(x=>x.toLowerCase().includes(query))));
  $('found').textContent=rows.length+' matches';results.replaceChildren();
  function add(parent,name,txt){const el=document.createElement(name);el.textContent=txt;parent.append(el);return el}
+ const legacy=(catalogInfo.legacy||[]).filter(v=>(kind==='legacy'||kind==='all')&&(!query||[v.title,v.lyric,v.stem,v.record.note].some(x=>String(x||'').toLowerCase().includes(query))));
+ $('found').textContent=(rows.length+legacy.length)+' matches';
+ if(legacy.length){
+  const section=add(results,'details','');section.open=kind==='legacy'||!rows.length;
+  add(section,'summary','Unlinked Classic audio · '+legacy.length+' · read only');
+  add(section,'small','These IDs have no active take. The original ratings are intact. A lyric match is shown for reference only.');
+  for(const v of legacy){
+   const r=v.record,art=add(section,'article',''),cell=add(art,'div','');
+   add(cell,'b',v.lyric||v.title);if(v.lyric||v.title!==v.stem)add(cell,'small',v.stem);
+   add(cell,'small',[v.lyric?'Lyric ID match':'No linked take',r.score!=null?'Score: '+r.score:'No score',r.readiness,r.note].filter(Boolean).join(' · '));
+   const detail=add(cell,'details','');add(detail,'summary','Original fields');add(detail,'pre',JSON.stringify(r,null,2));
+  }
+ }
  for(const s of rows){const art=add(results,'article',''),cell=add(art,'div','');add(cell,'b',s.title);add(cell,'small',[s.takes.length+' takes',s.linked+' lyric versions',s.decision.status,s.decision.next,s.note].filter(Boolean).join(' · '));
  if(s.linked){const box=add(cell,'details','');add(box,'summary','Lyric versions');box.ontoggle=()=>{if(!box.open||box.childElementCount>1)return;for(const v of s.versions.filter(v=>!v.placeholder)){const det=add(box,'details','');add(det,'summary',[v.label,v.writer,v.description].filter(Boolean).join(' · '));add(det,'pre',v.lines.join('\n'));if(v.classicScore!=null)add(det,'small','Classic lyric score: '+v.classicScore);if(v.note)add(det,'small',v.note)}}}
  if(s.takes.length){const takeBox=add(cell,'details','');add(takeBox,'summary','Takes and Classic ratings');takeBox.ontoggle=()=>{if(!takeBox.open||takeBox.childElementCount>1)return;for(const t of s.takes){const d=add(takeBox,'div',''),r=t.priorData;
@@ -413,7 +426,7 @@ function listLibrary(){
  }
  results.scrollTop=0;
 }
-$('openLibrary').onclick=()=>{const d=catalogInfo;$('tally').textContent=`${d.all.length} catalog entries · ${d.byId.size} takes · ${d.versionCount} lyric versions · ${d.prior} prior scores · ${d.anchors} valid marks · ${d.albums.length} Classic albums · ${d.sessionCount} saved collections. `+(d.removed.size?`${d.removed.size} previously removed. `:'')+(d.missing.size?`${d.missing.size} ratings outside the current catalog. `:'')+(d.unmatched?`${d.unmatched} out-of-date marks remain in Classic. `:'')+(d.errors.length?'Could not read: '+d.errors.join(', '):'');listLibrary();$('library').showModal()};
+$('openLibrary').onclick=()=>{const d=catalogInfo;$('tally').textContent=`${d.all.length} catalog entries · ${d.byId.size} takes · ${d.versionCount} lyric versions · ${d.prior} prior scores · ${d.anchors} valid marks · ${d.albums.length} Classic albums · ${d.sessionCount} saved collections. `+(d.removed.size?`${d.removed.size} previously removed. `:'')+(d.missing.size?`${d.missing.size} unlinked Classic audio records below. `:'')+(d.unmatched?`${d.unmatched} out-of-date marks remain in Classic. `:'')+(d.errors.length?'Could not read: '+d.errors.join(', '):'');listLibrary();$('library').showModal()};
 $('closeLibrary').onclick=()=>$('library').close();$('findRecord').oninput=listLibrary;$('libKind').onchange=listLibrary;
 if(catalogInfo.errors.length)say('Some Classic data is unavailable. Check Library.');
 if(catalogInfo.asked&&!catalogInfo.wanted){const s=songs.find(s=>s.source===catalogInfo.asked);if(s&&available(getTarget(s)))locate(getTarget(s))}

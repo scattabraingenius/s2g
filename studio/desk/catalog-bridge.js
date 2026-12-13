@@ -41,5 +41,12 @@ window.DeskCatalog=(()=>{
  const rank=s=>s.takes.some(t=>t.stem===wanted)||s.source===asked?0:s.takes.some(t=>t.type!=='Instrumental')?1:2;
  catalog.sort((a,b)=>rank(a)-rank(b)||a.title.localeCompare(b.title));
  window.SONGS=catalog;window.clipURL=()=>'';
- return {all,catalog,byId,marks,albums,errors,prior,anchors,unmatched,removed,missing,versionCount,wanted,asked,sessionCount:Object.keys(obj(lyrics.collections)).length+Object.keys(obj(audio.collections)).length};
+ // A lyric stem is not a take ID. Preserve unlinked records without guessing a take.
+ const lyricNames=new Map();
+ for(const s of all)for(const v of s.versions)if(!v.placeholder)lyricNames.set(v.stem,s.title+' · '+v.label);
+ const legacy=Array.from(missing,stem=>{
+  const record=obj(own(audio.ratings,stem));
+  return {stem,record,lyric:lyricNames.get(stem)||'',title:str(obj(own(planner.considered,stem)).rename)||str(record.title)||stem};
+ });
+ return {all,catalog,byId,marks,albums,errors,legacy,prior,anchors,unmatched,removed,missing,versionCount,wanted,asked,sessionCount:Object.keys(obj(lyrics.collections)).length+Object.keys(obj(audio.collections)).length};
 })();
