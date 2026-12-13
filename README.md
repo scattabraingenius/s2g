@@ -2,6 +2,8 @@
 
 ## Signed-in boards
 
+On phones, tap the active Songs tab to hide or show the score chart, filters and album controls without resetting the list. Desk albums stay in this browser. Use the save indicator to download JSON before switching devices. Restore replaces local edits rather than merging them.
+
 Studio Desk: search Songs or Library for `Cold Read v2` or `MisChief v4`. Lowercase v is the writer version from the original Suno title, not the Desk V number. See Library for the source. These are title-derived credits, not confirmed authorship.
 
 From `dash/`, the designated Google account sees **Studio Desk** and **Tracker**. Use the existing S2G profile, not a private window. `sync/owner-board.js` checks the Firebase session before loading either board. A direct link stays locked for other users, offline verification failures, frames and layout mode. Signing out of S2G closes the boards. GitHub Pages and the existing catalog are public. This is a display gate, not a server ACL or encryption of browser storage. Use a trusted browser profile. Never put personal records, backups or credentials in the site tree.

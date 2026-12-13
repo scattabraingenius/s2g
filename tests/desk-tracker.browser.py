@@ -137,7 +137,21 @@ with sync_playwright() as pw:
     L('[data-tool="column"]').click();assert E("order[0]==='songs'&&!fullLyrics")
     p.set_viewport_size({'width':390,'height':810})
     L('[data-tab="words"]').click();assert box('#words') and not box('#songs')
+    tab=L('[data-tab="songs"]')
+    tab.click();assert box('#filters')
+    height=box('#scroll')['height']
+    E("$('scroll').scrollTop=150")
+    state="[current.id,$('scroll').scrollTop,$('search').value,album,mode]"
+    before=E(state)
+    tab.click();assert not box('#filters') and tab.get_attribute('aria-expanded')=='false'
+    assert box('#scroll')['height']>height and E(state)==before
+    fits="document.documentElement.scrollWidth<=innerWidth && $('songsBody').scrollWidth<=$('songsBody').clientWidth"
+    assert E(fits)
+    L('[data-tab="bench"]').click();tab.click();assert not box('#filters')
+    tab.click();assert box('#filters') and tab.get_attribute('aria-expanded')=='true'
+    tab.click()
     p.set_viewport_size({'width':1440,'height':900})
+    assert box('#filters') and E(fits)
     L('#layout').click();assert E('JSON.stringify(sizes)===JSON.stringify(initialSizes())')
     print('Right lyrics, 3-card stack, tabs, resize, restore and phone passed')
     assert E('results.every(s=>takes(s).length&&versions(s).every(v=>takes(s).some(t=>t.vid===v.id)))')

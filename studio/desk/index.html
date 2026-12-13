@@ -86,6 +86,7 @@ section.big .body:not(#songsBody){width:100%;max-width:850px;align-self:center}
 #songsBody{padding:0;display:flex;flex-direction:column;overflow:hidden}
 #filters{padding:var(--gap) var(--pad);background:#1b1430;border-bottom:1px solid var(--edge);flex:none}
 #filters>*+*{margin-top:7px}
+@media(max-width:810px){#filters.folded{display:none}}
 #bands{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 #bands button{position:relative;display:block;text-align:left;overflow:hidden;background:#110b1c;border-color:#2b2142;padding:5px 7px 6px;line-height:1.18}
 #bands button:after{content:'';position:absolute;bottom:0;left:0;height:3px;background:var(--c);width:100%}

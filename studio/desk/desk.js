@@ -116,10 +116,25 @@ function arrange(){
  $('desk').classList.toggle('zoom',zoom);
  $('tabs').innerHTML=order.map(id=>{const on=phone()?id===active:!hiddenCards.has(id);
   return `<button class="${on?'on':''}" aria-pressed="${on}" title="${phone()?'Show':on?'Hide':'Show'} ${names[id]}" data-tab="${id}">${names[id]}</button>`}).join('');
+ describeSongsTab();
+}
+function describeSongsTab(){
+ if(!phone()||active!=='songs')return;
+ const tab=$('tabs').querySelector('[data-tab=songs]'),open=!$('filters').classList.contains('folded');
+ tab.setAttribute('aria-expanded',String(open));
+ tab.setAttribute('aria-controls','filters');
+ tab.title=open?'Hide song filters and score chart':'Show song filters and score chart';
+ tab.setAttribute('aria-label','Songs: '+tab.title);
+ tab.innerHTML=`Songs <span aria-hidden="true">${open?'▴':'▾'}</span>`;
 }
 function view(id){active=id;if(!phone()&&hiddenCards.delete(id))keepLayout();if(zoom&&!$(id).classList.contains('big'))zoom=false;arrange()}
 $('tabs').onclick=e=>{
  const id=e.target.dataset.tab;if(!id)return;
+ if(phone()&&id==='songs'&&active===id){
+  $('filters').classList.toggle('folded');
+  describeSongsTab();
+  return;
+ }
  if(phone())return view(id);
  zoom=false;
  if(hiddenCards.delete(id))active=id;

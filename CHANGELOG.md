@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Mobile Songs controls | Switchboard (GPT-6.3 Astra)
+
+desk/mobile-songs-fold: active Songs tab folds the filter panel on phones. Updated Desk JS, HTML, cache and browser tests. Chrome verified scroll and selection, tab switches, desktop controls, backup compatibility and reload; 21 widget checks passed. Live catalog and audio each match all 533 active inventory IDs. No cross-device sync or user data changes. Local only, pending publish approval. Shared inbox unavailable at /Users/sbgmac/ALL CAPS/98 Handoffs; used 98 HANDOFFS (1)/README.md.
+
 ## 2026-12-12 | Desk writer credits | Jig (Claude) and Switchboard
 
 Desk bridge and UI fill missing credits from exact Suno clip titles and display searchable writer versions without renumbering. Isolated Chrome tests checked 533 take IDs, 58 credits (30 MisChief, 28 Cold Read), 9 songs, 28 lyric versions, both searches, owner gates, layout and saved data. All 21 widget tests passed. Cache refreshed. Pages verified byte-for-byte at 553eede (bridge, Desk JS and worker). Classic and catalog files unchanged.
