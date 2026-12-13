@@ -308,7 +308,10 @@ $('benchBody').addEventListener('click',e=>{const el=e.target;if(el.matches('.me
 function mapPanel(){const s=current,t=focusTake(),ts=takes(s);$('mapCount').textContent=`${versions(s).length}V · ${ts.length}T`;
  $('mapBody').innerHTML=s?`<div class="mapLegend row spread"><b class="cut">${esc(s.title)}</b><small>${ts.length-blank(s)} rated · ${ts.length} takes</small></div><div class="row spread dim"><span>Version → lyrics</span><span>Take · overall</span></div><div>${s.versions.filter(v=>ts.some(t=>t.vid===v.id)).map(v=>{const linked=ts.filter(x=>x.vid===v.id);return !alive(v)&&!linked.length?'':`<div class="mapline ${!alive(v)?'off':''} ${t?.vid===v.id?'attached':''}"><button class="version ${v===lyric?'ice':''}" data-ver="${v.id}" title="${alive(v)?'Read lyrics':'Retired text · view linked copy'}">${esc(v.label)} <small>${esc(alive(v)?v.writer:'retired')}</small></button><div class="takes">${linked.map(x=>`<button class="take ${x===t?'active':''}" data-map="${x.id}" title="${esc(dotTitle(x))}" style="--c:${tone(x.score)}"><i class="bead"></i>${esc(x.label)}<b>${x.score??'··'}</b></button>`).join('')||'<small>No active takes</small>'}</div></div>`}).join('')}</div>`:'<div class="blank">No active song</div>'}
 $('mapBody').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.map){select(current,byTake.get(b.dataset.map));view('bench')}else{showVersion(byVer.get(b.dataset.ver));view('words')}};
-const labels=['Keep / favourite','Revisit','Rewrite','Alternate / idea','Emotionally heavy'],inks=['#70dc93','#f4d360','#ff8383','#79b8ff','#cb9aff'];let pen=0,pending=[],editingLabels=false,penMode='word',stroke=null;
+// Retain old mark IDs. Index 4 is now orange; only new ink uses purple index 5.
+const defaultLabels=['🔥 Dope','Revisit','Rewrite','False','🎧 Sounds 🔥','👑 All-Timer'];
+const defaultOrder=[0,5,4,1,2,3];
+const labels=defaultLabels.slice(),inks=['#70dc93','#f4d360','#ff8383','#79b8ff','#ffab60'];let pen=0,pending=[],editingLabels=false,penMode='word',stroke=null;
 const wc=l=>String(lyric?.lines[l]??'').split(/\s+/).filter(Boolean).length;
 function lineHTML(text){let k=0;return String(text).split(/(\s+)/).filter(Boolean).map(x=>/^\s+$/.test(x)?`<span class="sp" data-after="${k-1}">${esc(x)}</span>`:`<span class="w" data-w="${k++}">${esc(x)}</span>`).join('')}
 function showVersion(v){lyric=v;pending=[];compare=null;wordsPanel();mapPanel()}
@@ -316,12 +319,13 @@ function baseInk(){for(const [id,m] of DeskCatalog.marks)if(byVer.has(id))marks.
 baseInk();
 function lineMarks(v){if(!marks.has(v.id))marks.set(v.id,new Map());return marks.get(v.id)}
 // Ink indexes are persistent annotation IDs. Only the display order moves.
-const inkNames=['Green','Yellow','Red','Blue','Purple','Orange','Teal','Magenta','Cyan'];
-const baseInks=inks.slice(),extraInks=['#ffab60','#55dbbc','#f68cce','#68deff'];
-let inkOrder=[0,1,2,3,4],extraIds=[],penKeys='gyrbp';
+const inkNames=['Green','Yellow','Red','Blue','Orange','Purple','Teal','Magenta','Cyan'];
+const baseInks=inks.slice(),extraInks=['#cb9aff','#55dbbc','#f68cce','#68deff'];
+let inkOrder=defaultOrder.slice(),extraIds=[0],penKeys='gyrbo';
+syncInks();
 function syncInks(){
  inks.splice(0,inks.length,...baseInks,...extraIds.map(i=>extraInks[i]));
- penKeys='gyrbp'+extraIds.map(i=>inkNames[i+5][0].toLowerCase()).join('');
+ penKeys='gyrbo'+extraIds.map(i=>inkNames[i+5][0].toLowerCase()).join('');
 }
 function inkEditor(){
  const rows=inkOrder.map((id,pos)=>`<div class="inkRow" data-ink="${id}"><span style="color:${inks[id]}" title="${inkNames[id<5?id:5+extraIds[id-5]]}">■ ${pos+1}</span><input aria-label="Highlight label ${pos+1}" maxlength="34" data-label="${id}" value="${esc(labels[id])}"><button data-shift="-1" aria-label="Move ${esc(labels[id])} up" ${pos?'':'disabled'}>↑</button><button data-shift="1" aria-label="Move ${esc(labels[id])} down" ${pos===inkOrder.length-1?'disabled':''}>↓</button></div>`).join('');
@@ -518,8 +522,16 @@ function validate(raw){
  }
  const ids=(a,valid)=>list(a)&&new Set(a).size===a.length&&a.every(valid);
  if(d?.version===1&&!Object.hasOwn(d,'albumNames')&&list(d.albums,3))Object.assign(d,{albumNames:['Classic picks · local copy','Shortlist','Alternates'],mode:'all',sort:'order'});
- if(d?.version===1&&!Object.hasOwn(d,'inkOrder')&&!Object.hasOwn(d,'extraIds')&&list(d.labels,5))Object.assign(d,{inkOrder:[0,1,2,3,4],extraIds:[]});
- check(ids(d?.extraIds,i=>int(i,0,extraInks.length-1)));
+ if(d?.version===1&&!Object.hasOwn(d,'inkOrder')&&!Object.hasOwn(d,'extraIds')&&list(d.labels,5)){
+  // Previous public release: never promote old purple ink to All-Timer.
+  check(d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34)&&int(d.pen,-1,4));
+  const old=d.labels;
+  if(['🔥','Keep / favourite','Dope'].includes(old[0]))old[0]=defaultLabels[0];
+  if(old[3]==='Alternate / idea'&&!d.marks?.length&&!DeskCatalog.marks.size)old[3]=defaultLabels[3];
+  if(/^(?:🎧\s*)?sounds?\s*🔥$/iu.test(old[4])||(old[4]==='Emotionally heavy'&&!d.marks?.length&&!DeskCatalog.marks.size))old[4]=defaultLabels[4];
+  old.push(defaultLabels[5]);d.inkOrder=defaultOrder.slice();d.extraIds=[0];
+ }
+ check(ids(d?.extraIds,i=>int(i,0,extraInks.length-1))&&d.extraIds[0]===0);
  const count=5+d.extraIds.length;
  check(list(d.inkOrder,count)&&ids(d.inkOrder,i=>int(i,0,count-1)));
  const fields=Object.keys(JSON.parse(snapshot()));

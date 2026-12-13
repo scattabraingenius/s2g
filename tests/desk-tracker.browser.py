@@ -57,24 +57,34 @@ with sync_playwright() as pw:
     widths()
     L('[data-tool="column"]').click()
     initial=E('snapshot()')
-    assert E("()=>{let d=JSON.parse(snapshot());delete d.inkOrder;delete d.extraIds;return validate(JSON.stringify(d)).inkOrder.length===5}")
+    assert E("inkOrder.map(i=>penKeys[i]).join('')==='gpoyrb'")
+    E("""()=>{const d=JSON.parse(snapshot());delete d.inkOrder;delete d.extraIds;
+      d.labels=['🔥','Revisit','Rewrite','False','Sounds 🔥'];d.pen=4;
+      const i=lyric.lines.findIndex(x=>x.trim().split(/\\s+/).length>=2);
+      d.marks=[[lyric.id,[[i,[0,4]]]]];localStorage.setItem(storageKey,JSON.stringify(d))}""")
+    p.reload();opened()
+    assert E("!blocked&&labels[4]==='🎧 Sounds 🔥'&&penKeys[4]==='o'&&pen===4&&labels[5]==='👑 All-Timer'&&Array.from(document.querySelectorAll('.w.ink'),w=>w.title).join('|')==='🔥 Dope|🎧 Sounds 🔥'")
+    p.keyboard.press('p');E("()=>{const i=lyric.lines.findIndex(x=>x.trim());inkCells([[i,0]],pen,false);persist(true)}")
+    p.reload();opened();assert E("pen===5&&document.querySelector('.w.ink').title==='👑 All-Timer'")
+    E('raw=>{install(validate(raw));persist(true)}',initial)
     L('#editLabels').click();L('[data-ink="0"] [data-shift="1"]').click()
-    p.keyboard.press('1');assert E('pen===1')
+    p.keyboard.press('1');assert E('pen===5')
     p.keyboard.press('g');assert E('pen===0')
     E("()=>{const i=lyric.lines.findIndex(x=>x.trim());inkCells([[i,0]],0,false)}")
-    L('#nextInk').select_option('1');L('#addInk').click();L('[data-label="5"]').fill('New teal')
-    L('[data-ink="5"] [data-shift="-1"]').click();p.keyboard.press('t');assert E('pen===5')
-    E("()=>{const i=lyric.lines.findIndex(x=>x.trim().split(/\\s+/).length>=2);inkCells([[i,1]],5,false)}")
+    L('#nextInk').select_option('1');L('#addInk').click();L('[data-label="6"]').fill('New teal')
+    L('[data-ink="6"] [data-shift="-1"]').click();p.keyboard.press('t');assert E('pen===6')
+    E("()=>{const i=lyric.lines.findIndex(x=>x.trim().split(/\\s+/).length>=2);inkCells([[i,1]],6,false)}")
     p.reload();opened()
-    assert E("!blocked&&pen===5&&inkOrder.join()==='1,0,2,3,5,4'&&labels[5]==='New teal'&&inks[5]==='#55dbbc'&&document.querySelector('.ink[title=\"New teal\"]')!==null&&document.querySelector('.ink[title=\"Keep / favourite\"]')!==null")
+    assert E("!blocked&&pen===6&&inkOrder.join()==='5,0,4,1,2,6,3'&&labels[6]==='New teal'&&inks[6]==='#55dbbc'&&document.querySelector('.ink[title=\"New teal\"]')!==null&&document.querySelector('.ink[title=\"🔥 Dope\"]')!==null")
     E('raw=>{install(validate(raw));persist(true)}',initial)
     print('Palette order, hotkeys, new color, old marks, reload and legacy backup passed')
-    for idx,key in enumerate('gyrbp'):
+    for idx,key in enumerate('gyrbop'):
         p.keyboard.press(key);assert E('pen')==idx
-    p.keyboard.press('Shift+b');assert E("penMode==='bars'&&pen===4")
-    p.keyboard.press('Shift+p');assert E("penMode==='word'&&pen===4")
+    p.keyboard.press('Shift+b');assert E("penMode==='bars'&&pen===5")
+    p.keyboard.press('Shift+p');assert E("penMode==='word'&&pen===5")
     p.keyboard.press('e');assert E('pen')==-1
-    p.keyboard.press('3');assert E('pen')==2
+    p.keyboard.press('3');assert E('pen')==4
+    p.keyboard.press('5');assert E('pen')==2
     L('#search').fill('');L('#search').focus();p.keyboard.press('b');assert E('pen')==2
     L('#search').fill('');L('#inkKeys').select_option('numbers');p.reload();opened()
     assert L('#inkKeys').input_value()=='numbers'

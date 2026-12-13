@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Studio palette release | Switchboard (GPT-6.3 Astra)
+
+Approved release of violet theme, contrast, keyboard controls and palette editing. Order G/P/O/Y/R/B. Old purple pen ID stays with its marks and becomes orange. New All-Timer has a separate ID. Isolated browser tests passed old five-label migration, new purple reload, ordering, shortcuts, saved ratings and layout. Verified desktop/mobile rendering and 21 widget tests. No Hall of Fame board in this release. Next: verify deployed assets.
+
 ## 2026-12-12 | Palette order and extra inks | Switchboard (GPT-6.3 Astra)
 
 Desk Edit labels now supports reordering and four additional optional colors. Ink IDs stay fixed; numbers follow position. Updated cache, README and tests. Chrome verified old backup migration, old/new marks, shortcuts, persistence and 390/1440 editor fit. Local only pending publication.
