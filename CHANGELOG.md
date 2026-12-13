@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Studio Desk listening | Switchboard (GPT-6.3 Astra)
+
+`studio/blue-libraries` at `553c1bb`, local only, not deployed. Used attached handoff rules (shared path unavailable). Blue Desk, separate take filters, Suno date order, named local song collections, one pop-out Suno player instead of both transports. Refreshed cache. Isolated Chrome verified four exact URLs in one popup with Suno requests intercepted, blocked-window link, 423 vocal and 110 instrumental dated takes, old backup validation, reload, ratings, gates and Tracker. Usage widgets 21 passed; diff clean. Next: obtain publish approval and check actual signed-in Suno playback and popup position. Autoplay unverified.
+
 ## 2026-12-12 | Classic audio coverage | Switchboard (GPT-6.3 Astra)
 
 `f63276b` deployed and verified on Pages. Follow-up on `build/studio-tracker-20261212`: Library now preserves out-of-catalog audio records in a read-only group. Lyric ID matches provide context, never a guessed take score. The signed-in tab title indicates when the board is ready. Refreshed cache and passed browser tests including unlinked notes, zero scores, sign-out and denial cases. Verify owner data locally, not through shared test fixtures.
