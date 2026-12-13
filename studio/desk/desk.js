@@ -1,0 +1,431 @@
+
+'use strict';
+const $=id=>document.getElementById(id), all=(q,p=document)=>Array.from(p.querySelectorAll(q)), esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if (!window.s2gOwner?.ok()||window.top!==window.self||new URLSearchParams(location.search).has('layout'))throw Error('Open the private desk directly');
+const songs=window.SONGS;
+if(!songs?.length || typeof window.clipURL!=='function'){
+ $('desk').textContent='Catalog unavailable. Check the song list and audio source.';
+ throw Error('Missing catalog or audio source');
+}
+const paths={songs:'M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4',bench:'M3 12v2m4-8v12m5-15v18m5-14v10m4-7v4',map:'M4 4h5v5H4zM15 15h5v5h-5zM6 9v8h9M15 4h5v5h-5zM9 6h6',words:'M4 5h16M4 10h12M4 15h16M4 20h8',duel:'M3 6h7v12H3zM14 6h7v12h-7z',up:'M6 11l6-6 6 6m-6-6v14',down:'M6 13l6 6 6-6m-6 6V5',density:'M4 5h16M4 10h16M4 15h16M4 20h16',expand:'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',shrink:'M10 4v6H4m16 0h-6V4M4 14h6v6m4 0v-6h6',play:'M7 4v16l13-8z',pause:'M6 5h4v14H6zM15 5h4v14h-4z',back:'M5 5v14M19 5 9 12l10 7z',forward:'M19 5v14M5 5l10 7-10 7z',loop:'M17 2l4 4-4 4M3 12V9a3 3 0 013-3h15M7 22l-4-4 4-4m14-2v3a3 3 0 01-3 3H3',return:'M9 5l-6 6 6 6m-6-6h12a6 6 0 016 6v2'};
+const ico=name=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}" ${['play','pause','back','forward'].includes(name)?'style="fill:currentColor"':''}/></svg>`;
+let timer;function say(msg){$('toast').textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2400)}
+const names={songs:'Songs',bench:'Workbench',map:'Take map',words:'Lyrics',duel:'A/B'}, defaults=Object.keys(names), slots=all('.slot'), density=['standard','dense','roomy'];
+let order=defaults.slice(),active='songs',zoom=false,rail='middle';
+const songShell=`<div id="filters"><div class="row spread"><span class="tag" id="overview"></span><span id="scaleHint" class="dim" title="Each take is a bar. Height is the exact overall score, color is its band. Hollow grey is unrated.">Bar height = overall · color = band</span></div><div id="stripe"></div><div id="bands"></div><div hidden id="scaleBox"></div>
+<div class="row filterline"><input type="search" id="search" placeholder="Find song or writer" aria-label="Search songs or writers"><select id="sort" aria-label="Sort"><option value="order">Original</option><option value="best">Best first</option><option value="blank">Most blanks</option><option value="title">Title A to Z</option></select><button id="unrated">Unrated</button><button id="elite">90+</button><button id="reset" title="Reset search, sort and filters">All</button></div>
+<div class="row albumline"><label><span class="tag">Album</span><select id="album" data-test="album" aria-label="Target album"></select></label><button id="picksOnly">Picks only</button><span id="detail" class="cut"></span><span id="hover" class="cut"></span><input id="compactKeys" type="checkbox" aria-label="Select all results"><button id="bulk" class="danger" disabled>Clear checked</button></div></div>
+<div id="scroll"><div class="headings songgrid"><input id="checkAll" type="checkbox" aria-label="Select all results"><span class="titlecol">Song / take</span><span>Overall</span><span>Writing</span><span>Delivery</span><span>Hook</span><span>Production</span><span class="pickcol">Album</span><span class="clearcol">Board</span></div><div id="rows"></div></div>`;
+for(const [i,id] of defaults.entries()){
+ const panel=document.createElement('section');panel.id=id;panel.setAttribute('aria-label',names[id]);
+ panel.innerHTML=`<div class="cap">${ico(id)}<h2>${names[id]}</h2><span class="pill" id="${id}Count"></span>${id==='songs'?'<button id="openLibrary" title="All catalog records, Classic scores and saved decisions">Library</button><button id="nextBlank" title="Target the next unrated take in results">Unrated ↗</button><button id="scale" title="Adjust rating weights">Scale</button>':''}<div class="tools"></div></div><div id="${id}Body" class="body ${id==='songs'?'':'stack'}">${id==='songs'?songShell:''}</div>`;
+ slots[i].append(panel);
+}
+function arrange(){
+ order.forEach((id,i)=>{const p=$(id);if(p.parentNode!==slots[i]) slots[i].append(p);p.classList.toggle('big',zoom&&active===id);p.classList.toggle('focused',active===id);
+ const den=+p.dataset.density||0;p.classList.toggle('dense',den===1);p.classList.toggle('roomy',den===2);
+ p.querySelector('.tools').innerHTML=[['up','Move earlier'],['down','Move later'],['density','Density: '+density[den]+'. Switch to '+density[(den+1)%3]],['expand',zoom?'Restore size':'Expand panel']].map(([action,title])=>`<button class="${(action==='density'&&den)||(action==='expand'&&zoom)?'changed':''}" title="${title}" aria-label="${names[id]}: ${title}" data-tool="${action}">${ico(action==='expand'&&zoom?'shrink':action)}</button>`).join('');});
+ const i=order.indexOf(active);if(i>0)rail=i<3?'middle':'right';for(const r of ['middle','right'])$(r).classList.toggle('visible',rail===r);
+ $('desk').classList.toggle('zoom',zoom);$('tabs').innerHTML=order.map(id=>`<button class="${id===active?'on':''}" data-tab="${id}">${names[id]}</button>`).join('');
+}
+function view(id){active=id;if(zoom&& !$(id).classList.contains('big'))zoom=false;arrange()}
+$('tabs').onclick=e=>{if(e.target.dataset.tab)view(e.target.dataset.tab)};
+$('desk').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;const p=b.closest('section'),i=order.indexOf(p.id),a=b.dataset.tool;active=p.id;
+ if(a==='density'){p.dataset.density=((+p.dataset.density||0)+1)%3;say(names[p.id]+' · '+density[p.dataset.density])}else if(a==='expand')zoom=!zoom;else{const j=(i+(a==='up'?-1:1)+order.length)%order.length;[order[i],order[j]]=[order[j],order[i]];say(names[p.id]+' moved to slot '+(j+1))}arrange()});
+$('layout').onclick=()=>{zoom=false;order=defaults.slice();for(const id of defaults)$(id).dataset.density=0;rail='middle';view('songs');say('Layout restored')};
+const metrics=['Overall','Writing','Delivery','Hook','Production'], keys=['score','writing','delivery','hook','production'],
+ defaultsW=[30,30,20,20], prior=new Map(), originalNotes=new Map(),
+ albums=['Classic picks · local copy','Shortlist','Alternates'],membership=albums.map((a,i)=>new Set(i?[]:songs.filter(s=>s.album).map(s=>s.id)));
+const bySong=new Map(),byTake=new Map(),byVer=new Map(),owner=new Map(),target=new Map(),checked=new Set(),retired=new Map(),heard=new Set(),changes=[],trail=[],marks=new Map(),inkEdited=new Set();
+for(const s of songs){bySong.set(s.id,s);target.set(s.id,s.takes[0].id);for(const t of s.takes){byTake.set(t.id,t);prior.set(t.id,t.score);originalNotes.set(t.id,t.note??"");owner.set(t.id,s);for(const k of keys.slice(1))t[k]=null}for(const v of s.versions){byVer.set(v.id,v);owner.set(v.id,s)}}
+const alive=x=>!!x&&!retired.has(x.id),takes=s=>s?s.takes.filter(alive):[],versions=s=>s?s.versions.filter(alive):[],score=x=>x??'·',rate=t=>t.score===null?'unrated':t.score,ver=t=>byVer.get(t?.vid),getTarget=s=>byTake.get(target.get(s?.id)),best=s=>Math.max(-1,...takes(s).map(t=>t.score??-1)),blank=s=>takes(s).filter(t=>t.score===null).length;
+let current=songs[0],lyric=current.versions.find(v=>v.id===current.takes[0].vid)||current.versions[0],compare=null,results=[],album=0,band=-1,onlyPicks=false,pair=[current.takes[0],current.takes[1]||songs.flatMap(s=>s.takes)[1]||current.takes[0]],lastEdit=null;
+const focusTake=()=>getTarget(current),picked=s=>membership[album].has(s.id),slotName=t=>t?`${owner.get(t.id).title} · ${t.label} / ${ver(t).label}`:'Empty',available=t=>alive(t)&&alive(owner.get(t.id));
+const colors=['#7c8a98','#ff5c66','#ff9948','#60afff','#c598ff','#3fdc8a'],bandNames=['Unrated','Low','Develop','Promising','Contender','Elite'];let low=74,mid=89;
+const bucket=x=>x===null?0:x<=50?1:x<=low?2:x<=mid?3:x<=95?4:5,tone=x=>colors[bucket(x)],ranges=()=>['Unrated','0-50','51-'+low,(low+1)+'-'+mid,(mid+1)+'-95','96-100'];
+const match=t=>band===7?t.score>=90:band<0||bucket(t.score)===band;
+function overview(){const activeSongs=songs.filter(alive),ts=activeSongs.flatMap(takes),counts=colors.map(()=>0);for(const t of ts)counts[bucket(t.score)]++;
+ $('overview').textContent=`${ts.length} takes · ${ts.length-counts[0]} rated`;$('songsCount').textContent=`${results.length}/${activeSongs.length}`;
+ $('stripe').innerHTML=counts.map((n,i)=>n?`<i style="flex:${n};background:${colors[i]}"></i>`:'').join('');
+ $('bands').innerHTML=ranges().map((r,i)=>`<button data-band="${i}" class="${band===i?'on':''}" style="--c:${colors[i]}" title="${bandNames[i]} · ${r} · ${counts[i]} takes · click to filter"><b>${counts[i]}</b><em>${bandNames[i]}</em><span>${r}</span></button>`).join('');
+ $('unrated').classList.toggle('on',band===0);$('elite').classList.toggle('on',band===7);$('picksOnly').classList.toggle('on',onlyPicks);$('reset').classList.toggle('on',band<0&&!onlyPicks&&!$('search').value);$('nextBlank').disabled=!results.some(s=>blank(s));
+}
+let weights=defaultsW.slice();
+const values=t=>keys.slice(1).map(k=>t[k]), total=w=>w.reduce((sum,n)=>sum+n,0);
+function calculate(t){
+ const a=values(t);
+ t.score=a.includes(null)?prior.get(t.id):Math.round(total(a.map((n,i)=>n*weights[i]))/total(weights));
+}
+function source(t){
+ const n=values(t).filter(x=>x!==null).length,p=prior.get(t.id);
+ return [n===4?'Weighted':n?'Partial '+n+'/4':'',p!==null?'Prior '+p:!n?'Unrated':''].filter(Boolean).join(' · ');
+}
+function applyWeights(w){
+ weights=w;byTake.forEach(calculate);scaleBox();refresh()
+}
+function scaleBox(){
+ $('scaleBox').innerHTML='<strong>Score weights</strong> · Enter four positive numbers. <small>We divide by their sum and round once. Until all four ratings are filled, Overall keeps the prior score or stays blank.</small><div class="row wrap">'+weights.map((w,i)=>'<label>'+metrics[i+1]+' <input type="number" step="any" value="'+w+'"></label>').join('')+'<button id="applyWeights">Apply</button><button id="factory">Reset</button></div>';
+ function use(w){
+  if(!validWeights(w))return say('Enter four positive weights.');
+  const old=weights;
+  pushChange('Score weights',()=>applyWeights(old),[],()=>applyWeights(w));applyWeights(w)
+ }
+ $('applyWeights').onclick=()=>use(all('input',$('scaleBox')).map(x=>x.valueAsNumber));
+ $('factory').onclick=()=>use(defaultsW.slice())
+}
+const validWeights=w=>Array.isArray(w)&&w.length===4&&w.every(n=>Number.isFinite(n)&&n>0)&&Number.isFinite(total(w)*100);
+$('scale').onclick=()=>{scaleBox();$('scaleBox').hidden=!$('scaleBox').hidden;$('scale').classList.toggle('on',!$('scaleBox').hidden)};
+function albumOptions(){ $('album').innerHTML=albums.map((a,i)=>`<option value="${i}">${a} (${songs.filter(s=>alive(s)&&membership[i].has(s.id)).length})</option>`).join('');$('album').value=album }
+function filtered(){const q=$('search').value.trim().toLowerCase();const out=songs.filter(s=>alive(s)&&(!onlyPicks||picked(s))&&(band<0||takes(s).some(match))&&[s.title,...versions(s).map(v=>v.writer)].some(v=>v.toLowerCase().includes(q)));
+ const sort={title:(a,b)=>a.title.localeCompare(b.title),best:(a,b)=>best(b)-best(a),blank:(a,b)=>blank(b)-blank(a)}[$('sort').value];return sort?out.sort(sort):out}
+function ensure(s,align=false){const list=takes(s),old=getTarget(s);if(!alive(old)||(align&&band>=0&&!match(old)))target.set(s.id,(list.find(match)||list[0])?.id)}
+function number(t,i,s,inline){return `<input ${i?'':'readonly tabindex="-1" aria-readonly="true"'} type="number" inputmode="numeric" min="0" max="100" step="1" autocomplete="off" class="num" data-index="${i}" data-song="${s.id}" data-test="${inline?'inline':i?'metric':'score'}" aria-label="${esc(s.title)} ${esc(t?.label||'')} ${metrics[i]}" value="${t?.[keys[i]]??''}" placeholder="·" ${t?'':'disabled'} style="--c:${tone(t?.score??null)}">`}
+function dotTitle(t){return `${t.label} / ${ver(t).label} · ${t.score===null?'unrated':t.score+' '+bandNames[bucket(t.score)]} · ${source(t)} · ${heard.has(t.id)?'heard':'not played here'}`}
+function rowHTML(s){const ts=takes(s),t=getTarget(s),sid=s.id;
+ return `<div id="row-${sid}" class="songgrid song ${s===current?'current':''}" data-row="${sid}"><input type="checkbox" class="check" aria-label="Select ${esc(s.title)}" ${checked.has(sid)?'checked':''}><button class="play" data-test="play" data-song="${sid}" title="Play ${esc(s.title)}" ${t?'':'disabled'}>${ico('play')}</button><button class="titleBtn" title="Inspect ${esc(s.title)}"><span class="cut">${esc(s.title)}</span><span class="target">${esc(t?.label||'No takes')}</span></button>${keys.map((k,i)=>number(t,i,s,true)).join('')}<button data-test="pick" data-song="${sid}" class="pick ${picked(s)?'in':''}" aria-pressed="${picked(s)}" title="${picked(s)?'Remove from':'Add to'} ${albums[album]}">${picked(s)?'✓ In':'+ Pick'}</button><button class="clear danger" data-test="clear" data-song="${sid}" title="Clear song from active board">Clear</button><div class="footrow"><small class="linkV">${esc(t?ver(t).label:'No takes')}</small><div class="dots">${ts.map(x=>`<button class="dot ${t===x?'selected':''} ${x.score===null?'nil':''}" data-test="dot" data-take="${x.id}" style="--c:${tone(x.score)};--h:${x.score??0}" title="${esc(dotTitle(x))}" aria-label="${esc(dotTitle(x))}" aria-pressed="${x===t}">${score(x.score)}</button>`).join('')}</div><small class="provenance">${t?source(t):""}</small><small class="summary">${ts.length-blank(s)}/${ts.length} rated</small><small class="meta">${versions(s).length}V · best ${best(s)<0?'·':best(s)}</small></div></div>`}
+function rowOf(s){return s?$('row-'+s.id):null}
+function syncRow(s,skip){const r=rowOf(s),t=getTarget(s);if(!r||!t)return;r.querySelector('.target').textContent=t.label;r.querySelector('.linkV').textContent=ver(t).label+(alive(ver(t))?'':' retired');
+ for(const el of all('.num',r)){const i=+el.dataset.index;if(el!==skip)el.value=t[keys[i]]??'';el.setAttribute('aria-label',s.title+' '+t.label+' '+metrics[i]);el.style.setProperty('--c',tone(t.score))}
+ for(const d of all('.dot',r)){const x=byTake.get(d.dataset.take);d.style.setProperty('--c',tone(x.score));d.style.setProperty('--h',x.score??0);d.classList.toggle('nil',x.score===null);d.classList.toggle('selected',x===t);d.setAttribute('aria-pressed',x===t);d.textContent=score(x.score);d.title=dotTitle(x);d.setAttribute('aria-label',d.title)}
+ r.querySelector('.provenance').textContent=source(t);r.querySelector('.summary').textContent=`${takes(s).length-blank(s)}/${takes(s).length} rated`;r.querySelector('.meta').textContent=`${versions(s).length}V · best ${best(s)<0?'·':best(s)}`;
+}
+function bulkState(){const n=results.filter(s=>checked.has(s.id)).length;for(const el of [$('checkAll'),$('compactKeys')]){el.checked=!!n&&n===results.length;el.indeterminate=!!n&&n<results.length;el.disabled=!results.length}$('bulk').disabled=!n;$('bulk').textContent=n?'Clear '+n+' checked':'Clear checked';$('detail').textContent=n?`${n} selected`:'Tab across · select a bar to rate'}
+function renderRows(reset=false,align=false){const top=$('scroll').scrollTop;results=filtered();for(const s of results)ensure(s,align);$('rows').innerHTML=results.map(rowHTML).join('')||'<div class="blank">No active matches. Try All or restore from History.</div>';$('scroll').scrollTop=reset?0:top;bulkState();albumOptions();overview();playerUI()}
+function book(t){if(!t)return;const i=trail.indexOf(t);if(i>=0)trail.splice(i,1);trail.unshift(t);trail.length=Math.min(12,trail.length)}
+function select(s,t=getTarget(s),skip){const old=current,was=focusTake();current=s;if(t)target.set(s.id,t.id);if(old!==s||was!==t){lyric=t?ver(t):versions(s)[0];compare=null;pending=[];book(t);rowOf(old)?.classList.remove('current');rowOf(s)?.classList.add('current');syncRow(s,skip);work();playerUI()}}
+function reveal(s){const r=rowOf(s);if(r){const a=r.getBoundingClientRect(),b=$('scroll').getBoundingClientRect();if(a.top<b.top+28||a.bottom>b.bottom)$('scroll').scrollTop+=a.top-b.top-32}}
+function resetFilters(){band=-1;onlyPicks=false;$('sort').value='order';$('search').value=''}
+function filterChange(){const was=focusTake(),old=current;renderRows(true,true);if(results.length&&!results.includes(current)){current=results[0]}if(old!==current||focusTake()!==was||!current){lyric=ver(focusTake())||versions(current)[0];compare=null;pending=[]}for(const r of all('.song.current'))r.classList.remove('current');rowOf(current)?.classList.add('current');work();playerUI()}
+function setBand(n){band=n===band?-1:n;filterChange()}
+$('bands').onclick=e=>{const b=e.target.closest('[data-band]');if(b)setBand(+b.dataset.band)};$('elite').onclick=()=>setBand(7);$('unrated').onclick=()=>setBand(0);$('reset').onclick=()=>{resetFilters();filterChange()};$('sort').onchange=filterChange;$('search').oninput=filterChange;
+$('album').onchange=()=>{album=+$('album').value;if(onlyPicks)filterChange();else renderRows()};$('picksOnly').onclick=()=>{onlyPicks=!onlyPicks;filterChange()};
+for(const el of [$('compactKeys'),$('checkAll')])el.onchange=()=>{for(const s of results)el.checked?checked.add(s.id):checked.delete(s.id);for(const box of all('.check'))box.checked=el.checked;bulkState()};
+$('rows').onchange=e=>{if(e.target.matches('.check')){const id=e.target.closest('.song').dataset.row;e.target.checked?checked.add(id):checked.delete(id);bulkState()}};
+$('bulk').onclick=()=>archive('song',results.filter(s=>checked.has(s.id)));
+$('rows').onclick=e=>{const el=e.target,r=el.closest('.song');if(!r||el.matches('input'))return;const s=bySong.get(r.dataset.row),b=el.closest('button');if(b?.matches('.clear'))return archive('song',[s]);if(b?.matches('.pick')){const set=membership[album],was=picked(s);
+ const update=inAlbum=>{if(inAlbum)set.add(s.id);else set.delete(s.id);refresh()};
+ pushChange('Album pick · '+s.title,()=>update(was),[],()=>update(!was));
+ if(picked(s))set.delete(s.id);else set.add(s.id);if(onlyPicks)renderRows();else{b.classList.toggle('in',picked(s));b.textContent=picked(s)?'✓ In':'+ Pick';b.title=(picked(s)?'Remove from ':'Add to ')+albums[album];b.setAttribute('aria-pressed',picked(s));albumOptions()}return}
+ const t=b?.matches('.dot')?byTake.get(b.dataset.take):getTarget(s);select(s,t);if(b?.matches('.play'))toggle(t);if(b?.matches('.titleBtn'))view('bench')};
+$('rows').onmouseover=e=>{const b=e.target.closest('.dot');if(b){$('hover').textContent=b.title;$('detail').hidden=true}};
+$('rows').onmouseout=e=>{if(e.target.closest('.dot')){$('hover').textContent='';$('detail').hidden=false}};
+function locate(t,where='songs'){if(!available(t))return say('Restore this item in History first');const s=owner.get(t.id);if(!results.includes(s)){resetFilters();renderRows()}select(s,t);view(where);reveal(s);$('history').hidden=true}
+function queue(){return results.flatMap(takes).filter(match)}
+function step(list,start,delta){if(!list.length)return;let i=list.indexOf(start);return list[i<0?(delta>0?0:list.length-1):(i+delta+list.length)%list.length]}
+$('nextBlank').onclick=()=>{const list=results.flatMap(takes),start=list.indexOf(focusTake());for(let i=1;i<=list.length;i++){const t=list[(start+i)%list.length];if(t.score===null){locate(t);return}}};
+function saveEdit(t){lastEdit=t;book(t);$('resume').disabled=false;$('resume').title='Return to '+slotName(t);$('resume').innerHTML=ico('return')+`<span class="cut resText">${esc(owner.get(t.id).title)} · ${esc(t.label)}</span>`}
+$('resume').onclick=()=>locate(lastEdit);
+$('rows').addEventListener('focusin',e=>{const el=e.target;if(el.matches('.num')){const s=bySong.get(el.dataset.song);select(s,getTarget(s),el);el.select()}});
+$('desk').addEventListener('mouseup',e=>{if(e.target.matches('.num')){e.preventDefault();e.target.select()}});
+$('rows').onkeydown=e=>{const el=e.target;if(!el.matches('.num')||e.key!=='Tab')return;const fields=all('.num:enabled:not([readonly])',$('rows')),next=fields[fields.indexOf(el)+(e.shiftKey?-1:1)];if(next){e.preventDefault();next.focus();next.select();reveal(bySong.get(next.dataset.song))}};
+function edit(el){const s=bySong.get(el.dataset.song),t=getTarget(s),i=+el.dataset.index;if(!t||!i)return;if(el.validity.badInput)el.value='';const raw=el.value,n=raw===''?null:Math.max(0,Math.min(100,Math.round(+raw)));if(n!==null&&+raw!==n)el.value=n;const before=t[keys[i]];
+ if(before===n)return;
+ const change=value=>{
+  t[keys[i]]=value;calculate(t);
+  if(rowOf(s)&&getTarget(s)===t){
+   syncRow(s);if(current===s){syncBench();mapPanel()}duelPanel();rankRows(s)
+  }else refresh()
+ };
+ pushChange(metrics[i]+' · '+slotName(t),()=>change(before),[],()=>change(n));
+ t[keys[i]]=n;calculate(t);syncRow(s,el);saveEdit(t);if(s===current){syncBench(el);mapPanel()}duelPanel();rankRows(s)}
+function rankRows(s){
+ if(!rowOf(s)){renderRows();return}
+ const list=filtered();
+ if(!list.includes(s)){
+  if(document.activeElement?.dataset.song!==s.id)return renderRows();
+  list.splice(results.indexOf(s),0,s)
+ }
+ if(list.length!==results.length){
+  const keep=new Set(list);
+  for(const old of results)if(!keep.has(old))rowOf(old)?.remove()
+ }
+ const i=list.indexOf(s);
+ if(results.indexOf(s)!==i){
+  let next=rowOf(s);
+  for(const item of list.slice(0,i).reverse()){const r=rowOf(item);if(next.previousElementSibling!==r)next.before(r);next=r}
+  next=rowOf(s);
+  for(const item of list.slice(i+1)){const r=rowOf(item);if(next.nextElementSibling!==r)next.after(r);next=r}
+  reveal(s)
+ }
+ results=list;bulkState();overview();playerUI()
+}
+$('desk').addEventListener('focusout',e=>{
+ if(!e.target.matches('.num,.meter')||band<0)return;
+ const song=bySong.get(e.target.dataset.song);
+ setTimeout(()=>{
+  if(band<0||!rowOf(song)||song.id===document.activeElement?.dataset.song||takes(song).some(match))return;
+  results=results.filter(s=>s!==song);rowOf(song).remove();
+  if(!results.length)renderRows();else{bulkState();overview();playerUI()}
+ },0)
+});
+$('desk').addEventListener('input',e=>{if(e.target.matches('.num,.meter'))edit(e.target)});
+function benchPanel(){const t=focusTake(),ts=takes(current);$('benchCount').textContent=t?`${t.label} / ${ver(t).label}`:'No take';const body=$('benchBody');
+ if(!current){body.innerHTML='<div class="blank">Restore songs from History.</div>';return}
+ body.innerHTML=`<div class="row spread"><div id="identity" class="cut">${esc(current.title)}</div><div class="row"><button id="prevSong" title="Previous filtered song">↑</button><button id="nextSong" title="Next filtered song">↓</button></div></div>`+(t?`<div class="row spread subtitle"><span id="rated"></span><span>${esc(ver(t).writer)} · ${esc(alive(ver(t))?ver(t).label:'text retired')}</span></div><div class="row transport"><button id="prevTake" title="Previous matching take">‹ Take</button><button id="audition" class="hot"></button><button id="nextTake" title="Next matching take">Take ›</button></div><div id="meters">${metrics.map((m,i)=>`<div class="scaleRow"><label for="range${i}">${m}${i?' '+ +(weights[i-1]/total(weights)*100).toFixed(1)+'%':''}</label><input class="meter" ${i?'':'disabled'} id="range${i}" type="range" data-index="${i}" data-song="${current.id}" min="0" max="100" step="1">${number(t,i,current,false)}</div>`).join('')}</div><div class="benchfoot row rule"><button id="setA">Set A</button><button id="setB">Set B</button><button id="readText">Lyrics ↗</button><span class="grow"></span><button class="danger" id="retireTake">Retire ${esc(t.label)}</button></div><label>Take notes<textarea id="takeNote" rows="2" placeholder="Add a note for this take"></textarea></label><small id="songNote"></small>`:'<div class="blank">No active takes. Recover in History.</div>');
+ for(const [id,d] of [['prevSong',-1],['nextSong',1]]){$(id).disabled=!results.length;$(id).onclick=()=>{const s=step(results,current,d);if(!s)return;select(s);reveal(s)}}if(!t)return;
+ for(const [id,d] of [['prevTake',-1],['nextTake',1]]){$(id).disabled=!queue().length;$(id).onclick=()=>{const x=step(queue(),t,d);if(!x)return;const s=owner.get(x.id);select(s,x);reveal(s)}}
+ $('takeNote').value=t.note??'';$('takeNote').oninput=e=>{t.note=e.target.value;saveEdit(t)};
+ $('songNote').textContent=current.note||'';
+ $('audition').onclick=()=>toggle(t);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
+function syncBench(skip){const t=focusTake();if(!t||!$('meters'))return;$('rated').textContent=`${t.label} · ${rate(t)} · ${source(t)} · ${heard.has(t.id)?'heard':'not played'}`;
+ all('.scaleRow',$('meters')).forEach((r,i)=>{const n=t[keys[i]],slider=r.querySelector('.meter'),num=r.querySelector('.num');r.classList.toggle('missing',n===null);if(num!==skip)num.value=n??'';if(slider!==skip)slider.value=n??0;slider.style.setProperty('--pct',(n??0)+'%');slider.style.setProperty('--rail',i?'var(--ice)':tone(n));num.style.setProperty('--c',tone(n));slider.setAttribute('aria-valuetext',n===null?'Blank':String(n))})}
+$('benchBody').addEventListener('focusin',e=>{if(e.target.matches('.num'))e.target.select()});
+$('benchBody').addEventListener('click',e=>{const el=e.target;if(el.matches('.meter')&&focusTake()[keys[el.dataset.index]]===null)edit(el)});
+function mapPanel(){const s=current,t=focusTake(),ts=takes(s);$('mapCount').textContent=`${versions(s).length}V · ${ts.length}T`;
+ $('mapBody').innerHTML=s?`<div class="mapLegend row spread"><b class="cut">${esc(s.title)}</b><small>${ts.length-blank(s)} rated · ${ts.filter(x=>heard.has(x.id)).length} heard</small></div><div class="row spread dim"><span>Version → lyrics</span><span>Take · overall &nbsp; ◎ heard here</span></div><div>${s.versions.map(v=>{const linked=ts.filter(x=>x.vid===v.id);return !alive(v)&&!linked.length?'':`<div class="mapline ${!alive(v)?'off':''} ${t?.vid===v.id?'attached':''}"><button class="version ${v===lyric?'ice':''}" data-ver="${v.id}" title="${alive(v)?'Read lyrics':'Retired text · view linked copy'}">${esc(v.label)} <small>${esc(alive(v)?v.writer:'retired')}</small></button><div class="takes">${linked.map(x=>`<button class="take ${x===t?'active':''}" data-map="${x.id}" title="${esc(dotTitle(x))}" style="--c:${tone(x.score)}"><i class="bead ${heard.has(x.id)?'heard':''}"></i>${esc(x.label)}<b>${x.score??'··'}</b></button>`).join('')||'<small>No active takes</small>'}</div></div>`}).join('')}</div>`:'<div class="blank">No active song</div>'}
+$('mapBody').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.map){select(current,byTake.get(b.dataset.map));view('bench')}else{showVersion(byVer.get(b.dataset.ver));view('words')}};
+const labels=['Keep / favourite','Revisit','Rewrite','Alternate / idea','Emotionally heavy'],inks=['#70dc93','#f4d360','#ff8383','#79b8ff','#cb9aff'];let pen=0,pending=[],editingLabels=false,penMode='word',stroke=null;
+const wc=l=>String(lyric?.lines[l]??'').split(/\s+/).filter(Boolean).length;
+function lineHTML(text){let k=0;return String(text).split(/(\s+)/).filter(Boolean).map(x=>/^\s+$/.test(x)?`<span class="sp" data-after="${k-1}">${esc(x)}</span>`:`<span class="w" data-w="${k++}">${esc(x)}</span>`).join('')}
+function showVersion(v){lyric=v;pending=[];compare=null;wordsPanel();mapPanel()}
+function baseInk(){for(const [id,m] of DeskCatalog.marks)if(byVer.has(id))marks.set(id,new Map([...m].map(([i,a])=>[i,a.slice()])))}
+baseInk();
+function lineMarks(v){if(!marks.has(v.id))marks.set(v.id,new Map());return marks.get(v.id)}
+function wordsPanel(){const body=$('wordsBody'),v=lyric;const list=versions(current);$('wordsCount').textContent=v?v.label+' · '+v.writer:'No text';if(!v){body.innerHTML='<div class="blank">No active lyric version.</div>';return}
+ if(!alive(compare)||compare===v||owner.get(compare.id)!==current)compare=null;
+ const opts=x=>`<option value="${x.id}">${esc(x.label)} · ${esc(x.writer)}${alive(x)?'':' (retired)'}</option>`;
+ body.innerHTML=`<div class="row spread"><b class="cut">${esc(current.title)}</b><small>${esc(takes(current).filter(t=>t.vid===v.id).map(t=>t.label).join(' + ')||'No takes')}</small></div><div class="row"><select id="version" class="grow" aria-label="Lyric version">${(alive(v)?list:[v,...list]).map(opts).join('')}</select><select class="grow" id="compareText" aria-label="Compare text with another version"><option value="">Compare…</option>${list.filter(x=>x!==v).map(opts).join('')}</select><button id="retireVer" class="danger">${esc(alive(v)?'Retire '+v.label:'Restore')}</button></div>
+ <div id="penbar"><div class="penhead"><span id="penNow" role="status" title="Active pen. It stays armed until you pick another ink."><i></i><span class="cut"></span></span><span class="seg" role="group" aria-label="Stroke mode"><button data-mode="word" data-test="precise" title="Precise: click a word, or drag across exact words (P)">Precise<small>exact words</small></button><button data-mode="bars" data-test="bars" title="Bars: drag up or down to ink whole lines in one stroke (B)">Bars<small>whole lines</small></button></span></div>
+ <div id="palette" class="row wrap">${labels.map((l,i)=>`<button data-pen="${i}" ${i===0?'data-test="mark"':''} style="--tone:${inks[i]}" title="Arm ${esc(l)} ink (${i+1})"><i></i><span class="cut">${esc(l)}</span><kbd>${i+1}</kbd></button>`).join('')}<button data-pen="-1" style="--tone:#e0e8ec" title="Eraser (0)"><i></i><span>Eraser</span><kbd>0</kbd></button></div></div>
+ <div class="row spread wordbar"><span id="wordStatus"></span><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
+ <div id="labels" ${editingLabels?'':'hidden'}>${labels.map((l,i)=>`<label style="color:${inks[i]}">■ <input aria-label="Highlight label ${i+1}" maxlength="34" data-label="${i}" value="${esc(l)}"></label>`).join('')}</div>
+ <div id="lines">${v.lines.map((text,i)=>`<div class="lyric" data-test="line" tabindex="0" data-i="${i}" data-n="${String(i+1).padStart(2,'0')}"><span class="txt">${lineHTML(text)}</span></div>${compare&&compare.lines[i]!==text?`<div class="other">${esc(compare.label)} · ${esc(compare.lines[i]??'')}</div>`:''}`).join('')}</div>${compare?`<small class="warm">${esc(compare.label)} differences shown below each change.</small>`:''}`;
+ $('version').value=v.id;$('version').onchange=e=>showVersion(byVer.get(e.target.value));$('compareText').value=compare?.id||'';$('compareText').onchange=e=>{compare=byVer.get(e.target.value);pending=[];wordsPanel()};$('retireVer').onclick=()=>alive(v)?archive('version',[v]):restore([v.id]);
+ $('editLabels').onclick=()=>{editingLabels=!editingLabels;$('labels').hidden=!editingLabels;$('editLabels').textContent=editingLabels?'Done':'Edit labels'};
+ $('labels').oninput=e=>{const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];paintLines()};paintLines();
+}
+function paintLines(){if(!$('lines')||!lyric)return;const map=lineMarks(lyric),dead=!alive(lyric),ln=$('lines');let words=0;
+ ln.classList.toggle('bars',penMode==='bars');ln.classList.toggle('erasing',pen<0);ln.style.setProperty('--pen',pen<0?'#e0e8ec':inks[pen]);
+ all('.lyric',ln).forEach((el,i)=>{const arr=map.get(i)||[];let first;
+  for(const w of all('.w',el)){const n=arr[+w.dataset.w];w.classList.toggle('ink',n!=null);if(n!=null){w.style.setProperty('--tone',inks[n]);w.title=labels[n];words++;first??=n}else{w.style.removeProperty('--tone');w.removeAttribute('title')}}
+  for(const g of all('.sp',el)){const k=+g.dataset.after,a=arr[k],on=a!=null&&a===arr[k+1];g.classList.toggle('ink',on);on?g.style.setProperty('--tone',inks[a]):g.style.removeProperty('--tone')}
+  el.querySelector('.badges')?.remove();
+  if(first!==undefined){
+   const box=document.createElement('span');box.className='badges';
+   for(const n of new Set(arr))if(n!=null){
+    const badge=document.createElement('span');badge.textContent=labels[n];badge.style.color=inks[n];box.append(badge)
+   }
+   el.append(box)
+  }
+  el.classList.toggle('marked',first!==undefined);el.style.setProperty('--tone',first!==undefined?inks[first]:'transparent');el.title=dead?'Retired · read only':''});
+ for(const b of all('[data-pen]',$('wordsBody'))){b.classList.toggle('chosen',+b.dataset.pen===pen);b.setAttribute('aria-pressed',+b.dataset.pen===pen)}
+ for(const b of all('[data-mode]',$('wordsBody')))b.setAttribute('aria-pressed',b.dataset.mode===penMode);
+ const now=$('penNow');if(now){now.style.setProperty('--tone',pen<0?'#e0e8ec':inks[pen]);now.classList.toggle('erase',pen<0);now.querySelector('.cut').innerHTML=`${pen<0?'Eraser':esc(labels[pen])} <small>· ${penMode==='bars'?'drag whole lines':'click or drag words'}</small>`}
+ $('wordStatus').textContent=dead?'Retired · read only':`${words} words inked on ${[...map.values()].filter(a=>a.some(x=>x!=null)).length} lines · Ctrl/Cmd+Z undoes a stroke`}
+function setPen(n){pen=n;paintLines()}
+function setMode(m){penMode=m;paintLines()}
+function wordAt(e){const el=document.elementFromPoint(e.clientX,e.clientY),line=el?.closest?.('#lines .lyric');if(!line)return null;const l=+line.dataset.i,ws=all('.w',line);if(!ws.length)return {l,w:-1};const hit=el.closest('.w');if(hit)return {l,w:+hit.dataset.w};let best=0,d=1e9;ws.forEach((w,k)=>{for(const r of w.getClientRects()){const q=4*Math.max(r.top-e.clientY,0,e.clientY-r.bottom)+Math.max(r.left-e.clientX,0,e.clientX-r.right);if(q<d){d=q;best=k}}});return {l,w:best}}
+function strokeCells(a,b){const [s,f]=(a.l<b.l||(a.l===b.l&&a.w<=b.w))?[a,b]:[b,a],out=[];for(let l=s.l;l<=f.l;l++){const n=wc(l);let from=0,to=n-1;if(penMode==='word'){if(l===s.l)from=Math.max(0,s.w);if(l===f.l)to=Math.min(n-1,f.w)}for(let k=from;k<=to;k++)out.push([l,k])}return out}
+function ghost(cells){const ln=$('lines');if(!ln)return;for(const x of all('.ghost',ln))x.classList.remove('ghost');const set=new Set(cells.map(([l,k])=>l+':'+k));for(const el of all('.lyric',ln)){const l=el.dataset.i;for(const w of all('.w',el))if(set.has(l+':'+w.dataset.w))w.classList.add('ghost');for(const g of all('.sp',el)){const k=+g.dataset.after;if(set.has(l+':'+k)&&set.has(l+':'+(k+1)))g.classList.add('ghost')}}}
+function putLines(v,snap){inkEdited.add(v.id);const map=lineMarks(v);for(const [l,a] of snap)a?map.set(l,a.slice()):map.delete(l);if(lyric===v)paintLines()}
+function inkCells(cells,n,toggle){if(!alive(lyric))return say('Restore this version to edit it');if(!cells.length)return;const v=lyric;inkEdited.add(v.id);const map=lineMarks(v),lines=[...new Set(cells.map(c=>c[0]))],snap=()=>new Map(lines.map(l=>[l,map.has(l)?map.get(l).slice():undefined])),before=snap();
+ const clear=n<0||(toggle&&cells.every(([l,k])=>map.get(l)?.[k]===n));
+ for(const [l,k] of cells){if(!map.has(l))map.set(l,[]);const arr=map.get(l);if(clear)delete arr[k];else arr[k]=n}
+ for(const l of lines)if(!map.get(l).some(x=>x!=null))map.delete(l);
+ const after=snap();paintLines();
+ if(lines.some(l=>String(before.get(l))!==String(after.get(l))))pushChange(`${clear?'Erase':labels[n]} · ${v.label} line ${lines[0]+1}${lines.length>1?' to '+(lines.at(-1)+1):''}`,()=>putLines(v,before),[],()=>putLines(v,after))}
+$('wordsBody').addEventListener('pointerdown',e=>{if(e.button!==0||!e.target.closest('#lines .lyric'))return;if(!alive(lyric))return say('Restore this version to edit it');const at=wordAt(e);if(!at)return;if(e.pointerType==='mouse')e.preventDefault();e.target.closest('.lyric').focus({preventScroll:true});stroke={a:at,b:at,id:e.pointerId,moved:false};ghost(strokeCells(at,at))});
+$('wordsBody').addEventListener('pointermove',e=>{if(!stroke||e.pointerId!==stroke.id)return;const at=wordAt(e);if(at&&(at.l!==stroke.b.l||at.w!==stroke.b.w)){stroke.b=at;stroke.moved=true;ghost(strokeCells(stroke.a,at))}});
+document.addEventListener('pointerup',e=>{if(!stroke||e.pointerId!==stroke.id)return;const s=stroke;stroke=null;ghost([]);if(lyric)inkCells(strokeCells(s.a,s.b),pen,!s.moved)});
+document.addEventListener('pointercancel',e=>{if(stroke&&e.pointerId===stroke.id){stroke=null;ghost([])}});
+$('wordsBody').addEventListener('click',e=>{const b=e.target.closest('[data-pen]'),m=e.target.closest('[data-mode]');if(b)setPen(+b.dataset.pen);else if(m)setMode(m.dataset.mode)});
+$('wordsBody').onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('.lyric')){const l=+e.target.dataset.i;inkCells(Array.from({length:wc(l)},(_,k)=>[l,k]),pen,true)}};
+function duelPanel(){const [a,b]=pair;const valid=pair.every(available);$('duelCount').textContent=valid?(a.vid===b.vid?'Same text':'Different text'):'On hold';const diff=valid&&a.score!==null&&b.score!==null?a.score-b.score:null;
+ $('duelBody').innerHTML=`<div class="row spread"><small class="cut">${diff===null?'Set A or B in Workbench':diff===0?'Level overall':(diff>0?'A':'B')+' leads by '+Math.abs(diff)}</small><button id="twin" title="Pair the inspected take with its strongest other take of the same lyrics">Pair twins</button></div><div class="row">${pair.map((t,i)=>`<div class="abslot" style="--ab:var(${i?'--warm':'--ice'})"><button class="selectAB" data-inspect="${i}" title="Inspect ${esc(slotName(t))} · ${source(t)}" ${available(t)?'':'disabled'}><span class="cut"><b>${'AB'[i]} · ${esc(t.label)}</b> / ${esc(ver(t).label)}</span><small class="cut" title="${source(t)}">${available(t)?esc(owner.get(t.id).title):'Retired'}</small></button><button class="playAB" data-switch="${i}" aria-label="Play ${'AB'[i]}" ${available(t)?'':'disabled'}></button></div>`).join('')}</div><div>${metrics.map((m,i)=>{const x=a[keys[i]],y=b[keys[i]],both=x!==null&&y!==null;return `<div class="duelrow"><span class="${both&&x>y?'ice':''}">${score(x)}</span><i style="--ab:var(--ice);--w:${x??0}%"></i><label>${m}</label><i style="--ab:var(--warm);--w:${y??0}%"></i><span class="${both&&y>x?'warm':''}">${score(y)}</span></div>`}).join('')}</div><div class="row spread rule"><small>Switch at the same loop %</small><button id="swap">⇄ Swap</button></div>`;
+ $('swap').onclick=()=>{pair.reverse();duelPanel()};$('twin').onclick=()=>{const t=focusTake();if(!t)return say('Select an active take first');const other=takes(current).filter(x=>x!==t&&x.vid===t.vid).sort((a,b)=>(b.score??-1)-(a.score??-1))[0];if(!other)return say('No other active take uses '+ver(t).label);pair=[t,other];duelPanel();say('Same lyrics · '+t.label+' vs '+other.label)};playerUI()}
+$('duelBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.inspect!==undefined)locate(pair[+b.dataset.inspect],'bench');if(b.dataset.switch!==undefined)switchAB(+b.dataset.switch)});
+function work(){benchPanel();mapPanel();wordsPanel();duelPanel()}
+function refresh(){for(const s of songs)ensure(s);if(!alive(current))current=filtered()[0]||songs.find(alive);if(!lyric||owner.get(lyric.id)!==current||(!alive(lyric)&&lyric!==ver(focusTake()))){lyric=versions(current).find(v=>v===ver(focusTake()))||versions(current)[0];compare=null;pending=[]}renderRows();work();historyPanel();playerUI()}
+const redos=[];
+function pushChange(label,undo,ids=[],redo){changes.push({label,undo,ids,redo,all:ids.slice(),archive:ids.length>0});redos.length=0;undoUI();historyPanel()}
+function undoUI(){const c=changes.at(-1),d=redos.at(-1);$('undo').disabled=!c;$('undo').title=c?'Undo '+c.label+' (Ctrl/Cmd+Z)':'Nothing to undo';$('redo').disabled=!d;$('redo').title=d?'Redo '+d.label+' (Ctrl/Cmd+Shift+Z)':'Nothing to redo'}
+function archive(kind,items){if(!items.length)return;const ids=items.map(x=>x.id),old=current,oldLyric=lyric,oldTake=focusTake(),at=results.indexOf(current);for(const item of items){retired.set(item.id,{kind,item});checked.delete(item.id)}
+ if(!alive(current)){const left=filtered();current=left[Math.min(Math.max(0,at),left.length-1)]||songs.find(alive);lyric=ver(focusTake())||versions(current)[0];compare=null;pending=[]}else if(kind==='take'){ensure(current);lyric=ver(focusTake())||versions(current)[0];pending=[]}
+ const label=kind==='song'?(items.length===1?items[0].title:items.length+' songs'):items[0].label+' · '+old.title;
+ pushChange(label,()=>{for(const id of ids)retired.delete(id);if(alive(old)){current=old;if(alive(oldTake))target.set(old.id,oldTake.id);lyric=oldLyric}refresh()},ids,()=>{for(const item of items){retired.set(item.id,{kind,item});checked.delete(item.id)}refresh()});refresh();say((kind==='song'?'Cleared ':'Retired ')+label+' · Undo available')}
+function restore(ids){const recs=ids.filter(id=>retired.has(id)).map(id=>[id,retired.get(id)]);for(const id of ids)retired.delete(id);
+ if(recs.length)pushChange('Restore '+recs.map(([id,r])=>r.kind==='song'?r.item.title:r.item.label).join(', '),()=>{for(const [id,r] of recs)retired.set(id,r);refresh()},[],()=>{for(const [id] of recs)retired.delete(id);refresh()});refresh();say('Restored · filters still apply')}
+function prune(){undoUI()}
+function undoStep(){const c=changes.pop();if(!c)return say('Nothing to undo');c.undo();if(c.redo)redos.push(c);prune();historyPanel();say('Undid '+c.label+' · Redo: Ctrl/Cmd+Shift+Z')}
+function redoStep(){const c=redos.pop();if(!c)return say('Nothing to redo');c.ids=c.all.slice();c.redo();changes.push(c);undoUI();historyPanel();say('Redid '+c.label)}
+$('undo').onclick=undoStep;$('redo').onclick=redoStep;
+function historyPanel(){$('past').textContent='History '+retired.size;if($('history').hidden)return;
+ $('history').innerHTML=`<div class="row spread"><h2>Session history</h2><button id="closeHistory">Close</button></div><p class="tag">Cleared & retired · ${retired.size}</p>${[...retired].reverse().map(([id,{kind,item}])=>`<div class="record row"><div class="grow"><b>${esc(kind==='song'?item.title:owner.get(id).title+' · '+item.label)}</b><div class="dim">${kind==='song'?'Song · '+(albums.filter((a,i)=>membership[i].has(id)).join(', ')||'No album'):kind+(alive(owner.get(id))?'':' · song also cleared')}</div></div><button data-restore="${id}">Restore</button></div>`).join('')||'<small>Nothing off the board.</small>'}<p class="tag">Recent takes</p><div class="row wrap">${trail.filter(available).map(t=>`<button data-jump="${t.id}">${esc(slotName(t))}</button>`).join('')||'<small>Inspect or score a take to start a trail.</small>'}</div><p class="dim">Undo and recent takes last until reload.</p><p class="tag">Undo history</p><ol>${changes.slice(-20).reverse().map(c=>'<li>'+esc(c.label)+'</li>').join('')}</ol>`}
+$('past').onclick=()=>{$('history').hidden=!$('history').hidden;historyPanel()};$('history').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='closeHistory')$('history').hidden=true;if(b.dataset.restore)restore([b.dataset.restore]);if(b.dataset.jump)locate(byTake.get(b.dataset.jump))};
+const audio=$('player');let loaded=null,blob='',phase=0;
+const isLive=t=>!!t&&loaded===t&&!audio.paused;
+function playerUI(){const t=loaded||focusTake(),live=isLive(t);$('master').innerHTML=embedded?'■':ico(live?'pause':'play');$('master').title=embedded?'Stop Suno player':'Play or pause';$('master').disabled=!t;$('follow').disabled=!t;
+ $('now').textContent=t?owner.get(t.id).title+' · '+t.label:'No take';$('state').textContent=t?`${embedded?'Suno player':loaded?(live?'Playing':'Paused'):'Ready'} · ${ver(t).label}${available(t)?'':' · archived'}`:'Idle';
+ $('seek').disabled=!loaded||!!embedded;$('loop').disabled=!!embedded;$('back').disabled=$('forward').disabled=!queue().length;
+ const r=document.querySelector('.play.listening');if(r){r.classList.remove('listening');r.innerHTML=ico('play')}
+ if(live&&t===getTarget(owner.get(t.id))){const b=rowOf(owner.get(t.id))?.querySelector('.play');if(b){b.classList.add('listening');b.innerHTML=ico('pause')}}
+ if($('audition')&&focusTake())$('audition').innerHTML=ico(isLive(focusTake())?'pause':'play')+(isLive(focusTake())?'Pause ':'Play ')+esc(focusTake().label);
+ pair.forEach((x,i)=>{const b=$('fast'+'AB'[i]),btn=document.querySelector(`[data-switch="${i}"]`);b.textContent='AB'[i]+' '+x.label;b.title=slotName(x)+' · switch at loop position';b.disabled=!available(x);b.classList.toggle('on',isLive(x));if(btn){btn.classList.toggle('playing',isLive(x));btn.innerHTML=ico(isLive(x)?'pause':'play')}})}
+// No guessed MP3 endpoints. Match Classic's official Suno player; local files stay in this tab.
+const filesByTake=new Map();let embedded=null;
+function stopFrame(){embedded=null;$('embed').replaceChildren();$('stream').hidden=true;playerUI()}
+function openFrame(t){
+ if(!t||!available(t)||!/^[a-f0-9-]{36}$/i.test(t.stem))return say('Take unavailable');
+ if(embedded===t){$('stream').classList.remove('mini');$('minStream').textContent='Minimize';return}
+ audio.pause();audio.removeAttribute('src');audio.load();phase=0;loaded=t;embedded=t;
+ const fr=document.createElement('iframe');fr.src='https://suno.com/embed/'+encodeURIComponent(t.stem);fr.allow='autoplay; encrypted-media; fullscreen';fr.title='Suno take player';fr.referrerPolicy='no-referrer';
+ $('embed').replaceChildren(fr);$('stream').hidden=false;$('stream').classList.remove('mini');$('minStream').textContent='Minimize';$('streamLabel').textContent=slotName(t);$('sunoLink').href='https://suno.com/song/'+encodeURIComponent(t.stem);playerUI();
+}
+$('stopStream').onclick=()=>{loaded=null;stopFrame()};$('minStream').onclick=()=>{$('minStream').textContent=$('stream').classList.toggle('mini')?'Show':'Minimize'};
+$('chooseAudio').onclick=()=>{const t=focusTake()||loaded;if(!t)return say('Select a take first');$('attachAudio').dataset.for=t.id;$('attachAudio').click()};
+$('attachAudio').onchange=e=>{const file=e.target.files[0],t=byTake.get(e.target.dataset.for);if(!file||!available(t))return;e.target.value='';const old=filesByTake.get(t.id);if(old)URL.revokeObjectURL(old);filesByTake.set(t.id,URL.createObjectURL(file));loaded=null;start(t)};
+function start(t,align=false){if(!available(t))return;const url=filesByTake.get(t.id);if(!url)return openFrame(t);if(embedded)stopFrame();if(loaded!==t||audio.error||audio.src!==url){phase=align&&audio.duration?audio.currentTime/audio.duration:0;loaded=t;audio.src=url}audio.play().catch(e=>{if(e.name!=='AbortError')say('Cannot play this file. Choose a different file.')});playerUI()}
+function toggle(t){if(embedded&&embedded===t){if($('stream').classList.contains('mini'))return openFrame(t);loaded=null;stopFrame();return}if(isLive(t))audio.pause();else start(t)}
+function switchAB(i){const t=pair[i];if(!available(t))return;if(isLive(t))audio.pause();else start(t,true)}
+function master(){toggle(loaded||focusTake())}
+function clock(v){return Number.isFinite(v)?Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0'):'0:00'}
+function timing(){const pct=audio.duration?audio.currentTime/audio.duration:0;$('seek').value=Math.round(1000*pct);$('seek').style.setProperty('--pct',100*pct+'%');$('time').textContent=clock(audio.currentTime);$('duration').textContent=clock(audio.duration)}
+audio.onerror=()=>{say('Audio failed to load. Retry Play or choose another take.');playerUI()};audio.onloadedmetadata=()=>{if(phase&&audio.duration)audio.currentTime=phase*audio.duration;phase=0;timing()};audio.ontimeupdate=timing;audio.onpause=audio.onended=playerUI;audio.onplaying=()=>{if(loaded){heard.add(loaded.id);book(loaded);const s=owner.get(loaded.id);if(s===current){mapPanel();syncBench(document.activeElement)}const d=document.querySelector(`[data-take="${loaded.id}"]`);if(d)d.title=dotTitle(loaded)}playerUI()};
+$('seek').oninput=e=>{if(audio.duration){audio.currentTime=audio.duration*e.target.value/1000;timing()}};$('loop').innerHTML=ico('loop');$('loop').onclick=()=>{audio.loop=!audio.loop;$('loop').setAttribute('aria-pressed',audio.loop)};
+$('master').onclick=master;$('follow').onclick=()=>locate(loaded||focusTake());$('fastA').onclick=()=>switchAB(0);$('fastB').onclick=()=>switchAB(1);
+for(const [id,d] of [['back',-1],['forward',1]]){$(id).innerHTML=ico(id);$(id).onclick=()=>{const t=step(queue(),loaded||focusTake(),d);if(t){select(owner.get(t.id),t);start(t);reveal(current)}}}
+window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;const k=(e.key||'').toLowerCase(),t=e.target,typing=!!t.matches?.('input:not([type=range]):not([type=checkbox]):not([type=color]),textarea,[contenteditable]');
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&(k==='z'||(k==='y'&&e.ctrlKey&&!e.metaKey))){if(typing&&!t.matches('.num'))return;e.preventDefault();if(e.shiftKey||k==='y')redoStep();else undoStep();return}
+ if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!typing&&!t.matches?.('select,input')&&$('lines')&&$('words').getClientRects().length){if(/^[1-5]$/.test(e.key)){setPen(+e.key-1);say('Pen · '+labels[pen]);return}if(e.key==='0'||k==='e'){setPen(-1);say('Pen · Eraser');return}if(k==='p'||k==='b'){setMode(k==='p'?'word':'bars');say(k==='p'?'Precise · exact words':'Bars · whole lines');return}}
+ if(e.key==='Escape'){$('history').hidden=true;if(zoom){zoom=false;arrange()}pending=[];stroke=null;ghost([]);paintLines()}if(e.code==='Space'&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,select,textarea,button,a,summary,[contenteditable]')){e.preventDefault();if(!e.repeat)master()}});
+window.addEventListener('message',e=>{if(e.data==='studio:pause')audio.pause()});window.addEventListener('pagehide',e=>{if(embedded)stopFrame();if(!e.persisted)for(const url of filesByTake.values())URL.revokeObjectURL(url)});
+let anchor=null,hold=0;const tops=new Map();
+function noteScroll(el){if(!el.clientHeight||performance.now()<hold)return;if(el.id==='scroll'){const b=el.getBoundingClientRect(),r=all('.song',el).find(x=>x.getBoundingClientRect().bottom>b.top+30);anchor=r&&el.scrollTop>0?{id:r.dataset.row,off:r.getBoundingClientRect().top-b.top}:null}else if(el.id)tops.set(el.id,el.scrollTop)}
+document.addEventListener('scroll',e=>{const el=e.target;if(el.id==='scroll'||el.classList?.contains('body'))noteScroll(el)},true);
+function keepScroll(){const sc=$('scroll');if(sc?.clientHeight){const r=anchor&&$('row-'+anchor.id);if(r)sc.scrollTop+=r.getBoundingClientRect().top-sc.getBoundingClientRect().top-anchor.off}for(const [id,top] of tops){const el=$(id);if(el?.clientHeight&&Math.abs(el.scrollTop-top)>1)el.scrollTop=top}}
+let settle;window.addEventListener('resize',()=>{hold=performance.now()+400;cancelAnimationFrame(settle);settle=requestAnimationFrame(keepScroll)});
+const arrangeBase=arrange;arrange=function(){arrangeBase();keepScroll()};
+const storageKey='s2g.studio.desk.v1.'+s2gOwner.scope;
+const record=id=>bySong.has(id)?{kind:'song',item:bySong.get(id)}:
+ byTake.has(id)?{kind:'take',item:byTake.get(id)}:byVer.has(id)?{kind:'version',item:byVer.get(id)}:null;
+function snapshot(){
+ const ratings=[],notes=[];
+ for(const [id,t] of byTake){
+  const a=values(t);
+  if(a.some(x=>x!==null))ratings.push([id,a]);
+  if((t.note??'')!==originalNotes.get(id))notes.push([id,t.note])
+ }
+ return JSON.stringify({version:1,weights,ratings,notes,labels,pen,penMode,
+  marks:[...inkEdited].map(id=>[id,[...(marks.get(id)||[])]]),
+  retired:[...retired.keys()],albums:membership.map(set=>[...set]),album,
+  targets:[...target].filter(([,id])=>id!=null),song:current?.id??null,
+  lyric:lyric?.id??null,last:lastEdit?.id??null,pair:pair.map(t=>t.id)})
+}
+function validate(raw){
+ const d=JSON.parse(raw),check=ok=>{if(!ok)throw Error('Invalid backup')};
+ const list=(a,n)=>Array.isArray(a)&&(n===undefined||a.length===n);
+ const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
+ function entries(a,valid,inspect){
+  check(list(a));const seen=new Set();
+  for(const row of a){
+   check(list(row,2));const [id,v]=row;
+   check(!seen.has(id)&&valid(id));seen.add(id);inspect(id,v)
+  }
+ }
+ const ids=(a,valid)=>list(a)&&new Set(a).size===a.length&&a.every(valid);
+ const fields=Object.keys(JSON.parse(snapshot()));
+ check(d?.version===1&&Object.keys(d).length===fields.length&&fields.every(k=>Object.hasOwn(d,k))&&validWeights(d.weights));
+ check(list(d.labels,5)&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34));
+ check(int(d.pen,-1,4)&&['word','bars'].includes(d.penMode));
+ check(ids(d.retired,record)&&int(d.album,0,2)&&list(d.albums,3)&&d.albums.every(a=>ids(a,id=>bySong.has(id))));
+ check(list(d.pair,2)&&d.pair.every(id=>byTake.has(id))&&(d.last===null||byTake.has(d.last)));
+ check((d.song===null||bySong.has(d.song))&&(d.lyric===null||byVer.has(d.lyric)&&owner.get(d.lyric).id===d.song));
+ entries(d.targets,id=>bySong.has(id),(id,v)=>check(byTake.has(v)&&owner.get(v).id===id));
+ entries(d.ratings,id=>byTake.has(id),(_,a)=>check(list(a,4)&&a.every(x=>x===null||int(x,0,100))));
+ entries(d.notes,id=>byTake.has(id),(_,x)=>check(typeof x==='string'));
+ entries(d.marks,id=>byVer.has(id),(id,lines)=>{
+  const text=byVer.get(id).lines;
+  entries(lines,i=>int(i,0,text.length-1),(i,a)=>{
+   check(list(a)&&a.length<=String(text[i]).split(/\s+/).filter(Boolean).length&&a.every(x=>x===null||int(x,0,4))&&a.some(x=>x!==null))
+  })
+ });
+ return d
+}
+function install(d){
+ weights=d.weights;labels.splice(0,5,...d.labels);pen=d.pen;penMode=d.penMode;
+ const notes=new Map(d.notes),ratings=new Map(d.ratings);
+ for(const [id,t] of byTake){
+  t.note=notes.get(id)??originalNotes.get(id);
+  keys.slice(1).forEach((k,i)=>t[k]=ratings.get(id)?.[i]??null);calculate(t)
+ }
+ marks.clear();inkEdited.clear();baseInk();for(const [id,m] of d.marks){inkEdited.add(id);marks.set(id,new Map(m))}
+ retired.clear();for(const id of d.retired)retired.set(id,record(id));
+ membership.splice(0,3,...d.albums.map(a=>new Set(a)));album=d.album;
+ target.clear();for(const [id,t] of d.targets)target.set(id,t);
+ songs.forEach(s=>ensure(s));current=bySong.get(d.song);lyric=byVer.get(d.lyric);
+ pair=d.pair.map(id=>byTake.get(id));lastEdit=byTake.get(d.last);
+ changes.length=redos.length=trail.length=0;checked.clear();compare=null;stroke=null;
+ $('resume').disabled=true;$('resume').textContent='↶';$('resume').title='Last edit';
+ if(lastEdit)saveEdit(lastEdit);
+ resetFilters();undoUI();scaleBox();refresh();reveal(current)
+}
+let previous='',blocked=false,baseRaw;
+function statusText(title,message,error=false){
+ $('saveState').textContent=title;$('saveState').setAttribute('aria-label',title+' · JSON backup and restore');$('saveState').title=message;
+ $('saveState').classList.toggle('failed',error);$('storageInfo').textContent=message
+}
+function persist(force=false){
+ if(!s2gOwner.ok()||(blocked&&!force))return;
+ const raw=snapshot();if(!force&&raw===previous)return;
+ try{
+  if(!force&&localStorage.getItem(storageKey)!==baseRaw){blocked=true;statusText('Not saved','Another tab changed the desk. Back up your edits and reload.',true);return}
+  localStorage.setItem(storageKey,raw);baseRaw=raw;previous=raw;blocked=false;
+  statusText('Saved locally','Saved in this browser. Download a backup before clearing site data.')
+ }catch{
+  previous='';statusText('Save failed','Changes are in memory only. Download a backup or retry saving.',true)
+ }
+}
+$('recover').onclick=()=>{if(typeof baseRaw!=='string')return;const a=document.createElement('a');a.download='desk-prior-'+Date.now()+'.json';a.href=URL.createObjectURL(new Blob([baseRaw],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
+$('saveState').onclick=()=>{$('recover').hidden=!blocked||typeof baseRaw!=='string';$('report').textContent='';$('files').showModal()};
+$('closeFiles').onclick=()=>$('files').close();
+$('retry').onclick=()=>{if(!blocked||confirm('Overwrite stored data, including any changes in another tab?'))persist(true)};
+$('backup').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([snapshot()],{type:'application/json'}));
+ a.download='s2g-studio-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+};
+$('importFile').onclick=()=>$('upload').click();
+$('upload').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ let d;try{d=validate(await file.text())}catch{
+  $('report').textContent='Invalid backup or unknown catalog IDs. Nothing changed.';return
+ }
+ if(!confirm('Replace current edits and undo history with this backup?'))return;
+ install(d);persist(true);$('report').textContent='Restored board.'
+};
+arrange();
+let saved;
+try{const raw=baseRaw=localStorage.getItem(storageKey);if(raw!==null)saved=validate(raw)}
+catch{blocked=true;statusText('Not saved','Local data is unavailable or invalid. Use Save now to retry or restore a backup.',true)}
+if(saved)install(saved);else refresh();
+// Full library includes entries without playable media. No fake empty takes.
+const catalogInfo=window.DeskCatalog;
+function listLibrary(){
+ const query=$('findRecord').value.trim().toLowerCase(),kind=$('libKind').value,results=$('recordList');
+ const rows=catalogInfo.all.filter(s=>(kind==='all'||(s.takes.length?'with':s.linked?'lyrics':'other')===kind)&&(!query||[s.title,...s.takes.map(t=>t.sourceTitle)].some(x=>x.toLowerCase().includes(query))));
+ $('found').textContent=rows.length+' matches';results.replaceChildren();
+ function add(parent,name,txt){const el=document.createElement(name);el.textContent=txt;parent.append(el);return el}
+ for(const s of rows){const art=add(results,'article',''),cell=add(art,'div','');add(cell,'b',s.title);add(cell,'small',[s.takes.length+' takes',s.linked+' lyric versions',s.decision.status,s.decision.next,s.note].filter(Boolean).join(' · '));
+ if(s.linked){const box=add(cell,'details','');add(box,'summary','Lyric versions');box.ontoggle=()=>{if(!box.open||box.childElementCount>1)return;for(const v of s.versions.filter(v=>!v.placeholder)){const det=add(box,'details','');add(det,'summary',[v.label,v.writer,v.description].filter(Boolean).join(' · '));add(det,'pre',v.lines.join('\n'));if(v.classicScore!=null)add(det,'small','Classic lyric score: '+v.classicScore);if(v.note)add(det,'small',v.note)}}}
+ if(s.takes.length){const takeBox=add(cell,'details','');add(takeBox,'summary','Takes and Classic ratings');takeBox.ontoggle=()=>{if(!takeBox.open||takeBox.childElementCount>1)return;for(const t of s.takes){const d=add(takeBox,'div',''),r=t.priorData;
+ const btn=add(d,'button',t.label+' · '+(prior.get(t.id)??'Unrated'));btn.disabled=!available(t);btn.onclick=()=>{$('library').close();locate(t,'bench')};add(d,'small',[t.sourceTitle,t.type,t.writer,t.voice===false?'Not personal voice':'',t.picks.join(' / '),t.classicDecision.outcome,t.classicDecision.notes,t.stem===s.decision.chosen?'Chosen take':'',...['score','mark:rate-lyrics','mark:rate-chorus','mark:rate-sound','mark:rate-true','mark:rate-best','mark:rate-missed','readiness','note'].filter(k=>['string','number'].includes(typeof r[k])).map(k=>k.replace('mark:rate-','')+': '+r[k])].filter(Boolean).join(' · '))}};
+ const t=getTarget(s);if(available(t)){const btn=add(art,'button','Desk');btn.onclick=()=>{$('library').close();locate(t)}}}
+ add(art,'a','Classic').href=s.classic;
+ }
+ results.scrollTop=0;
+}
+$('openLibrary').onclick=()=>{const d=catalogInfo;$('tally').textContent=`${d.all.length} catalog entries · ${d.byId.size} takes · ${d.versionCount} lyric versions · ${d.prior} prior scores · ${d.anchors} valid marks · ${d.albums.length} Classic albums · ${d.sessionCount} saved collections. `+(d.removed.size?`${d.removed.size} previously removed. `:'')+(d.missing.size?`${d.missing.size} ratings outside the current catalog. `:'')+(d.unmatched?`${d.unmatched} out-of-date marks remain in Classic. `:'')+(d.errors.length?'Could not read: '+d.errors.join(', '):'');listLibrary();$('library').showModal()};
+$('closeLibrary').onclick=()=>$('library').close();$('findRecord').oninput=listLibrary;$('libKind').onchange=listLibrary;
+if(catalogInfo.errors.length)say('Some Classic data is unavailable. Check Library.');
+if(catalogInfo.asked&&!catalogInfo.wanted){const s=songs.find(s=>s.source===catalogInfo.asked);if(s&&available(getTarget(s)))locate(getTarget(s))}
+if(catalogInfo.wanted){const requested=byTake.get('t'+catalogInfo.wanted);if(available(requested))locate(requested)}
+
+if(!blocked)previous=snapshot();
+let queued=false;
+function scheduleSave(){
+ if(queued||blocked)return;queued=true;
+ queueMicrotask(()=>{queued=false;persist()})
+}
+for(const event of ['click','input','change','focusin','pointerup','keydown'])
+ window.addEventListener(event,scheduleSave);
+window.addEventListener('pagehide',()=>persist());
+window.s2gBoardReady=true;

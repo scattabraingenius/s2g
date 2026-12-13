@@ -1,4 +1,4 @@
-const CACHE_NAME = "scattabrain-unified-shell-v5-fa61fb74cae0";
+const CACHE_NAME = "scattabrain-unified-shell-v5-20d3e714afd0";
 // Cache Storage is per-origin, not per service-worker scope: /the-grind/ and /s2g/ share one
 // origin (scattabraingenius.github.io), so an unqualified CACHE_NAME could let one site's
 // activate cleanup delete the other site's live cache once their content hashes diverge.
@@ -34,6 +34,14 @@ const APP_SHELL = [
   "./audio/album/planner-sync.js",
   "./audio/album/planner-status.js",
   "./audio/album/planner.css?v=20261209-triage1",
+  "./sync/owner-board.js",
+  "./tracker/tracker.js",
+  "./tracker/",
+  "./tracker/index.html",
+  "./studio/desk/",
+  "./studio/desk/index.html",
+  "./studio/desk/catalog-bridge.js",
+  "./studio/desk/desk.js",
   "./studio/",
   "./studio/index.html",
   "./studio/studio.css?v=20261210-triage2",
@@ -128,7 +136,7 @@ self.addEventListener("fetch", event => {
         return response;
       }).catch(() =>
         caches.match(request).then(response => response ||
-          (url.pathname.includes("/audio/") ? caches.match("./audio/index.html") : url.pathname.includes("/lyrics/") ? caches.match("./lyrics/index.html") : url.pathname.includes("/mm/") ? caches.match("./mm/index.html") : url.pathname.includes("/dash/") ? caches.match("./dash/index.html") : url.pathname.includes("/studio/") ? caches.match("./studio/index.html") : url.pathname.includes("/capture/") ? caches.match("./capture/index.html") : caches.match("./index.html")))
+          (url.pathname.includes("/tracker/") ? caches.match("./tracker/index.html") : url.pathname.includes("/studio/desk/") ? caches.match("./studio/desk/index.html") : url.pathname.includes("/audio/") ? caches.match("./audio/index.html") : url.pathname.includes("/lyrics/") ? caches.match("./lyrics/index.html") : url.pathname.includes("/mm/") ? caches.match("./mm/index.html") : url.pathname.includes("/dash/") ? caches.match("./dash/index.html") : url.pathname.includes("/studio/") ? caches.match("./studio/index.html") : url.pathname.includes("/capture/") ? caches.match("./capture/index.html") : caches.match("./index.html")))
       )
     );
     return;

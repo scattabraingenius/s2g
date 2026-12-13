@@ -1,0 +1,136 @@
+"""Exercise both local boards in an isolated Chrome context. Only synthetic edits."""
+import os, json
+from playwright.sync_api import sync_playwright
+
+url = os.environ.get('APP_BASE_URL','http://127.0.0.1:8765').rstrip('/')+'/'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel='chrome')
+    ctx = browser.new_context(viewport={'width':1440,'height':900})
+    p = ctx.new_page()
+    p.set_default_timeout(4500)
+    errors = []
+    p.on('pageerror',lambda e: errors.append(str(e)))
+    # Replace only the response in this isolated browser, never the deployed owner or authentication code.
+    import hashlib, re
+    from pathlib import Path
+    fixture_uid='local-test-user'
+    fixture_hash=hashlib.sha256(('s2g-owner/v1:'+fixture_uid).encode()).hexdigest()
+    gate=Path(__file__).resolve().parents[1]/'sync/owner-board.js'
+    test_gate=re.sub(r"const allow = '[a-f0-9]{64}'", "const allow = '"+fixture_hash+"'",gate.read_text())
+    mode='out'
+    def route(r):
+        u=r.request.url
+        if u==url+'sync/owner-board.js':return r.fulfill(content_type='application/javascript',body=test_gate)
+        if u.startswith('https://www.gstatic.com/firebasejs/9.23.0/'):
+            js="""(() => {
+               const mode=MODE;
+               const u=mode==='out'?null:{uid:mode==='wrong'?'other':'local-test-user',emailVerified:mode!=='unverified',providerData:[{providerId:'google.com'}],reload:async()=>{if(mode==='offline')throw Error('offline')}};
+               const auth={currentUser:u,onAuthStateChanged(fn){window.simulateExit=()=>{auth.currentUser=null;fn(null)};fn(u)}};
+               window.firebase={apps:[{}],auth:()=>auth};
+            })()""".replace('MODE',json.dumps(mode))
+            return r.fulfill(content_type='application/javascript',body=js)
+        if u.startswith((url,'blob:')):return r.continue_()
+        return r.abort()
+    p.route('**/*',route)
+    E, L = p.evaluate, p.locator
+    def opened():p.wait_for_selector('html.owner-open',state='attached')
+    p.add_init_script("""window.storeAccess=[];for(const key of ['getItem','setItem']){const old=Storage.prototype[key];Storage.prototype[key]=function(k,...args){if(/^grind[.]|^s2g[.]/.test(k))storeAccess.push(k);return old.call(this,k,...args)}}""")
+    for mode in ['out','wrong','unverified','offline']:
+        for page in ['tracker/','studio/desk/']:
+            p.goto(url+page)
+            p.wait_for_selector('#ownerLogin:visible')
+            assert not E('!!window.s2gBoardReady||!!window.DeskCatalog||!!window.s2gImportOpen||storeAccess.length>0')
+            assert not L('#top,#board').first.is_visible()
+    mode='owner'
+    print('Both pages denied signed out, wrong account, unverified and unavailable sessions before board reads')
+    def widths():
+        for width in [320,390,768,1440,1920]:
+            p.set_viewport_size({'width':width,'height':860})
+            p.wait_for_timeout(90)
+            assert E('document.documentElement.scrollWidth') <= width, (width,p.url)
+        p.set_viewport_size({'width':1440,'height':900})
+    p.goto(url+'studio/desk/');opened()
+    assert E('DeskCatalog.byId.size===TAKE_SONGS.length && !DeskCatalog.errors.length && !DeskCatalog.missing.size')
+    assert E('TAKE_SONGS.every(t=>byTake.has("t"+t.slug))')
+    assert E('LYRIC_SONGS.every(s=>s.versions.every(v=>DeskCatalog.all.some(d=>d.versions.some(a=>a.stem===v.stem))))')
+    print('Desk entries, takes, lyrics:',E('[DeskCatalog.all.length,byTake.size,DeskCatalog.versionCount]'))
+    widths()
+    assert E('new Set([...document.querySelectorAll(".headings span")].map(e=>e.offsetTop)).size')==1
+    old=E(r"""()=>{
+      const t=focusTake(),v=ver(t),text=v.lines.join('\n'),quote=text.slice(0,4);
+      const mark={start:0,end:4,quote,color:'blue',fingerprint:ReviewTools.fingerprint(text)};
+      const source={'grind.audio.v1':{ratings:{[t.stem]:{score:0,note:'fixture'}}},
+        'grind.album.v1':{v:2,ratings:{[v.stem]:{'mark:test':mark,'mark:old':{...mark,quote:'mismatch'}}}},
+        'grind.planner.v1':{albums:{x:{name:'a',order:[t.stem]}}},
+        'grind.studio.v1':{songs:{[current.source]:{notes:'check'}}},
+        'grind.outcomes.v1':{outcomes:{[t.stem]:{outcome:'Keep'}}}};
+      for(const [k,v] of Object.entries(source))localStorage.setItem(k,JSON.stringify(v));
+      return Object.keys(source).map(k=>[k,localStorage.getItem(k)])
+    }""")
+    p.reload();opened()
+    assert E('[focusTake().score,focusTake().note,DeskCatalog.anchors,DeskCatalog.unmatched,current.note,focusTake().classicDecision.outcome,current.album]')==[0,'fixture',1,1,'check','Keep',True]
+    L('#openLibrary').click()
+    assert L('#recordList article').count()==E('DeskCatalog.all.length')
+    L('#closeLibrary').click()
+    inputs=L('.song.current .num')
+    for i,n in enumerate([92,96,85,81],1):
+        inputs.nth(i).fill(str(n))
+        if i<4:
+            p.keyboard.press('Tab')
+            assert inputs.nth(i+1).evaluate('e=>document.activeElement===e')
+    assert E('focusTake().score')==90
+    p.keyboard.press('Control+z')
+    assert E('focusTake().score')==0
+    p.keyboard.press('Control+Shift+z')
+    assert E('focusTake().score')==90
+    p.reload();opened()
+    assert E('focusTake().score')==90 and not E('blocked')
+    assert E("()=>{const ids=songs.slice(0,2).map(s=>s.id);archive('song',songs.slice(0,2));restore([ids[0]]);undoStep();undoStep();redoStep();undoStep();return ids.every(id=>!retired.has(id))}")
+    L('.song.current .play').click()
+    assert L('#embed iframe').get_attribute('src').startswith('https://suno.com/embed/')
+    L('#stopStream').click()
+    assert E('pairs=>pairs.every(([k,v])=>localStorage.getItem(k)===v)',old)
+    print('Classic copy, weighted ratings, Tab, undo, restore, Suno URL and reload passed')
+    p.goto(url+'tracker/');opened()
+    assert E("localStorage.getItem('s2g.tracker.v1.'+s2gOwner.scope)") is None
+    E("""()=>{localStorage.setItem('grind.plan.v1',JSON.stringify([{id:'a',task:'Plan',status:'doing'},{id:'b',task:'Done',status:'done'}]));localStorage.setItem('s2g.dash.up-next.v1',JSON.stringify({open:[{id:'a',title:'Dashboard'}],last:null}))}""")
+    p.reload();opened()
+    read=lambda:E("JSON.parse(localStorage.getItem('s2g.tracker.v1.'+s2gOwner.scope)).items")
+    assert {x['id'] for x in read()}=={'plan:a','dash:a'}
+    rows=[dict(id='q'+str(i),title='Example '+str(i),minutes=5,source='x'*133) for i in range(71)]
+    add=lambda items:E('items=>s2gImportOpen({format:"s2g-open-v1",items})',items)
+    assert add(rows)==71 and len(read())==73
+    widths()
+    assert L('.eff-line button').count()==73
+    L('.tick[data-id="q2"]').click()
+    assert add([rows[3]])==0
+    p.keyboard.press('Control+z')
+    row=next(x for x in read() if x['id']=='q2')
+    assert row['state']=='ready' and not row['localFields']
+    assert add([dict(id='q9',title='Revision')])==1
+    p.keyboard.press('Control+z')
+    assert next(x for x in read() if x['id']=='q9')['title']=='Example 9'
+    assert E("localStorage.getItem('s2g.dash.up-next.v1')!==null")
+    L('#cap-board').fill('Quick test')
+    L('#cap-board').press('Enter')
+    assert len(read())==74
+    L('[data-act=undo]').click()
+    assert len(read())==73
+    assert add([dict(id='a'*121,title='Invalid')])==0 and not E('s2gImportOpen.lastResult.ok')
+    p.reload();opened()
+    assert len(read())==73
+    E("localStorage.setItem('s2g.tracker.v1.'+s2gOwner.scope,'{')")
+    p.reload();opened()
+    L('#cap-board').fill('Test')
+    L('#cap-board').press('Enter')
+    assert E("localStorage.getItem('s2g.tracker.v1.'+s2gOwner.scope)")=="{"
+    mode='out'
+    E('simulateExit()')
+    p.wait_for_selector('#ownerLogin:visible')
+    assert not E('window.s2gBoardReady||window.s2gImportOpen')
+    mode='owner'
+    p.goto(url+'tracker/?layout=test')
+    assert L('#ownerGate').is_visible() and not E('window.s2gImportOpen')
+    assert not errors,errors
+    print('Tracker copy, id checks, density, quick add, undo, corrupt storage and layout gate passed')
+    browser.close()

@@ -19,7 +19,9 @@
       <div class="eyebrow">SB2G</div>
       <h1>Dashboard</h1>
     </div>
-    <div class="top-actions">
+    <div class="top-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px">
+      <a hidden style="display:none" data-owner-link class="chip" href="../tracker/">Tracker</a>
+      <a hidden style="display:none" data-owner-link class="chip" href="../studio/desk/">Studio Desk</a>
       <button type="button" class="chip" id="editLayout" aria-pressed="false" title="Reorder, resize or hide cards">Edit layout</button>
       <a class="back" href="../">← SB2G</a>
     </div>
@@ -120,5 +122,7 @@
 <script src="hourly.js?v=20261109-vault2"></script>
 <script src="dashboard.js?v=20261211-agchart"></script>
 <script src="up-next.js?v=20261203-upnext2"></script>
+<script src="../sync/owner-board.js"></script>
 </body>
+
 </html>
