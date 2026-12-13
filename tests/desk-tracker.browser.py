@@ -55,6 +55,27 @@ with sync_playwright() as pw:
     assert E('LYRIC_SONGS.every(s=>s.versions.every(v=>DeskCatalog.all.some(d=>d.versions.some(a=>a.stem===v.stem))))')
     print('Desk entries, takes, lyrics:',E('[DeskCatalog.all.length,byTake.size,DeskCatalog.versionCount]'))
     widths()
+    L('[data-tool="column"]').click()
+    box=lambda q:L(q).bounding_box()
+    assert box('#words')['height']>box('#desk')['height']-24 and box('#bench') and box('#songs')
+    def drag(q,x,y):
+        b=box(q);cx=b['x']+b['width']/2;cy=b['y']+b['height']/2
+        p.mouse.move(cx,cy);p.mouse.down();p.mouse.move(cx+x,cy+y,steps=5);p.mouse.up()
+    first=box('#words')['width'];second=box('#songs')['height']
+    drag('.vertical[data-index="0"]',-88,0)
+    drag('#middle .horizontal',0,48)
+    drag('#right .horizontal',0,-40)
+    assert abs(box('#words')['width']-first+88)<3 and abs(box('#songs')['height']-second-48)<3
+    p.reload();opened()
+    assert abs(box('#words')['width']-first+88)<3 and abs(box('#songs')['height']-second-48)<3
+    assert E("!zoom&&order[0]==='words'&&defaults.every(id=>$(id).offsetHeight>0)")
+    p.set_viewport_size({'width':1024,'height':810})
+    assert box('#words') and box('#bench') and box('#songs') and not box('#right')
+    L('[data-tab="duel"]').click();assert box('#words') and box('#duel')
+    L('[data-tool="column"]').click();assert E("order[0]==='songs'")
+    p.set_viewport_size({'width':1440,'height':900})
+    L('#layout').click();assert E('JSON.stringify(sizes)===JSON.stringify(initialSizes())')
+    print('Full column, drag, persistence, compact switching, restore and reset passed')
     assert E('new Set([...document.querySelectorAll(".headings span")].map(e=>e.offsetTop)).size')==1
     old=E(r"""()=>{
       const t=focusTake(),v=ver(t),text=v.lines.join('\n'),quote=text.slice(0,4);

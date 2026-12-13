@@ -22,18 +22,79 @@ for(const [i,id] of defaults.entries()){
  panel.innerHTML=`<div class="cap">${ico(id)}<h2>${names[id]}</h2><span class="pill" id="${id}Count"></span>${id==='songs'?'<button id="openLibrary" title="All catalog records, Classic scores and saved decisions">Library</button><button id="nextBlank" title="Target the next unrated take in results">Unrated ↗</button><button id="scale" title="Adjust rating weights">Scale</button>':''}<div class="tools"></div></div><div id="${id}Body" class="body ${id==='songs'?'':'stack'}">${id==='songs'?songShell:''}</div>`;
  slots[i].append(panel);
 }
+// Slot zero spans the desk. Other slots share two independent vertical splits.
+const layoutKey='s2g.studio.layout.v1.'+s2gOwner.scope;
+const initialSizes=()=>({wide:[.49,.25,.26],compact:[.59,.41],middle:[.49,.51],right:[.56,.44]});
+let sizes=initialSizes(),beforeColumn=null;
+const validOrder=a=>Array.isArray(a)&&a.length===defaults.length&&defaults.every(id=>a.includes(id));
+try{
+ const savedLayout=JSON.parse(localStorage.getItem(layoutKey));
+ if(validOrder(savedLayout?.order)){
+  order=savedLayout.order;
+  if(validOrder(savedLayout.beforeColumn))beforeColumn=savedLayout.beforeColumn;
+  for(const key of Object.keys(sizes)){
+   const parts=savedLayout.sizes?.[key];
+   if(Array.isArray(parts)&&parts.length===sizes[key].length&&parts.every(x=>Number.isFinite(x)&&x>0&&x<1)&&Math.abs(parts.reduce((a,b)=>a+b)-1)<.001)sizes[key]=parts;
+  }
+ }
+}catch{/* Layout storage must not block opening scores. */}
+function keepLayout(){try{localStorage.setItem(layoutKey,JSON.stringify({order,sizes,beforeColumn}))}catch{say('Layout is temporary in this browser')}}
+function drawSizes(){
+ for(const [key,parts] of Object.entries(sizes)){
+  const min=key==='wide'||key==='compact'?'300px':'min(145px, 35%)';
+  $('desk').style.setProperty('--split-'+key,parts.map(n=>`minmax(${min},${n*100}fr)`).join(' 10px '));
+ }
+ for(const handle of all('.split')){
+  const key=handle.dataset.axis|| (innerWidth>1260?'wide':'compact');
+  handle.setAttribute('aria-valuenow',Math.round(100*sizes[key][+handle.dataset.index]));
+ }
+}
+function divider(parent,before,axis,index,label){
+ const el=document.createElement('div');el.className='split '+(axis?'horizontal':'vertical');el.tabIndex=0;
+ el.dataset.axis=axis;el.dataset.index=index;el.setAttribute('role','separator');el.setAttribute('aria-label',label);
+ el.setAttribute('aria-orientation',axis?'horizontal':'vertical');el.title=label+' · Drag or use arrows · Double-click to reset';
+ parent.insertBefore(el,before);
+ const key=()=>axis||(innerWidth>1260?'wide':'compact');
+ function geometry(){
+  const boxes=[...parent.children].filter(x=>!x.classList.contains('split')&&x.getClientRects().length);
+  return boxes.map(x=>axis?x.offsetHeight:x.offsetWidth);
+ }
+ function resize(widths,delta){
+  const total=widths.reduce((a,b)=>a+b,0),min=axis?Math.min(145,total*.35):300;
+  if(!total||index+1>=widths.length)return;
+  const step=Math.max(min-widths[index],Math.min(delta,widths[index+1]-min));
+  sizes[key()]=widths.map((w,i)=>(w+(i===index?step:i===index+1?-step:0))/total);drawSizes();
+ }
+ const pos=e=>axis?e.clientY:e.clientX;
+ let drag;
+ el.onpointerdown=e=>{if(e.button!==0)return;el.setPointerCapture(e.pointerId);drag={at:pos(e),widths:geometry()};el.focus();e.preventDefault()};
+ el.onpointermove=e=>{if(drag&&el.hasPointerCapture(e.pointerId))resize(drag.widths,pos(e)-drag.at)};
+ el.onlostpointercapture=()=>{drag=null;keepLayout()};
+ el.ondblclick=()=>{sizes[key()]=initialSizes()[key()];drawSizes();keepLayout()};
+ el.onkeydown=e=>{const dir=(axis?['ArrowUp','ArrowDown']:['ArrowLeft','ArrowRight']).indexOf(e.key);if(dir<0)return;e.preventDefault();resize(geometry(),dir?16:-16);keepLayout()};
+}
+divider($('desk'),$('middle'),'',0,'Resize first column');
+divider($('desk'),$('right'),'',1,'Resize last column');
+divider($('middle'),slots[2],'middle',0,'Resize middle cards');
+divider($('right'),slots[4],'right',0,'Resize right cards');
+drawSizes();window.addEventListener('resize',drawSizes);
 function arrange(){
  order.forEach((id,i)=>{const p=$(id);if(p.parentNode!==slots[i]) slots[i].append(p);p.classList.toggle('big',zoom&&active===id);p.classList.toggle('focused',active===id);
  const den=+p.dataset.density||0;p.classList.toggle('dense',den===1);p.classList.toggle('roomy',den===2);
  p.querySelector('.tools').innerHTML=[['up','Move earlier'],['down','Move later'],['density','Density: '+density[den]+'. Switch to '+density[(den+1)%3]],['expand',zoom?'Restore size':'Expand panel']].map(([action,title])=>`<button class="${(action==='density'&&den)||(action==='expand'&&zoom)?'changed':''}" title="${title}" aria-label="${names[id]}: ${title}" data-tool="${action}">${ico(action==='expand'&&zoom?'shrink':action)}</button>`).join('');});
+ $('words').querySelector('.tools').insertAdjacentHTML('afterbegin',`<button data-tool="column" title="Toggle full-height lyrics beside other cards" aria-pressed="${order[0]==='words'}">${order[0]==='words'?'Restore':'Full column'}</button>`);
  const i=order.indexOf(active);if(i>0)rail=i<3?'middle':'right';for(const r of ['middle','right'])$(r).classList.toggle('visible',rail===r);
  $('desk').classList.toggle('zoom',zoom);$('tabs').innerHTML=order.map(id=>`<button class="${id===active?'on':''}" data-tab="${id}">${names[id]}</button>`).join('');
 }
 function view(id){active=id;if(zoom&& !$(id).classList.contains('big'))zoom=false;arrange()}
 $('tabs').onclick=e=>{if(e.target.dataset.tab)view(e.target.dataset.tab)};
 $('desk').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;const p=b.closest('section'),i=order.indexOf(p.id),a=b.dataset.tool;active=p.id;
- if(a==='density'){p.dataset.density=((+p.dataset.density||0)+1)%3;say(names[p.id]+' · '+density[p.dataset.density])}else if(a==='expand')zoom=!zoom;else{const j=(i+(a==='up'?-1:1)+order.length)%order.length;[order[i],order[j]]=[order[j],order[i]];say(names[p.id]+' moved to slot '+(j+1))}arrange()});
-$('layout').onclick=()=>{zoom=false;order=defaults.slice();for(const id of defaults)$(id).dataset.density=0;rail='middle';view('songs');say('Layout restored')};
+ if(a==='column'){
+  zoom=false;rail='middle';
+  if(order[0]==='words'){order=beforeColumn||defaults.slice();beforeColumn=null}
+  else{beforeColumn=order.slice();order=['words','songs','bench','map','duel']}
+ }else if(a==='density'){p.dataset.density=((+p.dataset.density||0)+1)%3;say(names[p.id]+' · '+density[p.dataset.density])}else if(a==='expand')zoom=!zoom;else{beforeColumn=null;const j=(i+(a==='up'?-1:1)+order.length)%order.length;[order[i],order[j]]=[order[j],order[i]];say(names[p.id]+' moved to slot '+(j+1))}arrange();keepLayout()});
+$('layout').onclick=()=>{sizes=initialSizes();drawSizes();beforeColumn=null;zoom=false;order=defaults.slice();for(const id of defaults)$(id).dataset.density=0;rail='middle';view('songs');keepLayout();say('Layout restored')};
 const metrics=['Overall','Writing','Delivery','Hook','Production'], keys=['score','writing','delivery','hook','production'],
  defaultsW=[30,30,20,20], prior=new Map(), originalNotes=new Map(),
  albums=['Classic picks · local copy','Shortlist','Alternates'],membership=albums.map((a,i)=>new Set(i?[]:songs.filter(s=>s.album).map(s=>s.id)));

@@ -499,6 +499,22 @@ body:has(.zoom) #top{grid-template-rows:42px}
 #newAlbum{margin-left:auto;color:var(--ice);border-color:#4769ad}
 #sort{width:112px;max-width:34%}.filterline{flex-wrap:wrap}.filterline input{min-width:55px}
 #tabs button.on,.libraryModes button[aria-pressed=true]{box-shadow:inset 0 -2px #639cff}
+
+.split,.tools [data-tool=column]{display:none}
+@media(min-width:811px){
+ main:not(.zoom){gap:0;grid-template-columns:var(--split-compact)}
+ main:not(.zoom) .rail{gap:0;min-width:0;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--split-middle)}
+ main:not(.zoom) #right{grid-template-rows:var(--split-right)}
+ main:not(.zoom) .split{display:grid;place-items:center;touch-action:none;user-select:none;cursor:col-resize;outline-offset:-2px}
+ main:not(.zoom) .horizontal{cursor:row-resize}
+ .split::before{content:'';background:#486797;border-radius:8px;width:4px;height:46px}
+ .horizontal::before{width:46px;height:4px}
+ .split:is(:hover,:focus,:active)::before{background:#80bcff;box-shadow:0 0 8px #568aff99}
+ .tools [data-tool=column]{display:inline-flex;width:auto;color:#a9d2ff;border:1px solid #4165a5;background:#17294b;padding:0 5px;font-size:11px;white-space:nowrap}
+ #words .cap .pill{flex-shrink:1;overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap}
+}
+@media(min-width:811px) and (max-width:1260px){main:not(.zoom) .vertical[data-index="1"]{display:none}}
+@media(min-width:1261px){main:not(.zoom){grid-template-columns:var(--split-wide)}}
 </style>
 <style>
 html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
