@@ -32,7 +32,7 @@ window.DeskCatalog=(()=>{
    const rating=Number.isFinite(r.score)&&r.score>=0&&r.score<=100?r.score:null;
    missing.delete(stem);if(rating!==null)prior++;
    const picks=albums.filter(a=>a.order.has(stem)).map(a=>a.name);if(picks.length)item.album=true;
-   const row={id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
+   const row={id:'t'+stem,stem,label:'T'+(item.takes.length+1),vid,seed:stem,createdAt:str(t.createdAt),score:rating,note:str(r.note),sourceTitle:str(flag.rename)||str(t.title),picks,priorData:r,classicDecision:obj(own(outcomes.outcomes,stem)),legacyStatus:flag,type:str(t.type),writer:str(t.writer),voice:t.personalVoice};
    item.takes.push(row);byId.set(row.id,row);
   }
   all.push(item);if(item.takes.length)catalog.push(item);

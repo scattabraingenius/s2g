@@ -91,9 +91,43 @@ with sync_playwright() as pw:
     p.reload();opened()
     assert E('focusTake().score')==90 and not E('blocked')
     assert E("()=>{const ids=songs.slice(0,2).map(s=>s.id);archive('song',songs.slice(0,2));restore([ids[0]]);undoStep();undoStep();redoStep();undoStep();return ids.every(id=>!retired.has(id))}")
-    L('.song.current .play').click()
-    assert L('#embed iframe').get_attribute('src').startswith('https://suno.com/embed/')
-    L('#stopStream').click()
+    assert not L('#deck,#stream,audio').count()
+    calls=[]
+    def intercept_suno(r):
+        calls.append(r.request.url)
+        r.fulfill(status=200,content_type="text/html",body="")
+    ctx.route('https://suno.com/**',intercept_suno)
+    for selector,expr in [('.song.current .play','focusTake()'),('#audition','focusTake()'),('[data-switch="0"]','pair[0]'),('[data-switch="1"]','pair[1]')]:
+        seen=len(calls)
+        L(selector).click()
+        for _ in range(80):
+            if len(calls)>seen:break
+            p.wait_for_timeout(25)
+        assert len(calls)==seen+1 and calls[-1]=='https://suno.com/embed/'+E(expr+'.stem')
+    for _ in range(80):
+        if len(ctx.pages)==2 and ctx.pages[-1].locator('iframe').count()==1:break
+        p.wait_for_timeout(25)
+    print("Popup requests and windows",len(calls),len(ctx.pages))
+    assert len(calls)==4 and len(ctx.pages)==2
+    ctx.pages[-1].close()
+    p.bring_to_front()
+    E('window.open=()=>null')
+    L('#audition').click()
+    assert L('#sunoFallback').is_visible() and L('#sunoFallback').get_attribute('href')=='https://suno.com/embed/'+E('focusTake().stem')
+    assert E("()=>{const d=JSON.parse(snapshot());delete d.albumNames;delete d.mode;delete d.sort;return validate(JSON.stringify(d)).mode==='all'}")
+    for kind in ['inst','vocals']:
+        L('[data-mode="'+kind+'"]').click()
+        assert E("queue().length>0&&queue().every(t=>(t.type==='Instrumental')===(mode==='inst'))&&inMode(focusTake())")
+        print(kind,E('queue().length'),E('queue().filter(t=>Number.isFinite(Date.parse(t.createdAt))).length'))
+        for order in ['old','new']:
+            L('#sort').select_option(order)
+            dates=E('queue().map(t=>Date.parse(t.createdAt)).filter(Number.isFinite)')
+            assert dates and dates==sorted(dates,reverse=order=='new')
+    p.once('dialog',lambda d:d.accept('Blue test'))
+    L('#newAlbum').click()
+    L('.song.current .pick').click()
+    p.reload();opened()
+    assert E("albums[album]==='Blue test'&&picked(current)&&mode==='vocals'&&$('sort').value==='new'&&!blocked")
     assert E('pairs=>pairs.every(([k,v])=>localStorage.getItem(k)===v)',old)
     print('Classic copy, weighted ratings, Tab, undo, restore, Suno URL and reload passed')
     p.goto(url+'tracker/');opened()
