@@ -315,14 +315,27 @@ function showVersion(v){lyric=v;pending=[];compare=null;wordsPanel();mapPanel()}
 function baseInk(){for(const [id,m] of DeskCatalog.marks)if(byVer.has(id))marks.set(id,new Map([...m].map(([i,a])=>[i,a.slice()])))}
 baseInk();
 function lineMarks(v){if(!marks.has(v.id))marks.set(v.id,new Map());return marks.get(v.id)}
-const penKeys='gyrbp',keyPref='s2g.studio.penKeys.'+s2gOwner.scope;
+// Ink indexes are persistent annotation IDs. Only the display order moves.
+const inkNames=['Green','Yellow','Red','Blue','Purple','Orange','Teal','Magenta','Cyan'];
+const baseInks=inks.slice(),extraInks=['#ffab60','#55dbbc','#f68cce','#68deff'];
+let inkOrder=[0,1,2,3,4],extraIds=[],penKeys='gyrbp';
+function syncInks(){
+ inks.splice(0,inks.length,...baseInks,...extraIds.map(i=>extraInks[i]));
+ penKeys='gyrbp'+extraIds.map(i=>inkNames[i+5][0].toLowerCase()).join('');
+}
+function inkEditor(){
+ const rows=inkOrder.map((id,pos)=>`<div class="inkRow" data-ink="${id}"><span style="color:${inks[id]}" title="${inkNames[id<5?id:5+extraIds[id-5]]}">■ ${pos+1}</span><input aria-label="Highlight label ${pos+1}" maxlength="34" data-label="${id}" value="${esc(labels[id])}"><button data-shift="-1" aria-label="Move ${esc(labels[id])} up" ${pos?'':'disabled'}>↑</button><button data-shift="1" aria-label="Move ${esc(labels[id])} down" ${pos===inkOrder.length-1?'disabled':''}>↓</button></div>`).join('');
+ const options=extraInks.map((color,i)=>extraIds.includes(i)?'':`<option value="${i}">${inkNames[5+i]}</option>`).join('');
+ return rows+(options?`<div class="row"><select id="nextInk" aria-label="New highlight color">${options}</select><button id="addInk">+ Color</button></div>`:'');
+}
+const keyPref='s2g.studio.penKeys.'+s2gOwner.scope;
 let shortcuts='colors';
 try{const saved=localStorage.getItem(keyPref);if(['colors','numbers','off'].includes(saved))shortcuts=saved}catch{}
 function showKeys(){
  const colors=shortcuts==='colors',off=shortcuts==='off';
  $('inkKeys').value=shortcuts;
  for(const btn of all('#palette [data-pen]')){
-  const i=+btn.dataset.pen,num=i+1,letter=i<0?'E':penKeys[i].toUpperCase();
+  const i=+btn.dataset.pen,num=inkOrder.indexOf(i)+1,letter=i<0?'E':penKeys[i].toUpperCase();
   const keys=colors||i<0?letter+' '+num:String(num);
   btn.querySelector('kbd').textContent=off?'':colors?letter:num;
   btn.querySelector('kbd').hidden=off;
@@ -340,14 +353,30 @@ function wordsPanel(){const body=$('wordsBody'),v=lyric;const list=versions(curr
  const opts=x=>`<option value="${x.id}">${esc(x.label)} · ${esc(x.writer)}${alive(x)?'':' (retired)'}</option>`;
  body.innerHTML=`<div class="row spread"><b class="cut">${esc(current.title)}</b><small>${esc(takes(current).filter(t=>t.vid===v.id).map(t=>t.label).join(' + ')||'No takes')}</small></div><div class="row"><select id="version" class="grow" aria-label="Lyric version">${(alive(v)?list:[v,...list]).map(opts).join('')}</select><select class="grow" id="compareText" aria-label="Compare text with another version"><option value="">Compare…</option>${list.filter(x=>x!==v).map(opts).join('')}</select><button id="retireVer" class="danger">${esc(alive(v)?'Retire '+v.label:'Restore')}</button></div>
  <div id="penbar"><div class="penhead"><span id="penNow" role="status" title="Active pen. It stays armed until you pick another ink."><i></i><span class="cut"></span></span><span class="seg" role="group" aria-label="Stroke mode"><button data-mode="word" data-test="precise" title="Precise: click a word, or drag across exact words (P)">Precise<small>exact words</small></button><button data-mode="bars" data-test="bars" title="Bars: drag up or down to ink whole lines in one stroke (B)">Bars<small>whole lines</small></button></span></div>
- <div id="palette" class="row wrap">${labels.map((l,i)=>`<button data-pen="${i}" ${i===0?'data-test="mark"':''} style="--tone:${inks[i]}" title="Arm ${esc(l)} ink (${i+1})"><i></i><span class="cut">${esc(l)}</span><kbd>${i+1}</kbd></button>`).join('')}<button data-pen="-1" style="--tone:#e0e8ec" title="Eraser (0)"><i></i><span>Eraser</span><kbd>0</kbd></button></div></div>
+ <div id="palette" class="row wrap">${inkOrder.map(i=>`<button data-pen="${i}" ${i===0?'data-test="mark"':''} style="--tone:${inks[i]}" title="${esc(labels[i])}"><i></i><span class="cut">${esc(labels[i])}</span><kbd></kbd></button>`).join('')}<button data-pen="-1" style="--tone:#e0e8ec" title="Eraser (0)"><i></i><span>Eraser</span><kbd>0</kbd></button></div></div>
  <div class="row spread wordbar"><span id="wordStatus"></span><label>Shortcuts <select id="inkKeys"><option value="colors">Colors + numbers</option><option value="numbers">Numbers</option><option value="off">Off</option></select></label><button class="quiet" id="editLabels">${editingLabels?'Done':'Edit labels'}</button></div>
- <div id="labels" ${editingLabels?'':'hidden'}>${labels.map((l,i)=>`<label style="color:${inks[i]}">■ <input aria-label="Highlight label ${i+1}" maxlength="34" data-label="${i}" value="${esc(l)}"></label>`).join('')}</div>
+ <div id="labels" ${editingLabels?'':'hidden'}>${inkEditor()}</div>
  <div id="lines">${v.lines.map((text,i)=>`<div class="lyric" data-test="line" tabindex="0" data-i="${i}" data-n="${String(i+1).padStart(2,'0')}"><span class="txt">${lineHTML(text)}</span></div>${compare&&compare.lines[i]!==text?`<div class="other">${esc(compare.label)} · ${esc(compare.lines[i]??'')}</div>`:''}`).join('')}</div>${compare?`<small class="warm">${esc(compare.label)} differences shown below each change.</small>`:''}`;
  $('version').value=v.id;$('version').onchange=e=>showVersion(byVer.get(e.target.value));$('compareText').value=compare?.id||'';$('compareText').onchange=e=>{compare=byVer.get(e.target.value);pending=[];wordsPanel()};$('retireVer').onclick=()=>alive(v)?archive('version',[v]):restore([v.id]);
  showKeys();$('inkKeys').onchange=e=>{shortcuts=e.target.value;showKeys();e.target.blur();try{localStorage.setItem(keyPref,shortcuts)}catch{say('Shortcut choice is temporary')}};
  $('editLabels').onclick=()=>{editingLabels=!editingLabels;$('labels').hidden=!editingLabels;$('editLabels').textContent=editingLabels?'Done':'Edit labels'};
- $('labels').oninput=e=>{const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];paintLines()};paintLines();
+ $('labels').onclick=e=>{
+  const button=e.target.closest('button');if(!button)return;
+  const y=body.scrollTop;let id;
+  if(button.id==='addInk'){
+   const extra=Number($('nextInk').value);if(extraIds.includes(extra)||!extraInks[extra])return;
+   id=labels.length;extraIds.push(extra);labels.push(inkNames[5+extra]);inkOrder.push(id);syncInks();
+  }else{
+   id=+button.closest('[data-ink]').dataset.ink;
+   const pos=inkOrder.indexOf(id),next=pos+Number(button.dataset.shift);
+   if(next<0||next>=inkOrder.length)return;
+   [inkOrder[pos],inkOrder[next]]=[inkOrder[next],inkOrder[pos]];
+  }
+  wordsPanel();body.scrollTop=y;
+  const input=$('labels').querySelector(`[data-label="${id}"]`);
+  input.scrollIntoView({block:'nearest'});if(button.id==='addInk')input.select();
+ };
+ $('labels').oninput=e=>{if(!e.target.matches('[data-label]'))return;const i=+e.target.dataset.label;labels[i]=e.target.value.trim()||'Color '+(i+1);$('palette').querySelector(`[data-pen="${i}"] span`).textContent=labels[i];showKeys();paintLines()};paintLines();
 }
 function paintLines(){if(!$('lines')||!lyric)return;const map=lineMarks(lyric),dead=!alive(lyric),ln=$('lines');let words=0;
  ln.classList.toggle('bars',penMode==='bars');ln.classList.toggle('erasing',pen<0);ln.style.setProperty('--pen',pen<0?'#e0e8ec':inks[pen]);
@@ -449,7 +478,7 @@ window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))
  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(k==='z'||(k==='y'&&e.ctrlKey&&!e.metaKey))){if(typing&&!t.matches('.num'))return;e.preventDefault();if(e.shiftKey||k==='y')redoStep();else undoStep();return}
  if(shortcuts!=='off'&&!e.defaultPrevented&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!typing&&!t.matches?.('select,input')&&$('lines')&&$('words').getClientRects().length){
   const color=shortcuts==='colors'&&!e.shiftKey&&k.length===1?penKeys.indexOf(k):-1;
-  if(color>=0||/^[1-5]$/.test(e.key)){setPen(color>=0?color:+e.key-1);say('Pen · '+labels[pen]);return}
+  if(color>=0||(/^[1-9]$/.test(e.key)&&+e.key<=inkOrder.length)){setPen(color>=0?color:inkOrder[+e.key-1]);say('Pen · '+labels[pen]);return}
   if(e.key==='0'||k==='e'){setPen(-1);say('Pen · Eraser');return}
   if(k==='p'||k==='b'){setMode(k==='p'?'word':'bars');say(k==='p'?'Precise · exact words':'Bars · whole lines');return}
  }
@@ -470,7 +499,7 @@ function snapshot(){
   if(a.some(x=>x!==null))ratings.push([id,a]);
   if((t.note??'')!==originalNotes.get(id))notes.push([id,t.note])
  }
- return JSON.stringify({version:1,weights,ratings,notes,labels,pen,penMode,
+ return JSON.stringify({version:1,weights,ratings,notes,labels,inkOrder,extraIds,pen,penMode,
   marks:[...inkEdited].map(id=>[id,[...(marks.get(id)||[])]]),
   retired:[...retired.keys()],albumNames:albums,mode,sort:$('sort').value,albums:membership.map(set=>[...set]),album,
   targets:[...target].filter(([,id])=>id!=null),song:current?.id??null,
@@ -489,10 +518,14 @@ function validate(raw){
  }
  const ids=(a,valid)=>list(a)&&new Set(a).size===a.length&&a.every(valid);
  if(d?.version===1&&!Object.hasOwn(d,'albumNames')&&list(d.albums,3))Object.assign(d,{albumNames:['Classic picks · local copy','Shortlist','Alternates'],mode:'all',sort:'order'});
+ if(d?.version===1&&!Object.hasOwn(d,'inkOrder')&&!Object.hasOwn(d,'extraIds')&&list(d.labels,5))Object.assign(d,{inkOrder:[0,1,2,3,4],extraIds:[]});
+ check(ids(d?.extraIds,i=>int(i,0,extraInks.length-1)));
+ const count=5+d.extraIds.length;
+ check(list(d.inkOrder,count)&&ids(d.inkOrder,i=>int(i,0,count-1)));
  const fields=Object.keys(JSON.parse(snapshot()));
  check(d?.version===1&&Object.keys(d).length===fields.length&&fields.every(k=>Object.hasOwn(d,k))&&validWeights(d.weights));
- check(list(d.labels,5)&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34));
- check(int(d.pen,-1,4)&&['word','bars'].includes(d.penMode));
+ check(list(d.labels,count)&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=34));
+ check(int(d.pen,-1,count-1)&&['word','bars'].includes(d.penMode));
  check(ids(d.retired,record)&&['all','vocals','inst'].includes(d.mode)&&[...$('sort').options].some(o=>o.value===d.sort)&&list(d.albumNames)&&d.albumNames.length>=1&&d.albumNames.every(a=>typeof a==='string'&&a.trim()&&a.length<=60)&&int(d.album,0,d.albumNames.length-1)&&list(d.albums,d.albumNames.length)&&d.albums.every(a=>ids(a,id=>bySong.has(id))));
  check(list(d.pair,2)&&d.pair.every(id=>byTake.has(id))&&(d.last===null||byTake.has(d.last)));
  check((d.song===null||bySong.has(d.song))&&(d.lyric===null||byVer.has(d.lyric)&&owner.get(d.lyric).id===d.song));
@@ -502,13 +535,13 @@ function validate(raw){
  entries(d.marks,id=>byVer.has(id),(id,lines)=>{
   const text=byVer.get(id).lines;
   entries(lines,i=>int(i,0,text.length-1),(i,a)=>{
-   check(list(a)&&a.length<=String(text[i]).split(/\s+/).filter(Boolean).length&&a.every(x=>x===null||int(x,0,4))&&a.some(x=>x!==null))
+   check(list(a)&&a.length<=String(text[i]).split(/\s+/).filter(Boolean).length&&a.every(x=>x===null||int(x,0,count-1))&&a.some(x=>x!==null))
   })
  });
  return d
 }
 function install(d){
- weights=d.weights;labels.splice(0,5,...d.labels);pen=d.pen;penMode=d.penMode;
+ weights=d.weights;labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();pen=d.pen;penMode=d.penMode;
  const notes=new Map(d.notes),ratings=new Map(d.ratings);
  for(const [id,t] of byTake){
   t.note=notes.get(id)??originalNotes.get(id);

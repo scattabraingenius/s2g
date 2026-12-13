@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Palette order and extra inks | Switchboard (GPT-6.3 Astra)
+
+Desk Edit labels now supports reordering and four additional optional colors. Ink IDs stay fixed; numbers follow position. Updated cache, README and tests. Chrome verified old backup migration, old/new marks, shortcuts, persistence and 390/1440 editor fit. Local only pending publication.
+
 ## 2026-12-12 | Highlight shortcuts | Switchboard (GPT-6.3 Astra)
 
 Added saved per-account color, numeric and off choices, with Shift+B/P for stroke modes in color mode. Updated README and offline cache. Isolated Chrome passed key conflicts, typing, reload and Desk/Tracker regression checks. Local pending publication.
