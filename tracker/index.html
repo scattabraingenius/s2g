@@ -106,11 +106,17 @@ kbd{display:inline-block;min-width:20px;padding:1px 6px;border-radius:6px;border
 .rw-dt{display:flex;flex-direction:column;line-height:1.15}
 .rw-day{font-size:15px;font-weight:800}
 .rw-date{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);letter-spacing:.02em;white-space:nowrap}
-.rw-mode{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid var(--line2);background:#1d1433;color:var(--text);font:700 13.5px var(--sans);cursor:pointer}
-.rw-mode kbd{font:700 11px ui-monospace,Menlo,monospace;padding:1px 6px;border-radius:6px;background:var(--violet);color:#fff}
-.rw-mode small{color:var(--dim);font-weight:600}
-html[data-space=work] .rw-mode{background:#18183a;border-color:var(--later)}
-html[data-space=work] .rw-mode kbd{background:var(--later)}
+.rw-profiles{display:flex;gap:5px;flex-wrap:wrap}
+.rw-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:5px 11px 5px 6px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);color:var(--muted);font:700 13px var(--sans);cursor:pointer;white-space:nowrap}
+.rw-chip kbd{font:700 10.5px ui-monospace,Menlo,monospace;min-width:18px;text-align:center;padding:1px 5px;border-radius:6px;background:#2a1d46;color:var(--muted)}
+.rw-chip small{font:600 11.5px ui-monospace,Menlo,monospace;color:var(--dim)}
+.rw-chip:hover{border-color:var(--vhi);color:var(--text)}
+.rw-chip[aria-pressed=true]{background:var(--violet);border-color:var(--vhi);color:#fff}
+.rw-chip[aria-pressed=true] kbd{background:#fff;color:var(--violet)}
+.rw-chip[aria-pressed=true] small{color:#f3e8ff}
+.rw-chip.in-home{border-color:var(--violet);color:var(--text)}
+.rw-chip.pf-work[aria-pressed=true]{background:#3730a3;border-color:var(--later)}
+.rw-chip.pf-work[aria-pressed=true] kbd{color:#3730a3}
 html[data-space=work] .rw-bar{border-bottom-color:var(--later)}
 .rw-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
 .rw-btn{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:6px 12px 6px 7px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap;cursor:pointer;list-style:none}
@@ -124,6 +130,9 @@ html[data-space=work] .rw-bar{border-bottom-color:var(--later)}
 .rw-menu a:hover,.rw-menu a:focus{background:#2a1d46}
 @media (max-width:900px){
   .rw-bar{padding:8px 12px;gap:8px}
+  .rw-profiles{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}
+  .rw-profiles::-webkit-scrollbar{display:none}
+  .rw-chip{min-height:38px}
   .rw-clock{font-size:28px}
   .rw-nav{margin-left:0;flex-wrap:nowrap;overflow-x:auto;width:100%;padding-bottom:2px;scrollbar-width:none}
   .rw-nav::-webkit-scrollbar{display:none}
@@ -390,7 +399,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <header class="rw-bar" id="rw-bar">
   <a class="rw-sb2g" href="../" aria-label="SB2G main app"><img src="../icon-192.png" alt="" width="34" height="34"><span>SB2G</span></a>
   <div class="rw-time"><div class="rw-clock" id="rw-clock">--:--<span class="sec">:--</span></div><div class="rw-dt"><span class="rw-day" id="rw-day"></span><span class="rw-date" id="rw-date"></span></div></div>
-  <button type="button" class="rw-mode" id="mode-btn" aria-pressed="false" aria-keyshortcuts="h"><kbd>H</kbd><span id="mode-label">At home</span><small id="mode-other"></small></button>
+  <div class="rw-profiles" id="profiles" role="group" aria-label="Profile"><button type="button" class="rw-chip pf-home" data-view="home" aria-keyshortcuts="h" title="Home: Life, Studio and ALL CAPS (H switches Home and Work)"><kbd>H</kbd>Home<small></small></button><button type="button" class="rw-chip pf-life" data-view="life" aria-keyshortcuts="1" title="Life only (key 1; press again for Home)"><kbd>1</kbd>Life<small></small></button><button type="button" class="rw-chip pf-studio" data-view="studio" aria-keyshortcuts="2" title="Studio only (key 2; press again for Home)"><kbd>2</kbd>Studio<small></small></button><button type="button" class="rw-chip pf-allcaps" data-view="allcaps" aria-keyshortcuts="3" title="ALL CAPS only (key 3; press again for Home)"><kbd>3</kbd>ALL CAPS<small></small></button><button type="button" class="rw-chip pf-work" data-view="work" aria-keyshortcuts="4" title="Work only (key 4; press again for Home)"><kbd>4</kbd>Work<small></small></button></div>
   <nav class="rw-nav" aria-label="S2G apps"><a class="rw-btn" href="../mm/"><span class="rw-ico" style="--x:0;--y:0" aria-hidden="true"></span><span>Home</span></a><a class="rw-btn" href="../mm/#calendar"><span class="rw-ico" style="--x:1;--y:0" aria-hidden="true"></span><span>Calendar</span></a><a class="rw-btn" href="../mm/#agenda"><span class="rw-ico" style="--x:2;--y:0" aria-hidden="true"></span><span>Agenda</span></a><a class="rw-btn" href="../studio/"><span class="rw-ico" style="--x:0;--y:1" aria-hidden="true"></span><span>Studio</span></a><a class="rw-btn" href="../dash/"><span class="rw-ico" style="--x:1;--y:1" aria-hidden="true"></span><span>Dash</span></a><a class="rw-btn" href="./" aria-current="page"><span class="rw-ico" style="--x:2;--y:1" aria-hidden="true"></span><span>Tracker</span></a><a class="rw-btn" href="../#time"><span class="rw-ico" style="--x:1;--y:2" aria-hidden="true"></span><span>Time</span></a><details class="rw-life" id="rw-life"><summary class="rw-btn"><span class="rw-ico" style="--x:0;--y:2" aria-hidden="true"></span><span>Life</span><svg class="rw-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="rw-menu"><a href="../mm/#ehah">EHAH</a><a href="../mm/#clothing">Clothing</a><a href="../mm/#funds">Chores</a><a href="../mm/#bank">Bank</a></div></details><a class="rw-btn" href="../../" title="Front door: every app"><span class="rw-ico" style="--x:2;--y:2" aria-hidden="true"></span><span>All apps</span></a></nav>
 </header>
 <header class="top">
@@ -421,6 +430,8 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
   <h2>Keyboard</h2>
   <dl>
     <dt><kbd>Ctrl / Cmd + Z</kbd></dt><dd>Undo outside a text field</dd>
+    <dt><kbd>h</kbd></dt><dd>Home (Life, Studio, ALL CAPS) or Work</dd>
+    <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Life, Studio, ALL CAPS, Work only (again: Home)</dd>
     <dt><kbd>n</kbd></dt><dd>Quick add item (title + Enter)</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd>
     <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Move through matches</dd>

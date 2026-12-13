@@ -21,7 +21,22 @@ const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','
 /* Home / Work spaces. An item is Work only when space==='work'; everything else is Home. The chosen
    space is per device (where you are), not synced; the item's space is synced like any field. */
 const SPACE_KEY='s2g.tracker.space.v1.'+s2gOwner.scope;
-const normSpace=v=>v==='work'?'work':'';
+/* Profiles: each item belongs to one. An item with no explicit profile is filed by its project, so
+   existing items sort themselves without rewriting any synced data. The view is Home (Life, Studio
+   and ALL CAPS together) or one profile. */
+const PROFILES=[['life','Life'],['studio','Studio'],['allcaps','ALL CAPS'],['work','Work']];
+const PROFILE_IDS=PROFILES.map(p=>p[0]);
+const VIEWS=['home',...PROFILE_IDS];
+const viewLabel=v=>v==='home'?'Home':(PROFILES.find(p=>p[0]===v)||['',''])[1];
+const normSpace=v=>PROFILE_IDS.includes(v)?v:'';
+function inferProfile(project){
+  const p=String(project||'').toLowerCase().trim();
+  if(/^(studio|seeds?|music|lyrics|audio)\b/.test(p))return 'studio';
+  if(/^(thce|work)\b/.test(p))return 'work';
+  if(/^(hermes|s2g|runway|lab|4 ?elements|all caps|tracker)\b/.test(p))return 'allcaps';
+  return 'life';
+}
+const profileOf=i=>normSpace(i.space)||inferProfile(i.project);
 
 /* ---------- startup privacy gate ---------- */
 function checkRestrictedStartup(){
@@ -68,7 +83,7 @@ function findByDataKey(key){
 }
 
 /* ---------- state ---------- */
-let S={space:'',
+let S={space:'home',
   items:[],
   f:{state:new Set(),time:new Set(),project:new Set(),budget:null,due:'',q:''},
   drawerId:null,drawerReturn:null,focus:null,pausing:false,undo:[],skipped:new Set(),pinned:null,
@@ -81,7 +96,8 @@ let S={space:'',
 
 const byId=id=>S.items.find(i=>i.id===id);
 const isDone=it=>it.state==='done';
-const inSpace=i=>normSpace(i.space)===S.space;
+const inView=(i,v)=>v==='home'?profileOf(i)!=='work':profileOf(i)===v;
+const inSpace=i=>inView(i,S.space);
 const spaceItems=()=>S.items.filter(inSpace);
 const openItems=()=>spaceItems().filter(i=>!isDone(i));
 const lane=it=>isDone(it)?'done':(OPEN_LANES.includes(it.state)?it.state:'ready');
@@ -524,8 +540,8 @@ function capture(raw){
   const id='t-'+Date.now().toString(36)+'-'+(++S.seq);
   const it={
     id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',due:'',
-    source:'',value:null,space:S.space,createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
-    isNew:true,editedLocally:true,localFields:S.space?['title','state','space']:['title','state'],log:[]
+    source:'',value:null,space:S.space==='home'?'':S.space,createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
+    isNew:true,editedLocally:true,localFields:S.space!=='home'?['title','state','space']:['title','state'],log:[]
   };
   logEntry(it,'Added');
   S.items.push(it);S.justAdded.unshift(it.id);
@@ -587,7 +603,7 @@ function commitField(el){
   const it=byId(el.dataset.id);if(!it)return false;
   const rollback=rollbackFields(it);
   const f=el.dataset.field;let v=el.value;
-  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',due:'important date',source:'source',value:'value',space:'space'};
+  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',due:'important date',source:'source',value:'value',space:'profile'};
   if(f==='title'){v=v.replace(/\s+/g,' ').trim().slice(0,200);if(!v){el.value=it.title;return false;}}
   else if(f==='minutes'){
     const t=String(v).trim();
@@ -878,7 +894,7 @@ function resultsHTML(){
   if(can.length)h+='<p class="grp">Actionable · ranked</p><ul class="list">'+can.map(rowHTML).join('')+'</ul>';
   if(na.length)h+='<p class="grp">Waiting &amp; blocked</p><ul class="list">'+na.map(rowHTML).join('')+'</ul>';
   if(!r.length&&!pn.length){
-    h+='<div class="empty"><p>'+(spaceItems().length?'No open items match current filters.':S.items.length?'Nothing in '+(S.space==='work'?'Work':'Home')+'. Press H to switch.':'No items yet. Use Quick add above or Data → Import JSON.')+'</p>'+
+    h+='<div class="empty"><p>'+(spaceItems().length?'No open items match current filters.':S.items.length?'Nothing in '+viewLabel(S.space)+'. Press H for Home or Work, 1 to 4 for one profile.':'No items yet. Use Quick add above or Data → Import JSON.')+'</p>'+
       (anyFilter()?'<button type="button" class="btn sm" data-act="reset-filters" data-k="reset-f2">Reset filters</button>':'')+'</div>';
   }
   return h;
@@ -931,7 +947,7 @@ function drawerHTML(it){
         '<label class="fl">Minutes (estimate)<input class="fi" type="number" min="0" max="10000" step="1" data-field="minutes" data-id="'+esc(it.id)+'" data-k="fld-minutes" value="'+(it.minutes==null?'':esc(it.minutes))+'" placeholder="Blank = none"></label>'+
         '<label class="fl">Owner<input class="fi" data-field="owner" data-id="'+esc(it.id)+'" data-k="fld-owner" value="'+esc(it.owner)+'" maxlength="80" placeholder="Optional owner" autocomplete="off"></label>'+
       '</div>'+
-      '<label class="fl">Space<select class="fi" data-field="space" data-id="'+esc(it.id)+'" data-k="fld-space"><option value=""'+(normSpace(it.space)?'':' selected')+'>Home</option><option value="work"'+(normSpace(it.space)?' selected':'')+'>Work</option></select></label>'+
+      '<label class="fl">Profile<select class="fi" data-field="space" data-id="'+esc(it.id)+'" data-k="fld-space">'+PROFILES.map(([v,l])=>'<option value="'+v+'"'+(profileOf(it)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
       '<div class="two">'+
         '<label class="fl">Important date<input class="fi" type="date" data-field="due" data-id="'+esc(it.id)+'" data-k="fld-due" value="'+esc(it.due)+'"></label>'+
         '<label class="fl">Value (optional)<input class="fi" type="number" step="1" data-field="value" data-id="'+esc(it.id)+'" data-k="fld-value" value="'+(it.value==null?'':esc(it.value))+'" placeholder="Blank = none"></label>'+
@@ -1191,7 +1207,8 @@ document.addEventListener('keydown',e=>{
   }
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   switch(e.key){
-    case 'h':e.preventDefault();setSpace(S.space==='work'?'':'work');break;
+    case 'h':e.preventDefault();setSpace(S.space==='work'?'home':'work');break;
+    case '1':case '2':case '3':case '4':{e.preventDefault();const v=PROFILE_IDS[+e.key-1];setSpace(S.space===v?'home':v);break;}
     case 'n':{e.preventDefault();const c=$('#cap-board');if(c){c.focus();c.scrollIntoView({block:'center'});}break;}
     case '/':e.preventDefault();$('#search').focus();break;
     case 'j':e.preventDefault();moveRow(1);break;
@@ -1289,23 +1306,25 @@ function startSync(){
   addEventListener('online',()=>{if(sync.store)sync.store.sync()});
 }
 
-/* ---------- app bar: clock, date, Home/Work ---------- */
+/* ---------- app bar: clock, date, profiles ---------- */
 function setSpace(v,quiet){
-  S.space=normSpace(v);
-  try{localStorage.setItem(SPACE_KEY,S.space||'home')}catch(e){}
-  document.documentElement.dataset.space=S.space||'home';
+  S.space=VIEWS.includes(v)?v:'home';
+  try{localStorage.setItem(SPACE_KEY,S.space)}catch(e){}
+  document.documentElement.dataset.space=S.space;
   if(S.drawerId){const it=byId(S.drawerId);if(it&&!inSpace(it)){S.drawerId=null;setHash('')}}
   if(S.focus){const it=byId(S.focus.id);if(it&&!inSpace(it))S.focus=null}
   if(S.pinned){const it=byId(S.pinned);if(it&&!inSpace(it))S.pinned=null}
-  if(!quiet){announce((S.space?'Work':'Home')+' mode.');render()}
+  if(!quiet){announce(viewLabel(S.space)+'.');render()}
 }
 function paintMode(){
-  const b=$('#mode-btn');if(!b)return;
-  const work=S.space==='work',other=S.items.filter(i=>!isDone(i)&&normSpace(i.space)!==S.space).length;
-  b.setAttribute('aria-pressed',String(work));
-  $('#mode-label').textContent=work?'At work':'At home';
-  $('#mode-other').textContent=other?(work?'Home ':'Work ')+other:'';
-  b.title='Showing '+(work?'Work':'Home')+' items. Press H to switch to '+(work?'Home':'Work')+(other?' ('+other+' open)':'')+'.';
+  const box=$('#profiles');if(!box)return;
+  const open=S.items.filter(i=>!isDone(i));
+  for(const b of box.querySelectorAll('[data-view]')){
+    const v=b.dataset.view,n=open.filter(i=>inView(i,v)).length;
+    b.setAttribute('aria-pressed',String(S.space===v));
+    b.classList.toggle('in-home',S.space==='home'&&v!=='work'&&v!=='home');
+    b.querySelector('small').textContent=n;
+  }
 }
 function tickBar(){
   const c=$('#rw-clock');if(!c)return;
@@ -1317,9 +1336,9 @@ function tickBar(){
 }
 (()=>{
   let saved=null;try{saved=localStorage.getItem(SPACE_KEY)}catch(e){}
-  setSpace(saved==='work'?'work':'',true);
+  setSpace(saved,true);
   tickBar();setInterval(tickBar,1000);
-  const mb=$('#mode-btn');if(mb)mb.addEventListener('click',()=>setSpace(S.space==='work'?'':'work'));
+  const pb=$('#profiles');if(pb)pb.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view;setSpace(S.space===v&&v!=='home'?'home':v)});
   const life=$('#rw-life');
   if(life)document.addEventListener('click',e=>{if(life.open&&!life.contains(e.target))life.open=false});
 })();

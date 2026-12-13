@@ -1,6 +1,6 @@
-/* Tracker app bar and Home/Work spaces, on the real page with the fake Firebase used by
-   tracker-sync-browser.test.cjs. Two devices: a Work item added on one is hidden in Home on both,
-   follows the Work toggle, and the chosen space stays per device.   node tests/tracker-spaces-browser.test.cjs */
+/* Tracker app bar and profiles (Life, Studio, ALL CAPS, Work; Home = the first three), on the real
+   page with the fake Firebase used by tracker-sync-browser.test.cjs. Two devices.
+   node tests/tracker-spaces-browser.test.cjs */
 "use strict";
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -12,6 +12,21 @@ const SCOPE = crypto.createHash("sha256").update("s2g-owner/v1:" + OWNER.uid).di
 const KEY = "s2g.tracker.v1." + SCOPE;
 const gate = fs.readFileSync(path.join(__dirname, "../sync/owner-board.js"), "utf8")
   .replace(/const allow = '[a-f0-9]{64}'/, `const allow = '${SCOPE}'`);
+
+/* Items without a profile are filed by project; an explicit profile overrides the project. */
+const SEED = { format: "s2g-open-v1", items: [
+  { id: "g1", title: "Taxes", project: "The Grind" },
+  { id: "g2", title: "Can maintenance" },
+  { id: "s1", title: "Metal Rose take", project: "Studio" },
+  { id: "s2", title: "Voice seed test", project: "Seeds" },
+  { id: "a1", title: "Hermes config", project: "Hermes" },
+  { id: "a2", title: "S2G backup gap", project: "S2G" },
+  { id: "a3", title: "Codex organization", project: "Lab" },
+  { id: "w1", title: "Firefox work order", project: "THCE", space: "work" },
+  { id: "w2", title: "Intake form", project: "Lab", space: "work" },
+  { id: "x1", title: "Studio-named life chore", project: "Studio", space: "life" },
+] };
+const EXPECT = { life: ["g1", "g2", "x1"], studio: ["s1", "s2"], allcaps: ["a1", "a2", "a3"], work: ["w1", "w2"] };
 
 async function device(browser, fb, base, width = 1440) {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height: 900 } });
@@ -26,10 +41,14 @@ async function device(browser, fb, base, width = 1440) {
   await page.waitForSelector("html.owner-open", { state: "attached" });
   return page;
 }
-const listed = p => p.evaluate(() => [...document.querySelectorAll('.tick[data-id]')].map(e => e.dataset.id));
-const titles = async p => p.evaluate(k => JSON.parse(localStorage.getItem(k)).items.map(i => [i.title, i.space || ""]), KEY);
-async function add(p, t) { await p.fill("#cap-board", t); await p.press("#cap-board", "Enter"); }
-const visibleTitles = p => p.evaluate(() => document.body.innerText);
+const sorted = a => [...a].sort();
+const rows = p => p.evaluate(() => [...document.querySelectorAll('.tick[data-id]')].map(e => e.dataset.id)).then(sorted);
+const view = p => p.evaluate(() => document.documentElement.dataset.space);
+const pressed = p => p.evaluate(() => [...document.querySelectorAll('#profiles [aria-pressed=true]')].map(b => b.dataset.view));
+const count = (p, v) => p.evaluate(v => document.querySelector('#profiles [data-view="' + v + '"] small').textContent, v);
+const stored = p => p.evaluate(k => JSON.parse(localStorage.getItem(k) || '{"items":[]}').items.map(i => [i.title, i.space || ""]), KEY);
+const text = p => p.evaluate(() => document.body.innerText);
+async function key(p, k) { await p.keyboard.press("Escape"); await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.keyboard.press(k); await p.waitForTimeout(80); }
 
 (async () => {
   const server = await serveRepo();
@@ -38,45 +57,57 @@ const visibleTitles = p => p.evaluate(() => document.body.innerText);
   let pass = 0; const ok = m => { pass++; console.log("ok -", m); };
   try {
     const A = await device(browser, fb, server.url), B = await device(browser, fb, server.url);
-    assert.equal(await A.textContent("#mode-label"), "At home");
     assert.match(await A.textContent("#rw-clock"), /^\d\d:\d\d:\d\d$/);
-    assert.ok((await A.textContent("#rw-day")).length > 3);
     const hrefs = await A.$$eval(".rw-nav a", a => a.map(x => x.getAttribute("href")));
     for (const h of ["../mm/", "../mm/#calendar", "../mm/#agenda", "../studio/", "../dash/", "./", "../#time", "../mm/#ehah", "../../"]) assert.ok(hrefs.includes(h), h);
-    ok("app bar shows live clock, day, Home mode and every app link");
+    ok("app bar shows live clock and every app link");
 
-    await add(A, "Home chore");
-    await A.keyboard.press("Escape"); await A.locator("body").click({ position: { x: 5, y: 600 } });
-    await A.keyboard.press("h");
-    assert.equal(await A.textContent("#mode-label"), "At work");
-    assert.equal(await A.evaluate(() => document.documentElement.dataset.space), "work");
-    assert.ok(!(await visibleTitles(A)).includes("Home chore"));
-    await add(A, "Work report");
-    await waitFor(async () => (await titles(B)).some(([t, s]) => t === "Work report" && s === "work"), 6000, "work item synced with space");
-    ok("H switches to Work, hides Home items, and a Work quick add syncs with its space");
+    await A.evaluate(s => s2gImportOpen(s), SEED);
+    await waitFor(async () => (await stored(B)).length === 10, 6000, "seed synced");
+    assert.equal(await view(A), "home");
+    assert.deepEqual(await pressed(A), ["home"]);
+    assert.deepEqual(await rows(A), sorted([...EXPECT.life, ...EXPECT.studio, ...EXPECT.allcaps]));
+    assert.deepEqual([await count(A, "home"), await count(A, "life"), await count(A, "studio"), await count(A, "allcaps"), await count(A, "work")], ["8", "3", "2", "3", "2"]);
+    ok("Home shows Life + Studio + ALL CAPS, items filed by project, chips count 8/3/2/3/2");
 
-    const bText = await visibleTitles(B);
-    assert.ok(bText.includes("Home chore") && !bText.includes("Work report"));
-    assert.equal(await B.textContent("#mode-label"), "At home");
-    assert.match(await B.textContent("#mode-other"), /Work 1/);
-    ok("the other device stays in Home: Work item hidden, shown only as a count");
+    for (const [k, v] of [["1", "life"], ["2", "studio"], ["3", "allcaps"], ["4", "work"]]) {
+      await key(A, k);
+      assert.equal(await view(A), v);
+      assert.deepEqual(await rows(A), sorted(EXPECT[v]), v);
+    }
+    await key(A, "4"); assert.equal(await view(A), "home");
+    ok("keys 1-4 show one profile each; the same key again returns to Home");
 
-    await B.click("#mode-btn");
-    const bWork = await visibleTitles(B);
-    assert.ok(bWork.includes("Work report") && !bWork.includes("Home chore"));
+    await key(A, "h"); assert.equal(await view(A), "work");
+    await key(A, "2"); await key(A, "h"); assert.equal(await view(A), "work");
+    await key(A, "h"); assert.equal(await view(A), "home");
+    ok("H switches Home and Work, and from a single profile goes to Work");
+
+    await A.click('#profiles [data-view="studio"]');
+    assert.equal(await view(A), "studio");
+    await A.fill("#cap-board", "Bounce the Metal Rose stems"); await A.press("#cap-board", "Enter");
+    await waitFor(async () => (await stored(B)).some(([t, s]) => t === "Bounce the Metal Rose stems" && s === "studio"), 6000, "studio add synced");
+    assert.equal(await view(B), "home");
+    await waitFor(async () => (await text(B)).includes("Bounce the Metal Rose stems"), 4000, "shown in B Home");
+    await B.click('#profiles [data-view="work"]');
+    assert.ok(!(await text(B)).includes("Bounce the Metal Rose stems"));
+    ok("quick add in Studio files to Studio and syncs; the other device keeps its own view");
+
+    await A.click('#profiles [data-view="allcaps"]');
+    await A.click('[data-act="open"][data-id="a1"]');
+    await A.selectOption('select[data-field="space"]', "studio");
+    await A.waitForTimeout(150);
+    assert.ok(!(await rows(A)).includes("a1"), "moved item leaves ALL CAPS");
+    await waitFor(async () => (await stored(B)).some(([t, s]) => t === "Hermes config" && s === "studio"), 6000, "profile move synced");
+    ok("moving an item to another profile in its drawer syncs");
+
+    await A.reload(); await A.waitForSelector("html.owner-open", { state: "attached" });
+    assert.equal(await view(A), "allcaps");
     await B.reload(); await B.waitForSelector("html.owner-open", { state: "attached" });
-    assert.equal(await B.textContent("#mode-label"), "At work");
-    ok("button toggle works and the chosen space survives reload on that device");
+    assert.equal(await view(B), "work");
+    ok("each device remembers its own view after reload");
 
-    /* Move an item from Work to Home through the drawer's Space field. */
-    const id = (await B.evaluate(k => JSON.parse(localStorage.getItem(k)).items.find(i => i.title === "Work report").id, KEY));
-    await B.click('[data-act="open"][data-id="' + id + '"]');
-    await B.selectOption('select[data-field="space"]', "");
-    await B.waitForTimeout(150);
-    assert.ok(!(await B.evaluate(i => !!document.querySelector('.tick[data-id="' + i + '"]'), id)), "moved item leaves the Work list");
-    await waitFor(async () => (await titles(A)).some(([t, s]) => t === "Work report" && s === ""), 6000, "space change synced");
-    ok("changing an item's space syncs to the other device");
-
+    await A.click('#profiles [data-view="home"]');
     for (const w of [390, 768, 1440]) {
       await A.setViewportSize({ width: w, height: 860 }); await A.waitForTimeout(120);
       assert.ok(await A.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflow at " + w);
