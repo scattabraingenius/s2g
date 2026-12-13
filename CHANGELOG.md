@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12 | Desk resizing | Switchboard (GPT-6.3 Astra)
+
+`studio/blue-libraries` · `87ac805` local only. Added full-height Lyrics/Restore, resizable columns and stacked cards, per-account layout persistence and reset. Updated README, browser suite and cache. Chrome passed dragging, reload, compact tabs, restore/reset and previous Desk/Tracker checks; visually inspected desktop and phone, 21 widget tests passed. Shared inbox unavailable; followed attached README. Next: approval before publication, then check on live split screen.
+
 ## 2026-12-12 | Studio Desk listening | Switchboard (GPT-6.3 Astra)
 
 `studio/blue-libraries` at `553c1bb`, local only, not deployed. Used attached handoff rules (shared path unavailable). Blue Desk, separate take filters, Suno date order, named local song collections, one pop-out Suno player instead of both transports. Refreshed cache. Isolated Chrome verified four exact URLs in one popup with Suno requests intercepted, blocked-window link, 423 vocal and 110 instrumental dated takes, old backup validation, reload, ratings, gates and Tracker. Usage widgets 21 passed; diff clean. Next: obtain publish approval and check actual signed-in Suno playback and popup position. Autoplay unverified.
