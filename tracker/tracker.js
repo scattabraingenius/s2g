@@ -17,7 +17,7 @@ const BUCKET_LABEL={q:'≤5 min',s:'10–15 min',l:'30+ min',none:'No estimate'}
 const PROJ_PALETTE=['#c084fc','#22d3ee','#fb923c','#a3e635','#f472b6','#60a5fa','#fcd34d','#34d399','#e879f9','#f87171'];
 const UNASSIGNED_COLOR='#d8b4fe';
 const ZONE_FALLBACK={hero:['#hero-step'],explore:['#explore-h'],results:['#res-h'],drawer:['#dr-h','#res-h']};
-const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','due','source','value','space'];
+const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','due','source','value','space','choices','answer'];
 /* Home / Work spaces. An item is Work only when space==='work'; everything else is Home. The chosen
    space is per device (where you are), not synced; the item's space is synced like any field. */
 const SPACE_KEY='s2g.tracker.space.v1.'+s2gOwner.scope;
@@ -116,7 +116,7 @@ function cloneItem(it){
   return {
     id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
     project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
-    source:it.source,value:it.value,space:normSpace(it.space),createdAt:it.createdAt,updatedAt:it.updatedAt,
+    source:it.source,value:it.value,space:normSpace(it.space),choices:it.choices||'',answer:it.answer||'',createdAt:it.createdAt,updatedAt:it.updatedAt,
     doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,isNew:!!it.isNew,
     editedLocally:!!it.editedLocally,
     localFields:Array.isArray(it.localFields)?it.localFields.slice():[],
@@ -140,7 +140,7 @@ function buildStoragePayload(){
     items:S.items.map(it=>({
       id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
       project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
-      source:it.source,value:it.value,space:normSpace(it.space),createdAt:it.createdAt,updatedAt:it.updatedAt,
+      source:it.source,value:it.value,space:normSpace(it.space),choices:it.choices||'',answer:it.answer||'',createdAt:it.createdAt,updatedAt:it.updatedAt,
       doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,
       editedLocally:!!it.editedLocally,localFields:it.localFields||[],log:it.log||[]
     }))
@@ -285,13 +285,15 @@ function validatePayload(payload,opts){
     const notes=readOptStr(raw,'notes',2000,errors,i);
     const source=readOptStr(raw,'source',2048,errors,i);
     const space=readOptStr(raw,'space',10,errors,i);
+    const choices=readOptStr(raw,'choices',800,errors,i);
+    const answer=readOptStr(raw,'answer',400,errors,i);
     if(errors.length)break;
 
     const item={
       id,title,
       next:next.val,why:why.val,owner:owner.val,state,
       project:project.val,minutes,blocker:blocker.val,notes:notes.val,due,
-      source:source.val,value,space:normSpace(space.val),
+      source:source.val,value,space:normSpace(space.val),choices:choices.val,answer:answer.val,
       createdAt:typeof raw.createdAt==='string'&&raw.createdAt?raw.createdAt:nowISO,
       updatedAt:typeof raw.updatedAt==='string'&&raw.updatedAt?raw.updatedAt:nowISO,
       doneAt:typeof raw.doneAt==='string'?raw.doneAt:(state==='done'?nowISO:null),
@@ -305,7 +307,8 @@ function validatePayload(payload,opts){
     const pmap={
       title:true,next:next.present,why:why.present,owner:owner.present,state:statePresent,
       project:project.present,minutes:minutesPresent,blocker:blocker.present,notes:notes.present,
-      due:duePresent,source:source.present,value:valuePresent,space:space.present
+      due:duePresent,source:source.present,value:valuePresent,space:space.present,
+      choices:choices.present,answer:answer.present
     };
     normalized.push(item);
     presentMaps.push(pmap);
@@ -524,6 +527,110 @@ function done(id){
   });
   announce('Done: '+it.title+'. '+openItems().length+' open.');
 }
+/* ---------- answers (2026-12-13) ----------
+   A question item carries choices (one per line). One tap on a choice saves it as the item's answer and
+   marks the item done; both sync. Copy answers puts every answer given since the last copy on this
+   device on the clipboard as one block to paste to Switchboard. */
+const ANS_KEY='s2g.tracker.answers-copied.v1.'+s2gOwner.scope;
+const choiceList=it=>String(it&&it.choices||'').split('\n').map(s=>s.trim()).filter(Boolean).slice(0,6);
+const isQuestion=it=>choiceList(it).length>0;
+function answerItem(id,text){
+  const it=byId(id);if(!it||isDone(it))return;
+  const prev=it.answer||'';
+  it.answer=String(text).slice(0,400);markLocalField(it,'answer');logEntry(it,'Answered: '+it.answer);
+  done(id);
+  const u=S.undo[S.undo.length-1];
+  if(u){const r=u.revert;u.label='Answered: '+it.title;u.revert=()=>{r();it.answer=prev;markLocalField(it,'answer');};}
+  S.flash='✓ Answered “'+it.title+'” → '+it.answer;
+  S.toast={msg:'Answered: '+it.answer,undo:true,err:false};
+}
+function answersHTML(it,k){
+  if(!isQuestion(it)||isDone(it))return '';
+  return '<div class="answers" role="group" aria-label="Answer: '+esc(it.title)+'"><span class="why-l">Answer</span>'+
+    choiceList(it).map((c,n)=>'<button type="button" class="btn ans" data-act="answer" data-id="'+esc(it.id)+'" data-n="'+n+'" data-k="'+esc(safeKey(k+n,it.id))+'">'+esc(c)+'</button>').join('')+
+    '<button type="button" class="btn ans ghost" data-act="answer" data-id="'+esc(it.id)+'" data-n="-1" data-k="'+esc(safeKey(k+'d',it.id))+'">You decide</button></div>';
+}
+function answersSince(){
+  let since=0;try{since=+localStorage.getItem(ANS_KEY)||0}catch(e){}
+  const out=[];
+  for(const it of S.items){
+    if(!it.answer)continue;
+    const e=(it.log||[]).filter(x=>x&&typeof x.m==='string'&&x.m.indexOf('Answered')===0).pop();
+    const t=e&&typeof e.t==='number'?e.t:0;
+    if(t>since)out.push({it,t});
+  }
+  return out.sort((a,b)=>a.t-b.t);
+}
+function answersText(list){
+  return 'TRACKER ANSWERS · '+new Date().toLocaleString()+'\n'+list.map(({it})=>'- '+it.id+' · '+it.title+' → '+it.answer).join('\n');
+}
+function copyAnswers(){
+  const list=answersSince();if(!list.length)return;
+  const text=answersText(list);
+  window.__lastAnswersText=text;
+  const mark=()=>{try{localStorage.setItem(ANS_KEY,String(Math.max(...list.map(x=>x.t))))}catch(e){}
+    S.toast={msg:'Copied '+list.length+' answer'+(list.length===1?'':'s')+'. Paste them to Switchboard.',undo:false,err:false};announce(S.toast.msg);render();};
+  const fallback=()=>{const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();
+    if(ok)mark();else{S.toast={msg:'Copy blocked by the browser. Try again.',undo:false,err:true};render();}};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(mark,fallback);else fallback();
+}
+
+/* ---------- apply links (2026-12-13) ----------
+   Switchboard sends a link: tracker/#apply=<base64url JSON {format:'s2g-apply-v1',from,note,close:[ids],
+   items:[s2g-open-v1 items]}>. The hash never reaches the server. Nothing changes until Scatta taps Apply;
+   one Undo reverts the whole batch. Close marks open items done; items add new ones or update fields
+   through the normal import merge (local edits still win). */
+const APPLY_FORMAT='s2g-apply-v1';
+function decodeApply(s){
+  try{
+    const b=s.replace(/-/g,'+').replace(/_/g,'/');
+    const bin=atob(b+'==='.slice((b.length+3)%4));
+    const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
+    const p=JSON.parse(new TextDecoder().decode(bytes));
+    if(!p||p.format!==APPLY_FORMAT)return {error:'This link is not a Tracker update.'};
+    const close=Array.isArray(p.close)?p.close.filter(x=>typeof x==='string'&&x.length<=200).slice(0,200):[];
+    const items=Array.isArray(p.items)?p.items.slice(0,200):[];
+    if(items.length){const v=validatePayload({format:OPEN_FORMAT,items},{allowOpen:true,allowBackup:false});if(!v.ok)return {error:'Link rejected: '+v.error};}
+    return {from:String(p.from||'Switchboard').slice(0,40),note:String(p.note||'').slice(0,300),close,items};
+  }catch(e){return {error:'This update link is damaged. Ask for a new one.'};}
+}
+function applyHTML(){
+  const p=S.pendingApply;if(!p)return '';
+  if(p.error)return '<div class="apply err" role="alert"><p><b>'+esc(p.error)+'</b></p><div class="row-gap"><button type="button" class="btn sm" data-act="apply-no" data-k="apply-no">Dismiss</button></div></div>';
+  const toClose=p.close.map(id=>byId(id)).filter(it=>it&&!isDone(it));
+  const already=p.close.filter(id=>{const it=byId(id);return it&&isDone(it)}).length;
+  const missing=p.close.filter(id=>!byId(id)).length;
+  const adds=p.items.filter(i=>!byId(i.id)).length,upd=p.items.length-adds;
+  const parts=[];if(toClose.length)parts.push('close '+toClose.length);if(upd)parts.push('update '+upd);if(adds)parts.push('add '+adds);
+  return '<div class="apply" role="region" aria-label="Update from '+esc(p.from)+'"><p class="eyebrow">Update from '+esc(p.from)+'</p>'+
+    (p.note?'<p>'+esc(p.note)+'</p>':'')+
+    (toClose.length?'<ul class="apply-list">'+toClose.map(it=>'<li>✓ '+esc(it.title)+'</li>').join('')+'</ul>':'')+
+    ((already||missing)?'<p class="dim small">'+(already?already+' already done':'')+(already&&missing?' · ':'')+(missing?missing+' not on this board':'')+'</p>':'')+
+    '<div class="row-gap">'+(parts.length?'<button type="button" class="btn primary" data-act="apply-go" data-k="apply-go">Apply: '+esc(parts.join(', '))+'</button>':'<span class="dim small">Nothing left to change.</span>')+
+    '<button type="button" class="btn ghost" data-act="apply-no" data-k="apply-no">Dismiss</button></div></div>';
+}
+function applyPending(){
+  const p=S.pendingApply;S.pendingApply=null;if(!p||p.error)return;
+  const snapshot=S.items.map(cloneItem),undoLen=S.undo.length;
+  let changed=0;
+  if(p.items.length){const r=importPayload({format:OPEN_FORMAT,items:p.items},{allowOpen:true,allowBackup:false,label:'apply'});if(r.ok)changed+=r.imported;}
+  S.undo.length=undoLen;
+  let closed=0;
+  for(const id of p.close){
+    const it=byId(id);if(!it||isDone(it))continue;
+    it.prevState=OPEN_LANES.includes(it.state)?it.state:'ready';
+    it.state='done';it.doneAt=new Date().toISOString();it.doneOrder=++S.seq;
+    markLocalField(it,'state');logEntry(it,'Closed by '+p.from);
+    if(S.focus&&S.focus.id===id){S.focus=null;S.pausing=false;}
+    if(S.pinned===id)S.pinned=null;
+    closed++;
+  }
+  saveLocal();
+  const msg='Applied: '+[closed?closed+' closed':'',changed?changed+' added or updated':''].filter(Boolean).join(', ');
+  pushUndo(msg,()=>{S.items=snapshot;if(S.drawerId&&!byId(S.drawerId))S.drawerId=null;});
+  S.flash='✓ '+msg+'.';announce(msg);
+}
 function reopen(id){
   const it=byId(id);if(!it||!isDone(it))return;
   const rollback=rollbackFields(it);
@@ -540,7 +647,7 @@ function capture(raw){
   const id='t-'+Date.now().toString(36)+'-'+(++S.seq);
   const it={
     id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',due:'',
-    source:'',value:null,space:S.space==='home'?'':S.space,createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
+    source:'',value:null,space:S.space==='home'?'':S.space,choices:'',answer:'',createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
     isNew:true,editedLocally:true,localFields:S.space!=='home'?['title','state','space']:['title','state'],log:[]
   };
   logEntry(it,'Added');
@@ -669,6 +776,7 @@ function applyHash(){
   if(RESTRICTED_STARTUP){render();return;}
   let h='';try{h=decodeURIComponent((location.hash||'').slice(1));}catch(e){}
   if(h.indexOf('item-')===0){const id=h.slice(5);if(byId(id)){S.drawerId=id;S._focusAfter=['#dr-h'];}}
+  else if(h.indexOf('apply=')===0){S.pendingApply=decodeApply(h.slice(6));setHash('');S._focusAfter=['#hero-dyn .apply button'];}
   render();
 }
 
@@ -682,7 +790,7 @@ function dueBadgeHTML(due){
   return ' <span class="badge soft">'+esc(due)+'</span>';
 }
 function heroHTML(){
-  let h='';
+  let h=applyHTML();
   if(S.flash)h+='<p class="flash">'+esc(S.flash)+'</p>';
   if(S.focus&&byId(S.focus.id)){
     const it=byId(S.focus.id),ms=Date.now()-S.focus.start;
@@ -700,7 +808,7 @@ function heroHTML(){
         '<input id="crumb-in" class="fi" data-k="crumb-in" maxlength="2000" placeholder="Where did you stop?" value="'+esc(it.notes)+'">'+
         '<div class="row-gap"><button type="button" class="btn primary sm" data-act="pause-save" data-k="p-save">Save note &amp; pause</button><button type="button" class="btn sm" data-act="pause-just" data-k="p-just">Pause</button><button type="button" class="btn sm ghost" data-act="pause-cancel" data-k="p-cancel">Keep going</button></div></div>';
     }else{
-      h+='<div class="hero-actions"><button type="button" class="btn primary" data-act="done" data-id="'+esc(it.id)+'" data-k="hero-done">✓ Done</button><button type="button" class="btn" data-act="pause-open" data-k="hero-pause">❙❙ Pause…</button></div>';
+      h+=answersHTML(it,'hf')+'<div class="hero-actions"><button type="button" class="btn primary" data-act="done" data-id="'+esc(it.id)+'" data-k="hero-done">✓ Done</button><button type="button" class="btn" data-act="pause-open" data-k="hero-pause">❙❙ Pause…</button></div>';
     }
     return h;
   }
@@ -725,6 +833,7 @@ function heroHTML(){
     '<p class="task-title"><button type="button" class="linkish" data-act="open" data-id="'+esc(rec.id)+'" data-k="hero-open">'+esc(rec.title)+'</button>'+
     '<span>'+pdot(rec.project)+' '+esc(pl)+(rec.owner?' · '+esc(rec.owner):'')+' · '+esc(est(rec.minutes))+' · <span class="lw '+l+'">'+esc(LANE_LABEL[l])+'</span></span>'+dueBadgeHTML(rec.due)+(rec.value!=null?' <span class="badge val">val '+esc(rec.value)+'</span>':'')+'</p>'+
     (rec.why?'<p class="crumb"><span>Why</span>'+esc(rec.why)+'</p>':'')+
+    answersHTML(rec,'ha')+
     '<div class="hero-actions"><button type="button" class="btn primary" data-act="start" data-id="'+esc(rec.id)+'" data-k="hero-start">▸ '+(l==='active'?'Resume':'Start')+'</button>'+
     '<button type="button" class="btn" data-act="done" data-id="'+esc(rec.id)+'" data-k="hero-done">✓ Done</button>'+
     '<button type="button" class="btn ghost" data-act="skip" data-id="'+esc(rec.id)+'" data-k="hero-skip">Skip for now</button></div>'+
@@ -922,6 +1031,7 @@ function drawerHTML(it){
       '<button type="button" class="btn" data-act="done" data-id="'+esc(it.id)+'" data-k="dr-done">✓ Done</button>'+
       '<button type="button" class="btn" data-act="pick" data-id="'+esc(it.id)+'" data-k="dr-pick" aria-pressed="'+(S.pinned===it.id)+'">'+(S.pinned===it.id?'★ Pinned next':'☆ Pin next')+'</button></div>';
   }
+  actions=(it.answer?'<p class="crumb"><span>Answer</span>'+esc(it.answer)+'</p>':'')+answersHTML(it,'da')+actions;
   const logs=(it.log||[]).slice(-6).reverse();
   const encId=encodeURIComponent(it.id);
   return '<div class="dr-head">'+
@@ -1053,6 +1163,7 @@ function render(opts){
     t.innerHTML='<span>'+esc(S.toast.msg)+'</span>'+(S.toast.undo&&S.undo.length?'<button type="button" class="btn xs" data-act="undo" data-k="toast-undo">Undo</button>':'')+'<button type="button" class="btn xs ghost" data-act="toast-close" data-k="toast-x" aria-label="Dismiss message">✕</button>';
   }else{t.hidden=true;t.innerHTML='';}
 
+  {const ab=$('#ans-btn');if(ab){const n=answersSince().length;ab.hidden=!n;ab.textContent='Copy '+n+' answer'+(n===1?'':'s');}}
   $('#help').hidden=!S.help;$('#help-btn').setAttribute('aria-expanded',String(S.help));
 
   /* focus management */
@@ -1080,6 +1191,10 @@ function act(a,el){
   switch(a){
     case 'done':done(id);if(inDrawer)S._focusAfter=S.drawerId?['#dr-h']:['#res-h'];break;
     case 'reopen':reopen(id);break;
+    case 'answer':{const it=byId(id),n=+el.dataset.n,c=n<0?'You decide':choiceList(it)[n];if(c)answerItem(id,c);if(inDrawer)S._focusAfter=S.drawerId?['#dr-h']:['#res-h'];break;}
+    case 'copy-answers':copyAnswers();return;
+    case 'apply-go':applyPending();break;
+    case 'apply-no':S.pendingApply=null;break;
     case 'undo':undo();break;
     case 'start':
       startFocus(id);

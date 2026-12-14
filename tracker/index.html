@@ -80,6 +80,16 @@ input,select,textarea{font:inherit;color:inherit}
 .search input{width:220px;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:#120c1e}
 .search input::placeholder{color:var(--dim)}
 .data-menu{position:relative}
+.answers{display:grid;gap:6px;margin:12px 0 4px;max-width:560px}
+.answers .why-l{display:block}
+.btn.ans{width:100%;justify-content:flex-start;min-height:42px;white-space:normal;text-align:left;line-height:1.25;padding:8px 12px;border-color:var(--vhi)}
+.btn.ans.ghost{border-color:var(--line2);color:var(--muted)}
+.toast .btn{white-space:nowrap}
+.ans-pill{border-color:var(--vhi);color:var(--text);background:#2a1d46}
+.apply{border:1px solid var(--vhi);border-radius:14px;background:#1d1531;padding:12px 14px;margin:0 0 14px}
+.apply.err{border-color:#f87171}
+.apply p{margin:4px 0}
+.apply-list{margin:6px 0 8px;padding-left:4px;list-style:none;display:grid;gap:3px;font-size:14px}
 .data-menu summary{list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:#1d1531;color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
 .data-menu summary::-webkit-details-marker{display:none}
 .data-menu[open] summary{border-color:var(--vhi);background:#271c42}
@@ -410,6 +420,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
   <div id="save-pill" class="save-pill" role="status" aria-live="polite"><span class="sdot" aria-hidden="true"></span><span id="save-text">Local · empty</span></div>
   <div id="sync-pill" class="save-pill" role="status" aria-live="polite"><span class="sdot" aria-hidden="true"></span><span id="sync-text">Cloud · starting</span></div>
   <div class="search"><label for="search" class="sr">Search open items</label><input id="search" type="search" placeholder="Search  ( / )" autocomplete="off" maxlength="80"></div>
+  <button type="button" class="btn sm ans-pill" id="ans-btn" data-act="copy-answers" hidden title="Copy the answers you gave since the last copy, to paste to Switchboard">Copy answers</button>
   <details class="data-menu" id="data-menu">
     <summary>Data</summary>
     <div class="menu">
@@ -433,6 +444,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
     <dt><kbd>h</kbd></dt><dd>Home (Life, Studio, ALL CAPS) or Work</dd>
     <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Life, Studio, ALL CAPS, Work only (again: Home)</dd>
     <dt><kbd>n</kbd></dt><dd>Quick add item (title + Enter)</dd>
+    <dt>Answer</dt><dd>Question items show their choices. One tap answers and closes it.</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd>
     <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Move through matches</dd>
     <dt><kbd>Enter</kbd></dt><dd>Inspect focused match</dd>
