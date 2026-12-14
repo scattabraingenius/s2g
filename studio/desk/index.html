@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/9.23.0/ https://apis.google.com; style-src 'unsafe-inline'; img-src data: blob: https://www.gstatic.com; media-src blob:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://family-planner-ccafc.firebaseapp.com https://accounts.google.com https://suno.com; form-action 'none'; base-uri 'none'; object-src 'none'">
+<head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/9.23.0/ https://apis.google.com https://*.firebaseio.com; style-src 'unsafe-inline'; img-src data: blob: https://www.gstatic.com; media-src blob:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com; frame-src https://family-planner-ccafc.firebaseapp.com https://accounts.google.com https://suno.com; form-action 'none'; base-uri 'none'; object-src 'none'">
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Studio Desk | S2G</title>
@@ -567,5 +567,9 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <script src="../../capture/cloud.js?v=20261109-vault2"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="../../sync/list-sync.js?v=20261109-tasks2"></script>
+<script src="../../sync/list-store.js?v=20261109-tasks2"></script>
+<script src="desk-sync.js?v=20261214-desksync1"></script>
 <script src="../../sync/owner-board.js" data-board="desk"></script>
 </body></html>
