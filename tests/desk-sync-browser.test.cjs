@@ -116,7 +116,7 @@ async function rate(page, take, values) {
     await same(() => scoresOf(C.page, take), [60, 70, null, 94], "C gets all");
     ok("a brand-new third device gets the merged desk");
 
-    /* The deskSync rule not deployed yet: the database refuses, Desk keeps working on this device. */
+    /* The database refuses (live rules not as the repo record says, or another account): Desk keeps working on this device. */
     {
       const denied = createBackend({ owner: "someone-else" });
       const N = await device(browser, denied, server.url); pages.push(N.page);
@@ -127,7 +127,7 @@ async function rate(page, take, values) {
       await open(N.page);
       assert.deepEqual(await scoresOf(N.page, t), [77, 66, 55, 44], "kept locally across reload");
       assert.equal(denied.read(ROOT), null, "nothing written");
-      ok("without the database rule Desk says Sync error and keeps ratings on the device");
+      ok("if the database refuses the write, Desk says Sync error and keeps ratings on the device");
     }
 
     /* Real backups from two browsers (iPad and another device): both desks merge, nothing lost. */
@@ -168,6 +168,22 @@ async function rate(page, take, values) {
       for (const [id] of src[0].ratings) { const o = (new Map(src[1].ratings)).get(id); if (o) src[0].ratings.find(r => r[0] === id)[1].forEach((v, i) => { if (v !== null && o[i] !== null && v !== o[i]) conflicts.push(`${id.slice(0, 9)} field ${i}: ${v} vs ${o[i]} -> ${merged.get(id)[i]}`); }); }
       console.log(`# exports: ${d.ratings.length} rated takes, ${d.notes.length} notes, ${d.albumNames.length} albums, ${d.targets.length} targets; same-field conflicts: ${conflicts.join("; ") || "none"}`);
       ok("both real exports merge on two devices: every score kept, nulls stay null, albums and picks unioned, devices identical");
+
+      /* Seed conflicts: the higher score is kept on both devices; the device whose value lost says so once. */
+      let scoreConflicts = 0;
+      for (const [id, a] of src[0].ratings) { const b = (new Map(src[1].ratings)).get(id); if (b) a.forEach((v, i) => { if (v !== null && b[i] !== null && v !== b[i]) { scoreConflicts++; assert.equal(merged.get(id)[i], Math.max(v, b[i]), id + " field " + i + ": higher score kept"); } }); }
+      const reports = await Promise.all([D, E].map(x => x.page.textContent("#report")));
+      const logs = await Promise.all([D, E].map(x => x.page.evaluate(k => JSON.parse(localStorage.getItem(k) || "[]"), "s2g.studio.desk.sync-seed-conflicts.v1." + SCOPE)));
+      const logged = logs.flat();
+      if (scoreConflicts) {
+        assert.ok(reports.some(r => /\d+ seed conflicts? resolved \(the higher score was kept\)\. Re-check: /.test(r)), "one device shows the seed-conflict note");
+        assert.equal(logged.filter(c => ["writing", "delivery", "hook", "production"].includes(c.field)).length, scoreConflicts, "each score conflict logged once");
+      }
+      for (const x of [D, E]) await open(x.page);
+      const again = await Promise.all([D, E].map(x => x.page.textContent("#report")));
+      assert.ok(again.every(r => !/seed conflict/.test(r)), "the note is shown once, not after a reload");
+      console.log("# seed-conflict note: " + (reports.find(r => /seed conflict/.test(r)) || "none"));
+      ok("seed conflicts keep the higher score on both devices, are logged once and noted once");
     } else console.log("# skip - both-exports merge (set DESK_EXPORTS=first.json:second.json)");
 
     for (const p of pages) assert.deepEqual(p.__errors, []);

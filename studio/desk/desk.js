@@ -664,6 +664,7 @@ let previous='',blocked=false,baseRaw;
 // Desk Sync v1 state (see the end of this file). base = the synced parts as last shown or committed here.
 const dsync={store:null,base:null,timer:0,waiting:false,offline:false};
 const syncBaseKey='s2g.studio.desk.sync-base.v1.'+s2gOwner.scope,syncSeededKey='s2g.studio.desk.sync-seeded.v1.'+s2gOwner.scope;
+const syncCheckKey='s2g.studio.desk.sync-seed-check.v1.'+s2gOwner.scope,syncConflictKey='s2g.studio.desk.sync-seed-conflicts.v1.'+s2gOwner.scope;
 function statusText(title,message,error=false){
  $('saveState').textContent=title;$('saveState').setAttribute('aria-label',title+' · JSON backup and restore');$('saveState').title=message;
  $('saveState').classList.toggle('failed',error);$('storageInfo').textContent=message
@@ -810,7 +811,33 @@ function deskApplyRemote(force=false){
   // The new base first, so saving the board copy does not send the arrived values back as local edits.
   adoptRemote(next);keepBase(DeskSync.itemsOf(JSON.parse(snapshot())));persist()
  }else keepBase(DeskSync.itemsOf(now));
+ deskSeedCheck();
  syncStatus()
+}
+/* First-visit seed conflicts: values this browser seeded that another browser's seed outranked (higher
+   score, see DeskSync.seedRank). Each is logged once (console + a kept list in this browser) and the Desk
+   shows "N seed conflicts resolved" once, naming them, so Scatta can re-check those scores. */
+const syncFieldName={writing:'Writing',delivery:'Delivery',hook:'Hook',production:'Production',note:'Note',weights:'Weights',labels:'Highlight labels',take:'Selected take',name:'Album',in:'Album pick',gone:'Album deleted'};
+function seedConflictText(c){
+ const [kind,rest]=[c.id.slice(0,c.id.indexOf(':')),c.id.slice(c.id.indexOf(':')+1)];
+ const t=kind==='take'?byTake.get(rest):null,s=t?owner.get(t.id):kind==='target'?bySong.get(rest):null;
+ const where=t?(s?.title??'Take')+' · '+(t.label??t.title??t.id):s?s.title:c.id;
+ const show=v=>typeof v==='string'?(v.length>40?JSON.stringify(v.slice(0,40)+'…'):JSON.stringify(v)):JSON.stringify(v);
+ return where+' · '+(syncFieldName[c.field]??c.field)+': kept '+show(c.kept)+', this device had '+show(c.mine)
+}
+function deskSeedCheck(){
+ let check=null;try{check=JSON.parse(localStorage.getItem(syncCheckKey)||'null')}catch{}
+ if(!check||typeof check!=='object'||!dsync.store)return;
+ const {conflicts,left}=DeskSync.seedConflicts(check,id=>dsync.store.record(id));
+ try{Object.keys(left).length?localStorage.setItem(syncCheckKey,JSON.stringify(left)):localStorage.removeItem(syncCheckKey)}catch{}
+ if(!conflicts.length)return;
+ let log=[];try{log=JSON.parse(localStorage.getItem(syncConflictKey)||'[]');if(!Array.isArray(log))log=[]}catch{}
+ const lines=conflicts.map(seedConflictText);
+ try{localStorage.setItem(syncConflictKey,JSON.stringify(log.concat(conflicts.map((c,i)=>({...c,text:lines[i],at:Date.now()}))).slice(-200)))}catch{}
+ console.info('Desk Sync: seed conflicts resolved (higher score kept):\n'+lines.join('\n'));
+ // Scores and notes are named; other choices (selected take, labels, albums) are counted, all are in the console log.
+ const named=lines.filter((_,i)=>DeskSync.SCORES.includes(conflicts[i].field)||conflicts[i].field==='note'),other=lines.length-named.length;
+ $('report').textContent=conflicts.length+' seed conflict'+(conflicts.length===1?'':'s')+' resolved (the higher score was kept).'+(named.length?' Re-check: '+named.join('; ')+'.':'')+(other?' Also '+other+' other choice'+(other===1?'':'s')+' (selected take, labels or albums) came from another device.':'')
 }
 function syncStatus(){
  if(!dsync.store||blocked)return;
@@ -832,7 +859,13 @@ function startDeskSync(){
   // First signed-in visit in this browser: its desk joins the account. Filled-in values only, at the
   // lowest revision, so any real edit made anywhere wins and nothing here can blank another device.
   const seed=DeskSync.seedItems(now,{defaultTarget:sid=>bySong.get(sid)?.takes[0]?.id,defaultInk:{labels:defaultLabels,inkOrder:defaultOrder,extraIds:[0]}});
-  if(seed.length)dsync.store.importLegacy(seed,{file:true});
+  // Two browsers' seeds that disagree settle by DeskSync.seedRank (higher score wins); this browser
+  // remembers what it sent so it can tell Scatta which of its values lost (deskSeedCheck).
+  if(seed.length){
+   dsync.store.importLegacy(seed,{file:true,rank:DeskSync.seedRank});
+   const check={};for(const {id,...f} of seed)check[id]=f;
+   try{localStorage.setItem(syncCheckKey,JSON.stringify(check))}catch{}
+  }
   try{localStorage.setItem(syncSeededKey,'1')}catch{}
   base=DeskSync.itemsOf(now)
  }

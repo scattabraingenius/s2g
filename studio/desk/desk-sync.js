@@ -3,7 +3,10 @@
    object desk.js `snapshot()` writes) and ListSync items. Storage, pending changes and the cloud are
    ListStore's job (sync/list-store.js), the same engine the Tracker, Tasks and Vault use.
 
-   Cloud: planners/the-grind-scattabrain-2026/deskSync/accounts/<uid>, (needs a database rule like trackerSync). Classic stores (grind.audio.v1 and the rest) are never read or written here.
+   Cloud: planners/the-grind-scattabrain-2026/deskSync/accounts/<uid>, inside the planner node, the same
+   place as trackerSync. The repo record (CHANGELOG, Tracker cloud sync) says the existing owner rule on
+   that node covers it, so no new rule is expected; Switchboard confirms the live rules read-only before
+   go-live. Classic stores (grind.audio.v1 and the rest) are never read or written here.
 
    Items (one revision per field, so two devices editing different fields both keep their change):
      take:<takeId>          writing, delivery, hook, production (0-100), note (edited take note)
@@ -18,7 +21,13 @@
    - A cleared score is written as null on purpose and clears it everywhere. A blank that was never
      touched is never written. 0 is a score, null is not.
    - The first signed-in visit of a browser (`seedItems`) sends only filled-in values, stamped at the
-     lowest revision, so any real edit made anywhere wins over them and they can only add. */
+     lowest revision, so any real edit made anywhere wins over them and they can only add.
+   - Seed conflicts (two browsers' first visits hold different values for one field). Desk keeps no save
+     time, so "the most recently saved device" cannot be known; the rule is `seedRank`: the HIGHER score
+     wins, the longer note wins, and a group (highlight labels, album name+position) is taken whole from
+     one device (for labels, the one with more colors). Weights, selected take, album deleted and pick flags have no natural order and settle on
+     a fixed order of their values, the same on every device. Each device lists the seed values it lost
+     (`seedConflicts`) so the Desk can show "N seed conflicts resolved" once for Scatta to re-check. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -110,6 +119,40 @@
     return out;
   }
 
+  /* Seed revision rank for item field `f` (ListStore importLegacy {rank}). Compared as text after equal
+     seed times, so it must sort the way the winner should: higher score, longer note, one hash per group
+     (every field of a group gets the same rank, so the group comes whole from one device). */
+  const hash = s => { let h = 2166136261; for (const ch of s) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36).padStart(7, "0"); };
+  function seedRank(item, f) {
+    if (SCORES.includes(f)) return Number.isInteger(item[f]) ? ":s" + String(item[f]).padStart(3, "0") : "";
+    if (f === "note") return typeof item.note === "string" ? ":n" + String(item.note.length).padStart(6, "0") : "";
+    const g = GROUPS.find(list => list.includes(f));
+    if (!g) return "";
+    /* Labels: the larger palette wins, so a color some device's marks use is not dropped. */
+    const size = g === INK && Array.isArray(item.labels) ? String(item.labels.length).padStart(3, "0") : "";
+    return ":g" + size + hash(JSON.stringify(g.map(k => item[k] ?? null)));
+  }
+
+  /* Which seeded values this device lost to another device's seed. `check` = {itemId: {field: value}}
+     (this browser's seed), `recordOf(id)` = the store's merged record. A field that a real edit has
+     changed since (revision time > 0) is no longer a seed conflict and is dropped. Grouped fields are
+     reported once per group (labels, album name). Returns {conflicts: [{id, field, mine, kept}], left}. */
+  function seedConflicts(check, recordOf) {
+    const conflicts = [], left = {};
+    for (const [id, fields] of Object.entries(check || {})) {
+      const rec = recordOf(id);
+      for (const [f, mine] of Object.entries(fields)) {
+        const p = rec && rec.fields && rec.fields[f];
+        if (!p) { (left[id] = left[id] || {})[f] = mine; continue; }
+        if (p.rev[0] !== 0 || !String(p.rev[1]).startsWith("legacy")) continue;
+        if (p.v === JSON.stringify(mine)) { (left[id] = left[id] || {})[f] = mine; continue; }
+        const g = GROUPS.find(list => list.includes(f));
+        if (!g || g[0] === f) { let kept = null; try { kept = JSON.parse(p.v); } catch (e) {} conflicts.push({ id, field: f, mine, kept }); }
+      }
+    }
+    return { conflicts, left };
+  }
+
   /* The synced items applied to a Desk backup object. Returns a new object; `d` is not changed.
      ctx: isTake(id), isSong(id), takeOfSong(songId, takeId), inkValid(labels, inkOrder, extraIds).
      The store is the truth for scores and notes (every local edit is committed before this runs); for
@@ -169,5 +212,5 @@
     return out;
   }
 
-  return { LIST, SCORES, INK, GROUPS, DEFAULT_WEIGHTS, albumKey, itemsOf, changes, additive, overlay, seedItems, apply };
+  return { LIST, SCORES, INK, GROUPS, DEFAULT_WEIGHTS, albumKey, itemsOf, changes, additive, overlay, seedItems, seedRank, seedConflicts, apply };
 });

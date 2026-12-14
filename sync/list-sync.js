@@ -191,7 +191,11 @@
      New ids are added, stamped [created, "legacy"]. With {edits:true} (an import file) a
      known item's differing parts are also taken when the file's `updated` is newer than that part;
      the cloud mirror never edits, because it is derived from the records and an old tab copies a
-     stale `updated` forward. */
+     stale `updated` forward.
+     opts.rank(item, part) (optional): every part is stamped [created, "legacy" + rank] instead, and a
+     known item's part is taken only when that ranks above what is there. Two devices seeding the same
+     part at the same time then settle by the caller's rule (e.g. the higher score), not by value text;
+     any real edit (a timestamped revision) still wins over every seed. Without it nothing changes. */
   function importLegacy(records, list, opts = {}) {
     const add = {};
     if (!Array.isArray(list)) return add;
@@ -200,6 +204,17 @@
       const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : stableId(raw);
       const item = opts.normalize ? { ...opts.normalize({ ...raw, id }), id } : { ...raw, id };
       const key = keyOf(id), existing = add[key] || (records || {})[key];
+      if (typeof opts.rank === "function") {
+        if (existing && isDeleted(existing)) continue;
+        const at = Number.isFinite(raw.created) ? raw.created : 0, fields = {};
+        for (const [n, v] of Object.entries(partsOf(item))) {
+          const p = { v, rev: [at, ("legacy" + String(opts.rank(item, n) ?? "")).slice(0, 200)] };
+          if (!existing || !existing.fields[n] || comparePart(p, existing.fields[n]) > 0) fields[n] = p;
+        }
+        if (!existing) fields.deleted = { v: "false", rev: [at, "legacy"] };
+        if (Object.keys(fields).length) add[key] = mergeRecord(add[key], { kind: "item", id, fields });
+        continue;
+      }
       const time = Number.isFinite(raw.updated) ? raw.updated : Number.isFinite(raw.created) ? raw.created : 0;
       /* A new id is stamped with its creation time, not `updated`: an old-format copy may carry a
          recent `updated` next to stale values, and must never outrank a real change. */

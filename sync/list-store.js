@@ -141,6 +141,8 @@
       mirror: () => shape(S.items(view())),
       deleted: () => S.deletedItems(all()),
       known: id => !!S.find(view(), id),
+      /* The merged record of one item (a copy, with each part's revision), or null. */
+      record: id => { const r = S.find(view(), id); return r ? JSON.parse(JSON.stringify(r)) : null; },
       pendingCount: () => new Set([...Object.keys(pending).map(itemKeyOf), ...Object.keys(mem)]).size,
       isPending: id => { const k = S.keyOf(id); return !!mem[k] || Object.keys(pending).some(p => itemKeyOf(p) === k); },
       status: () => ({ ...status, pending: api.pendingCount() }),
@@ -161,7 +163,7 @@
       /* Old-format items. Union only. An import file ({file:true}) may also carry newer edits and is
          written as pending changes; the cloud mirror is already in the cloud, so it goes to the cache. */
       importLegacy(listIn, o = {}) {
-        const add = S.importLegacy(all(), listIn, { edits: !!o.file, groups, normalize });
+        const add = S.importLegacy(all(), listIn, { edits: !!o.file, groups, normalize, rank: o.rank });
         const n = Object.keys(add).length;
         if (!n) return 0;
         if (o.file) commit(add);
