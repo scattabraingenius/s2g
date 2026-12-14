@@ -103,6 +103,27 @@ A planner Delete tag is a request marker, not proof Suno has deleted anything. F
 
 Do not use `clip purge` or `clip empty-trash`. Do not generate, extend, remix, create cover art, or spend credits as part of a library refresh. Do not enable paid overages or separately billed services.
 
+## Graveyard to Suno Trash (Mac, `scripts/graveyard-suno.py`)
+
+Scatta's rule (2026-12-09): a take marked **Trash** on the Studio Board goes to Suno Trash (recoverable), stays in the board's Graveyard for good, and is never deleted from ALL CAPS. The tool runs on the Mac with the Homebrew `suno` CLI (0.10.1, `/opt/homebrew/bin/suno`; check `suno doctor` first). No Windows step.
+
+1. On the board, open the Graveyard shelf and click **Export JSON**. It saves `graveyard-YYYY-MM-DD.json` to `~/Downloads`. (The board's synced outcomes need Scatta's sign-in, so the export is the tool's input.)
+2. Dry run, archive first. Nothing in Suno changes:
+   `python3.14 scripts/graveyard-suno.py plan` (newest `~/Downloads/graveyard-*.json`; or `--records FILE`).
+   For each take it creates, only when missing, `~/ALL CAPS/01 LOWER EDUCATION/99 Archive/Graveyard/<title> - <clip-id>/` with `lyrics.md` (the lyrics as sent to Suno, from `suno info`) and `record.json` (the board record plus Suno metadata: id, title, tags, model, duration, created, type, instrumental), and appends a row to `Graveyard Index.csv`. Existing files are never overwritten. The manifest (`manifest.json` + `manifest.csv`) goes to `~/Hermes-Sandbox/Studio/Outputs/graveyard-suno/<stamp>/` and lists UUID, title, already-in-Suno-Trash, local copy verified, and the to-trash list. Takes without a verified local copy are left out.
+   `--kind remake` does the same for a Remake export into `07 Batches/Remake/` (never deletes anything in Suno).
+3. Scatta approves the to-trash **count**. Then:
+   `python3.14 scripts/graveyard-suno.py execute --manifest <manifest.json> --approved-count N`
+   It refuses unless N equals the manifest count and every archive file still matches the hash taken at plan time. It runs `suno delete <id> --yes` for those IDs only, re-reads the whole active feed and each ID with `suno info`, and writes `evidence-<stamp>.json` (before, deleted, failed, after). Undo a mistake with `suno delete <id> --restore` (by hand; the tool never restores).
+
+Trash state: the CLI has no Trash listing. "Already in Trash" is inferred: in the active feed means no; found by exact ID but not in the active feed means likely in Trash (or another workspace); `not_found` means gone. Verification after delete is "no longer in the active feed". The first real delete is the first live check of what `suno info` returns for a freshly trashed clip.
+
+Never called: `download`, `status` (it can download), purge, restore, generation. The script's `run_suno()` allows only `list`, `info`, and `delete` in execute mode, and the tests assert it. No downloads: Scatta's plan has 60 a month, and none go to trashed takes. On 2026-12-10, 28 `list` pages plus several `info` reads left `download_usage` at 0 of 60 and credits unchanged.
+
+Fallback: if the first `suno delete` fails, the tool stops and writes `delete-by-hand.csv` (UUID, title, suno.com link). The CLI has no playlist command, so a "Graveyard" playlist means Talkback's Suno MCP (unverified for playlists) or suno.com, and Scatta deletes them himself.
+
+Tests: `python3.14 -I -B tests/graveyard-suno.test.py` (fake `suno`, no network).
+
 ## Prior chat and older tool
 
 The source conversation is **The Grind + Suno — Web apps and library**, formerly **Standardize Suno song names**:
