@@ -101,6 +101,14 @@ const item = (p, id) => p.evaluate(([k, id]) => (JSON.parse(localStorage.getItem
     await waitFor(async () => (await item(A, "t1"))?.state === "ready" && !(await item(A, "n1")), 6000, "undo synced");
     ok("one Undo reverts the whole batch on every device");
 
+    const E = await device(browser, fb, server.url, "#apply=" + encodeURIComponent(JSON.stringify({ format: "s2g-apply-v1", from: "Switchboard", close: ["t3"] })));
+    await E.waitForSelector("#hero-dyn .apply");
+    await waitFor(async () => /Apply: close 1/.test(await E.textContent("#hero-dyn .apply")), 6000, "plain link panel");
+    await E.click('#hero-dyn [data-act="apply-go"]');
+    assert.equal((await item(E, "t3")).state, "done");
+    assert.deepEqual(E.__errors, []);
+    ok("a readable link (URL-encoded JSON) works the same way");
+
     const D = await device(browser, fb, server.url, "#apply=not-a-real-link");
     await D.waitForSelector("#hero-dyn .apply.err");
     assert.match(await D.textContent("#hero-dyn .apply.err"), /damaged/);

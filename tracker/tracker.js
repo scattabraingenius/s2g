@@ -584,10 +584,11 @@ function copyAnswers(){
 const APPLY_FORMAT='s2g-apply-v1';
 function decodeApply(s){
   try{
-    const b=s.replace(/-/g,'+').replace(/_/g,'/');
-    const bin=atob(b+'==='.slice((b.length+3)%4));
-    const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
-    const p=JSON.parse(new TextDecoder().decode(bytes));
+    let p;
+    if(s.charAt(0)==='{')p=JSON.parse(s);/* readable form: the hash is plain URL-encoded JSON */
+    else{const b=s.replace(/-/g,'+').replace(/_/g,'/');
+      const bin=atob(b+'==='.slice((b.length+3)%4));
+      p=JSON.parse(new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0))));}
     if(!p||p.format!==APPLY_FORMAT)return {error:'This link is not a Tracker update.'};
     const close=Array.isArray(p.close)?p.close.filter(x=>typeof x==='string'&&x.length<=200).slice(0,200):[];
     const items=Array.isArray(p.items)?p.items.slice(0,200):[];
