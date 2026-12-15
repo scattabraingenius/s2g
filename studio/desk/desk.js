@@ -661,6 +661,10 @@ function install(d){
  resetFilters();$('sort').value=d.sort;mode=d.mode;for(const el of all('#modes [data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));undoUI();scaleBox();refresh();reveal(current)
 }
 let previous='',blocked=false,baseRaw;
+// Desk Sync v1 state (see the end of this file). base = the synced parts as last shown or committed here.
+const dsync={store:null,base:null,timer:0,waiting:false,offline:false};
+const syncBaseKey='s2g.studio.desk.sync-base.v1.'+s2gOwner.scope,syncSeededKey='s2g.studio.desk.sync-seeded.v1.'+s2gOwner.scope;
+const syncCheckKey='s2g.studio.desk.sync-seed-check.v1.'+s2gOwner.scope,syncConflictKey='s2g.studio.desk.sync-seed-conflicts.v1.'+s2gOwner.scope;
 function statusText(title,message,error=false){
  $('saveState').textContent=title;$('saveState').setAttribute('aria-label',title+' · JSON backup and restore');$('saveState').title=message;
  $('saveState').classList.toggle('failed',error);$('storageInfo').textContent=message
@@ -670,8 +674,10 @@ function persist(force=false){
  const raw=snapshot();if(!force&&raw===previous)return;
  try{
   if(!force&&localStorage.getItem(storageKey)!==baseRaw){blocked=true;statusText('Not saved','Another tab changed the desk. Back up your edits and reload.',true);return}
+  // Desk Sync: the change is written to its durable pending key first, then the board copy.
+  deskSyncCommit(JSON.parse(raw));
   localStorage.setItem(storageKey,raw);baseRaw=raw;previous=raw;blocked=false;
-  statusText('Saved locally','Saved in this browser. Download a backup before clearing site data.')
+  if(dsync.store)syncStatus();else statusText('Saved locally','Saved in this browser. Download a backup before clearing site data.')
  }catch{
   previous='';statusText('Save failed','Changes are in memory only. Download a backup or retry saving.',true)
  }
@@ -689,6 +695,12 @@ $('upload').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;e.target.value='';
  let d;try{d=validate(await file.text())}catch{
   $('report').textContent='Invalid backup or unknown catalog IDs. Nothing changed.';return
+ }
+ if(dsync.store){
+  // Synced: a backup adds and updates scores, notes, albums and picks but never clears another device's.
+  if(!confirm('Merge this backup into your synced desk? Its scores replace current ones; nothing is cleared. Undo history is reset.'))return;
+  const before=dsync.base;install(d);dsync.base=before;deskSyncCommit(JSON.parse(snapshot()),true);deskApplyRemote(true);persist(true);
+  $('report').textContent='Merged backup into the synced desk.';return
  }
  if(!confirm('Replace current edits and undo history with this backup?'))return;
  install(d);persist(true);$('report').textContent='Restored board.'
@@ -744,4 +756,128 @@ function scheduleSave(){
 for(const event of ['click','input','change','focusin','pointerup','keydown'])
  window.addEventListener(event,scheduleSave);
 window.addEventListener('pagehide',()=>persist());
+
+/* ---------- Desk Sync v1 ----------
+   Scores, notes, weights, highlight labels, albums and selected takes follow the signed-in account on
+   every device. Same engine as the Tracker, Tasks and Vault (sync/list-sync.js, sync/list-store.js):
+   one revision per field, so edits made on different devices merge and nothing is lost offline. The
+   mapping is studio/desk/desk-sync.js. Cloud: planners/the-grind-scattabrain-2026/deskSync/accounts/<uid>.
+   Lyric marks, archive, view, sort and layout stay in this browser. Classic data is never written. */
+const syncInt=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
+const syncCtx={isTake:id=>byTake.has(id),isSong:id=>bySong.has(id),takeOfSong:(sid,tid)=>byTake.has(tid)&&owner.get(tid)?.id===sid&&!retired.has(tid),
+ // Synced colors are taken only when they are well formed and every mark in this browser still has its color.
+ inkValid(l,o,e){
+  if(!Array.isArray(e)||!e.length||e[0]!==0||new Set(e).size!==e.length||!e.every(i=>syncInt(i,0,extraInks.length-1)))return false;
+  const count=5+e.length;
+  if(!Array.isArray(l)||l.length!==count||!l.every(x=>typeof x==='string'&&x.trim()&&x.length<=34))return false;
+  if(!Array.isArray(o)||!o.length||new Set(o).size!==o.length||!o.every(i=>syncInt(i,0,count-1)))return false;
+  for(const m of marks.values())for(const a of m.values())if(a.some(x=>x!==null&&x>=count))return false;
+  return true}};
+function keepBase(items){dsync.base=items;try{localStorage.setItem(syncBaseKey,JSON.stringify(items))}catch{}}
+/* What changed here since the last synced copy -> pending changes (durable before this returns).
+   additive: only added or updated values (a restored backup never clears anything). */
+function deskSyncCommit(d,additive=false){
+ if(!dsync.store||!dsync.base)return;
+ const cur=DeskSync.itemsOf(d);let ch=DeskSync.changes(dsync.base,cur);if(additive)ch=DeskSync.additive(ch);
+ keepBase(cur);
+ if(Object.keys(ch).length)dsync.store.commitList(DeskSync.overlay(dsync.store.items(),ch));
+}
+const byKey=a=>a.slice().sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);
+const synced=d=>JSON.stringify([d.weights,d.labels,d.inkOrder,d.extraIds,byKey(d.ratings),byKey(d.notes),d.albumNames,d.albums.map(a=>a.slice().sort()),d.album,byKey(d.targets)]);
+function adoptRemote(d){
+ weights=d.weights.slice();
+ if(JSON.stringify([labels,inkOrder,extraIds])!==JSON.stringify([d.labels,d.inkOrder,d.extraIds])){
+  labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();
+  if(pen!==-1&&!inkOrder.includes(pen))pen=inkOrder[0]
+ }
+ const notes=new Map(d.notes),ratings=new Map(d.ratings);
+ for(const [id,t] of byTake){t.note=notes.get(id)??originalNotes.get(id);keys.slice(1).forEach((k,i)=>t[k]=ratings.get(id)?.[i]??null);calculate(t)}
+ albums.splice(0,albums.length,...d.albumNames);membership.splice(0,membership.length,...d.albums.map(a=>new Set(a)));album=d.album;
+ for(const [id,t] of d.targets)target.set(id,t);
+ scaleBox();refresh()
+}
+/* The account's copy changed (another device, another tab, or the first cloud read): commit anything
+   edited here first, then show the merged result. Waits while a score, note or label is being typed. */
+function deskApplyRemote(force=false){
+ dsync.timer=0;
+ if(!dsync.store||blocked)return;
+ const ae=document.activeElement;
+ if(!force&&ae&&ae.matches?.('input.num,textarea,input[data-label],[contenteditable="true"]')){dsync.waiting=true;return}
+ dsync.waiting=false;
+ const now=JSON.parse(snapshot());
+ deskSyncCommit(now);
+ const next=DeskSync.apply(dsync.store.items(),now,syncCtx);
+ if(synced(next)!==synced(now)){
+  // The new base first, so saving the board copy does not send the arrived values back as local edits.
+  adoptRemote(next);keepBase(DeskSync.itemsOf(JSON.parse(snapshot())));persist()
+ }else keepBase(DeskSync.itemsOf(now));
+ deskSeedCheck();
+ syncStatus()
+}
+/* First-visit seed conflicts: values this browser seeded that another browser's seed outranked (higher
+   score, see DeskSync.seedRank). Each is logged once (console + a kept list in this browser) and the Desk
+   shows "N seed conflicts resolved" once, naming them, so Scatta can re-check those scores. */
+const syncFieldName={writing:'Writing',delivery:'Delivery',hook:'Hook',production:'Production',note:'Note',weights:'Weights',labels:'Highlight labels',take:'Selected take',name:'Album',in:'Album pick',gone:'Album deleted'};
+function seedConflictText(c){
+ const [kind,rest]=[c.id.slice(0,c.id.indexOf(':')),c.id.slice(c.id.indexOf(':')+1)];
+ const t=kind==='take'?byTake.get(rest):null,s=t?owner.get(t.id):kind==='target'?bySong.get(rest):null;
+ const where=t?(s?.title??'Take')+' · '+(t.label??t.title??t.id):s?s.title:c.id;
+ const show=v=>typeof v==='string'?(v.length>40?JSON.stringify(v.slice(0,40)+'…'):JSON.stringify(v)):JSON.stringify(v);
+ return where+' · '+(syncFieldName[c.field]??c.field)+': kept '+show(c.kept)+', this device had '+show(c.mine)
+}
+function deskSeedCheck(){
+ let check=null;try{check=JSON.parse(localStorage.getItem(syncCheckKey)||'null')}catch{}
+ if(!check||typeof check!=='object'||!dsync.store)return;
+ const {conflicts,left}=DeskSync.seedConflicts(check,id=>dsync.store.record(id));
+ try{Object.keys(left).length?localStorage.setItem(syncCheckKey,JSON.stringify(left)):localStorage.removeItem(syncCheckKey)}catch{}
+ if(!conflicts.length)return;
+ let log=[];try{log=JSON.parse(localStorage.getItem(syncConflictKey)||'[]');if(!Array.isArray(log))log=[]}catch{}
+ const lines=conflicts.map(seedConflictText);
+ try{localStorage.setItem(syncConflictKey,JSON.stringify(log.concat(conflicts.map((c,i)=>({...c,text:lines[i],at:Date.now()}))).slice(-200)))}catch{}
+ console.info('Desk Sync: seed conflicts resolved (higher score kept):\n'+lines.join('\n'));
+ // Scores and notes are named; other choices (selected take, labels, albums) are counted, all are in the console log.
+ const named=lines.filter((_,i)=>DeskSync.SCORES.includes(conflicts[i].field)||conflicts[i].field==='note'),other=lines.length-named.length;
+ $('report').textContent=conflicts.length+' seed conflict'+(conflicts.length===1?'':'s')+' resolved (the higher score was kept).'+(named.length?' Re-check: '+named.join('; ')+'.':'')+(other?' Also '+other+' other choice'+(other===1?'':'s')+' (selected take, labels or albums) came from another device.':'')
+}
+function syncStatus(){
+ if(!dsync.store||blocked)return;
+ const s=dsync.store.status(),wait=s.pending?' · '+s.pending+' waiting':'';
+ const [title,msg]=dsync.offline||s.cloud==='offline'?['Offline'+wait,'Saved in this browser. Changes sync when you are back online.']:s.cloud==='synced'?['Synced','Saved in this browser and synced to your account.']:
+  s.cloud==='offline'?['Offline'+wait,'Saved in this browser. Changes sync when you are back online.']:
+  s.cloud==='error'?['Sync error'+wait,'Saved in this browser. Sync failed: '+s.error]:['Syncing'+wait,'Saved in this browser. Sending changes to your account.'];
+ statusText(title,msg,s.cloud==='error')
+}
+function startDeskSync(){
+ const fb=window.firebase;
+ if(blocked||!window.DeskSync||!window.ListStore||!window.ListSync||!fb||typeof fb.database!=='function')return;
+ let db;try{db=fb.database()}catch{return}
+ dsync.store=ListStore.create({list:DeskSync.LIST,label:'Desk',groups:DeskSync.GROUPS});
+ const now=JSON.parse(snapshot());
+ let base=null;try{base=JSON.parse(localStorage.getItem(syncBaseKey)||'null')}catch{}
+ let seeded=null;try{seeded=localStorage.getItem(syncSeededKey)}catch{}
+ if(seeded!=='1'){
+  // First signed-in visit in this browser: its desk joins the account. Filled-in values only, at the
+  // lowest revision, so any real edit made anywhere wins and nothing here can blank another device.
+  const seed=DeskSync.seedItems(now,{defaultTarget:sid=>bySong.get(sid)?.takes[0]?.id,defaultInk:{labels:defaultLabels,inkOrder:defaultOrder,extraIds:[0]}});
+  // Two browsers' seeds that disagree settle by DeskSync.seedRank (higher score wins); this browser
+  // remembers what it sent so it can tell Scatta which of its values lost (deskSeedCheck).
+  if(seed.length){
+   dsync.store.importLegacy(seed,{file:true,rank:DeskSync.seedRank});
+   const check={};for(const {id,...f} of seed)check[id]=f;
+   try{localStorage.setItem(syncCheckKey,JSON.stringify(check))}catch{}
+  }
+  try{localStorage.setItem(syncSeededKey,'1')}catch{}
+  base=DeskSync.itemsOf(now)
+ }
+ // Edits saved while sync was unavailable are still in the board copy: the diff against base sends them.
+ dsync.base=base&&typeof base==='object'?base:DeskSync.itemsOf(now);
+ deskApplyRemote(true);
+ dsync.store.subscribe(()=>{syncStatus();if(!dsync.timer)dsync.timer=setTimeout(deskApplyRemote,30)});
+ dsync.store.attach(db.ref(ListSync.pathFor(DeskSync.LIST)+s2gOwner.uid));
+ try{db.ref('.info/connected').on('value',s=>{dsync.offline=s.val()!==true;if(dsync.store){dsync.store.setOffline(dsync.offline);syncStatus()}})}catch{}
+ document.addEventListener('focusout',()=>{if(dsync.waiting)setTimeout(()=>{if(dsync.waiting)deskApplyRemote()},0)});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dsync.store)dsync.store.sync()});
+ addEventListener('online',()=>{if(dsync.store)dsync.store.sync()});
+}
+startDeskSync();
 window.s2gBoardReady=true;
