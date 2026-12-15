@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/9.23.0/ https://apis.google.com; style-src 'unsafe-inline'; img-src data: https://www.gstatic.com; media-src blob:; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://family-planner-ccafc.firebaseapp.com https://accounts.google.com; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blind Listening | S2G</title>
+<style>
+:root{color-scheme:dark;--bg:#0c0814;--panel:#150f22;--well:#110b1c;--lift:#1b1430;--edge:#2b2142;--muted:#b3aacd;--ink:#efeafd;--warm:#c084fc;--ice:#e9c2ff;--bad:#f87171;--good:#86efac;--mono:ui-monospace,'SF Mono',Consolas,monospace;font:13px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit;accent-color:var(--ice);border:1px solid var(--edge);background:var(--well);border-radius:6px;padding:5px 8px}
+button,select{cursor:pointer}
+button{background:var(--lift);font-size:12px;font-weight:570;white-space:nowrap}
+button:hover:not(:disabled){background:#2b2142;border-color:#71618e}
+button:disabled{opacity:.38;cursor:default}
+button.hot{background:linear-gradient(180deg,#a855f7,#7e22ce);border-color:#b26df8;color:#fff;font-weight:750}
+button.danger{color:#eda4a7}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--warm);outline-offset:1px}
+a{color:#e1b8ff}
+[hidden]{display:none!important}
+.mono{font-family:var(--mono)}
+.dim,small{color:var(--muted);font-size:11px}
+.tag{font:600 10px/1.4 var(--mono);letter-spacing:1.1px;text-transform:uppercase;color:var(--muted)}
+.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 15px;background:var(--panel);border-bottom:1px solid var(--edge)}
+.brand{font-size:17px;letter-spacing:2px;font-weight:850}
+header .grow{flex:1}
+main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.6fr);gap:10px;padding:10px;max-width:1400px;margin:0 auto}
+section.card{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:12px}
+h2{font-size:13px;margin:0 0 8px;letter-spacing:.5px}
+#empty{max-width:640px;margin:30px auto;padding:20px}
+#clips{display:flex;flex-direction:column;gap:3px;max-height:70vh;overflow:auto}
+.group{margin-top:8px}
+.clip{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;text-align:left;background:var(--well);width:100%}
+.clip.current{border-color:#b26df8;background:#26173c}
+.clip .state{font-size:11px;color:var(--muted)}
+.clip .state.done{color:var(--good)}
+.clip .src{font:700 11px var(--mono);text-transform:uppercase}
+#code{font:800 28px/1 var(--mono);letter-spacing:2px;color:var(--ice)}
+audio{width:100%;margin:10px 0}
+.metric{display:grid;grid-template-columns:120px 1fr 64px;gap:8px;align-items:center;margin:6px 0}
+.metric input[type=number]{width:64px;text-align:right}
+.metric input[type=range].blank{opacity:.35}
+#overall{font:800 22px var(--mono);color:var(--warm)}
+textarea{width:100%;min-height:54px;resize:vertical}
+#lockBar{margin-top:12px;padding-top:10px;border-top:1px solid var(--edge)}
+.scrollx{overflow-x:auto;max-width:100%}
+#results table{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0 12px}
+#results th,#results td{border-bottom:1px solid var(--edge);padding:4px 6px;text-align:right}
+#results th:first-child,#results td:first-child{text-align:left}
+#results .tie{color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#26173c;border:1px solid #8952be;border-radius:8px;padding:8px 14px;max-width:92vw}
+.err{color:var(--bad)}
+#results td{white-space:nowrap}
+@media(max-width:810px){main{grid-template-columns:1fr}#clips{max-height:38vh}.metric{grid-template-columns:104px 1fr 58px}}
+</style>
+<style>
+html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
+html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
+#ownerGate{position:fixed;inset:0;z-index:900;background:#110b1c;color:#efeafd;display:grid;place-items:center;padding:20px;font:15px/1.5 system-ui}
+#ownerGate>section{max-width:410px;width:100%;box-sizing:border-box;background:#150f22;border:1px solid #3a2d58;padding:24px;border-radius:16px}
+#ownerGate h1{font:600 22px/1.2 system-ui;margin:0 0 14px;color:inherit}#ownerGate p{margin:12px 0;color:#d3c9ed}#ownerGate a{font-size:14px;color:#e1b8ff;text-decoration:underline}#ownerGate button{font:600 14px/1.3 system-ui;padding:11px 14px;color:#110b1c;border:0;border-radius:8px;background:#e1b8ff;cursor:pointer;margin:2px 0 14px}
+</style>
+</head>
+<body>
+<div id="ownerGate"><section><h1>S2G · Blind Listening</h1><p role="status" id="ownerStatus">Checking your S2G sign-in…</p><button type="button" id="ownerLogin" hidden>Sign in with Google</button><br><a href="../../">Back to S2G</a></section></div>
+
+<header>
+ <div class="brand">S2G BLIND</div>
+ <select id="batchPick" aria-label="Blind batch" hidden></select>
+ <span id="batchInfo" class="dim"></span>
+ <span class="grow"></span>
+ <button id="loadBatch" title="Load a blind batch manifest (codes only, no sources)">Load batch…</button>
+ <button id="loadAudio" title="Pick the blind audio copies (files named by code, e.g. BL-001.wav)">Load audio…</button>
+ <button id="exportScores" title="Download this batch's blind scores as JSON">Export scores</button>
+ <a href="../desk/">Studio Desk</a>
+ <input hidden id="batchFile" type="file" accept=".json,application/json">
+ <input hidden id="audioFiles" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.aiff,.aif" multiple>
+ <input hidden id="keyFile" type="file" accept=".json,application/json">
+</header>
+
+<section id="empty" class="card" hidden>
+ <h2>No blind batch loaded</h2>
+ <p>Load the batch manifest Switchboard prepared (<span class="mono">manifest.json</span>). It lists opaque codes only. The source key stays with Switchboard until you lock your scores.</p>
+ <p class="dim">Audio plays from blind copies already on this device. Nothing is streamed or downloaded from Suno.</p>
+ <p class="dim">Blind scores are kept in this browser only, apart from Studio Desk ratings. Nothing here is written to Desk or to the cloud.</p>
+</section>
+
+<main id="board" hidden>
+ <section class="card" aria-label="Clips">
+  <div class="row"><h2 class="grow">Clips</h2><span id="progress" class="tag"></span></div>
+  <div id="clips"></div>
+ </section>
+ <section class="card" aria-label="Score">
+  <div class="row"><span id="code"></span><span class="grow"></span><button id="prev">‹ Prev</button><button id="next">Next ›</button></div>
+  <div id="audioBox"></div>
+  <div id="meters"></div>
+  <div class="row"><span class="tag">Overall</span><span id="overall">--</span><span class="dim" id="overallHint">Weighted: Writing 30 · Delivery 30 · Hook 20 · Production 20</span></div>
+  <label class="dim">Note (optional)<textarea id="note" placeholder="Optional note for this clip"></textarea></label>
+  <div id="lockBar" class="row"></div>
+  <section id="results" hidden></section>
+ </section>
+</main>
+<div id="toast" role="status" hidden></div>
+
+<script src="../../capture/cloud.js?v=20261109-vault2"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="../../sync/owner-board.js" data-board="blind"></script>
+</body>
+</html>
