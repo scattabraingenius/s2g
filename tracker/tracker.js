@@ -602,11 +602,17 @@ function applyHTML(){
   const toClose=p.close.map(id=>byId(id)).filter(it=>it&&!isDone(it));
   const already=p.close.filter(id=>{const it=byId(id);return it&&isDone(it)}).length;
   const missing=p.close.filter(id=>!byId(id)).length;
-  const adds=p.items.filter(i=>!byId(i.id)).length,upd=p.items.length-adds;
+  /* Google Tasks imports count real changes (re-importing an unchanged list offers nothing to apply);
+     apply links keep their original count. */
+  const pv=p.kind==='tasks'?previewImport(p.items):null;
+  const adds=pv?pv.add.length:p.items.filter(i=>!byId(i.id)).length,upd=pv?pv.upd.length:p.items.length-adds;
   const parts=[];if(toClose.length)parts.push('close '+toClose.length);if(upd)parts.push('update '+upd);if(adds)parts.push('add '+adds);
+  const few=(l,mark)=>l.slice(0,8).map(it=>'<li>'+mark+' '+esc(it.title)+'</li>').join('')+(l.length>8?'<li class="dim">… and '+(l.length-8)+' more</li>':'');
   return '<div class="apply" role="region" aria-label="Update from '+esc(p.from)+'"><p class="eyebrow">Update from '+esc(p.from)+'</p>'+
     (p.note?'<p>'+esc(p.note)+'</p>':'')+
     (toClose.length?'<ul class="apply-list">'+toClose.map(it=>'<li>✓ '+esc(it.title)+'</li>').join('')+'</ul>':'')+
+    (pv&&(pv.add.length||pv.upd.length)?'<ul class="apply-list">'+few(pv.add,'+')+few(pv.upd,'↻')+'</ul>':'')+
+    (pv&&(pv.same.length||pv.kept)?'<p class="dim small">'+[pv.same.length?pv.same.length+' already up to date':'',pv.kept?pv.kept+' keep your Tracker edits':''].filter(Boolean).join(' · ')+'</p>':'')+
     ((already||missing)?'<p class="dim small">'+(already?already+' already done':'')+(already&&missing?' · ':'')+(missing?missing+' not on this board':'')+'</p>':'')+
     '<div class="row-gap">'+(parts.length?'<button type="button" class="btn primary" data-act="apply-go" data-k="apply-go">Apply: '+esc(parts.join(', '))+'</button>':'<span class="dim small">Nothing left to change.</span>')+
     '<button type="button" class="btn ghost" data-act="apply-no" data-k="apply-no">Dismiss</button></div></div>';
@@ -632,6 +638,116 @@ function applyPending(){
   pushUndo(msg,()=>{S.items=snapshot;if(S.drawerId&&!byId(S.drawerId))S.drawerId=null;});
   S.flash='✓ '+msg+'.';announce(msg);
 }
+/* What an import would do, without changing anything: the same per-field rule as importPayload
+   (a field this board edited itself is kept). add = new ids, upd = would change, same = no change. */
+function previewImport(items){
+  const out={add:[],upd:[],same:[],kept:0};
+  const v=validatePayload({format:OPEN_FORMAT,items},{allowOpen:true,allowBackup:false});
+  if(!v.ok)return out;
+  v.items.forEach((inc,i)=>{
+    const ex=byId(inc.id),pm=v.presentMaps[i];
+    if(!ex){out.add.push(inc);return}
+    const ls=new Set(ex.localFields||[]);let ch=false,cf=false;
+    for(const f of TRACKED_FIELDS){
+      if(!pm[f]||ex[f]===inc[f])continue;
+      if(ls.has(f)||ex.editedLocally&&ls.size===0){cf=true;continue}
+      ch=true;
+    }
+    (ch?out.upd:out.same).push(ex);if(cf)out.kept++;
+  });
+  return out;
+}
+
+/* ---------- Import from Google Tasks (2026-12-15, QDeck q25-q28) ----------
+   Manual button only. Reads the Google Tasks list titled exactly "S2G" with a read-only scope and shows
+   the result in the same panel as an apply link: nothing changes until Apply, one Undo reverts it.
+   Each task becomes the item "gtask-<Google Task id>", so importing twice gives one item (never matched
+   by title). An edit in Google Tasks updates the item's title, notes, due date and done state, except a
+   field edited here in the Tracker, which is kept. A task deleted in Google Tasks is simply absent from
+   the list, so its Tracker item stays untouched. The access token lives in memory only (never stored or
+   synced) and is used for GET requests to www.googleapis.com/tasks/v1, nothing else. */
+const GTASKS_LIST='S2G';
+const GTASKS_SCOPE='https://www.googleapis.com/auth/tasks.readonly';
+const GTASKS_API='https://www.googleapis.com/tasks/v1';
+const GTASK_PREFIX='gtask-';
+let gtasksToken=null;
+async function gtasksAccessToken(){
+  if(gtasksToken&&gtasksToken.exp>Date.now())return gtasksToken.token;
+  const fb=window.firebase,user=fb&&fb.auth&&fb.auth().currentUser;
+  if(!user||!s2gOwner.ok()||user.uid!==s2gOwner.uid)throw Error('Sign in to the Tracker first.');
+  const provider=new fb.auth.GoogleAuthProvider();
+  provider.addScope(GTASKS_SCOPE);
+  if(user.email)provider.setCustomParameters({login_hint:user.email});
+  /* Same account as the board (Firebase refuses a different one), so the board stays open. */
+  let res;
+  try{res=await user.reauthenticateWithPopup(provider)}
+  catch(e){
+    const c=e&&e.code||'';
+    if(c==='auth/popup-blocked')throw Error('The browser blocked the Google popup. Allow popups for this site and tap Import from Tasks again.');
+    if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')throw Error('Google sign-in was closed before it finished. Nothing changed.');
+    if(c==='auth/user-mismatch')throw Error('That was a different Google account. Use the account this Tracker is signed in with.');
+    throw Error('Google sign-in for Tasks did not finish'+(c?' ('+c+')':'')+'. Nothing changed.');
+  }
+  const tok=res&&res.credential&&res.credential.accessToken;
+  if(!tok)throw Error('Google did not grant read access to Tasks. Nothing changed.');
+  gtasksToken={token:tok,exp:Date.now()+50*60000};
+  return tok;
+}
+async function gtasksGet(url,token){
+  let r;
+  try{r=await fetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit'})}
+  catch(e){throw Error('Could not reach Google Tasks. Check the connection and try again.')}
+  if(r.status===401){gtasksToken=null;throw Error('Google access for Tasks expired. Tap Import from Tasks again.')}
+  if(r.status===403){gtasksToken=null;throw Error('Google refused the request (403). The Tasks API may be turned off for this project, or read access to Tasks was not granted.')}
+  if(!r.ok)throw Error('Google Tasks answered '+r.status+'. Nothing changed.');
+  return r.json();
+}
+async function gtasksFetch(token){
+  let list=null,page='',n=0;
+  do{
+    const j=await gtasksGet(GTASKS_API+'/users/@me/lists?maxResults=100'+(page?'&pageToken='+encodeURIComponent(page):''),token);
+    list=(Array.isArray(j.items)?j.items:[]).find(l=>l&&String(l.title||'').trim()===GTASKS_LIST)||null;
+    page=list?'':String(j.nextPageToken||'');
+  }while(page&&++n<20);
+  if(!list||typeof list.id!=='string')return {list:null,tasks:[]};
+  const tasks=[];page='';n=0;
+  do{
+    const j=await gtasksGet(GTASKS_API+'/lists/'+encodeURIComponent(list.id)+'/tasks?maxResults=100&showCompleted=true&showHidden=true'+(page?'&pageToken='+encodeURIComponent(page):''),token);
+    if(Array.isArray(j.items))tasks.push(...j.items);
+    page=String(j.nextPageToken||'');
+  }while(page&&++n<20);
+  return {list,tasks};
+}
+/* One Google Task -> one s2g-open-v1 item, or null when it cannot be imported. */
+function gtaskToItem(t){
+  if(!t||typeof t!=='object'||t.deleted)return null;
+  if(typeof t.id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(t.id))return null;
+  const title=String(t.title||'').replace(/\s+/g,' ').trim().slice(0,200);
+  if(!title)return null;
+  const d=typeof t.due==='string'?t.due.slice(0,10):'';
+  const it={id:GTASK_PREFIX+t.id,title,notes:String(t.notes||'').trim().slice(0,2000),due:isValidISODate(d)?d:'',source:'Google Tasks · '+GTASKS_LIST+' list'};
+  if(t.status==='completed')it.state='done';
+  return it;
+}
+function gtasksToPending(res){
+  if(!res.list)return {error:'No Google Tasks list named "'+GTASKS_LIST+'" was found. Create a list with exactly that name in Google Tasks, then try again.'};
+  const items=[],seen=new Set();let skipped=0;
+  for(const t of res.tasks){const it=gtaskToItem(t);if(!it||seen.has(it.id)){if(!(t&&t.deleted))skipped++;continue}seen.add(it.id);items.push(it)}
+  const note=res.tasks.length+' task'+(res.tasks.length===1?'':'s')+' in your "'+GTASKS_LIST+'" list'+(skipped?' · '+skipped+' without a title skipped':'')+'. Tasks deleted in Google stay here.';
+  return {from:'Google Tasks',kind:'tasks',note,close:[],items};
+}
+async function importFromTasks(){
+  if(RESTRICTED_STARTUP||S.tasksBusy)return;
+  S.tasksBusy=true;S.pendingApply=null;S.toast={msg:'Reading your Google Tasks "'+GTASKS_LIST+'" list…',undo:false,err:false};render();
+  try{
+    const token=await gtasksAccessToken();
+    S.pendingApply=gtasksToPending(await gtasksFetch(token));
+  }catch(e){S.pendingApply={error:String(e&&e.message||'Import from Tasks failed. Nothing changed.')}}
+  S.tasksBusy=false;S.toast=null;S._focusAfter=['#hero-dyn .apply button'];
+  announce(S.pendingApply.error||'Google Tasks read. Review, then tap Apply.');
+  render();
+}
+window.s2gTasksImport={toItem:gtaskToItem,toPending:gtasksToPending,list:GTASKS_LIST,scope:GTASKS_SCOPE};
 function reopen(id){
   const it=byId(id);if(!it||!isDone(it))return;
   const rollback=rollbackFields(it);
@@ -1196,6 +1312,7 @@ function act(a,el){
     case 'copy-answers':copyAnswers();return;
     case 'apply-go':applyPending();break;
     case 'apply-no':S.pendingApply=null;break;
+    case 'tasks-import':{const dm=$('#data-menu');if(dm)dm.open=false;importFromTasks();return;}
     case 'undo':undo();break;
     case 'start':
       startFocus(id);

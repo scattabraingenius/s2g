@@ -83,7 +83,9 @@ const fakeSDK = String.raw`
   queued: () => queue.length,
   isOnline: () => online };
  function authFactory(){ return auth; }
- authFactory.GoogleAuthProvider = function(){};
+ authFactory.GoogleAuthProvider = function(){ this.scopes = []; this.params = {}; };
+ authFactory.GoogleAuthProvider.prototype.addScope = function(s){ this.scopes.push(s); return this; };
+ authFactory.GoogleAuthProvider.prototype.setCustomParameters = function(p){ this.params = p; return this; };
  authFactory.Auth = { Persistence: { LOCAL: "local" } };
  window.firebase = { apps: [], initializeApp(config){ this.apps.push({ config }); return this.apps[this.apps.length - 1]; }, auth: authFactory, database: () => ({ ref }) };
 })();`;
