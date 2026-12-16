@@ -1,14 +1,14 @@
 """scripts/blind-batch.py: codes, shuffle, sealed key and the manifest the blind board accepts.
    python3 tests/blind-batch.test.py   (synthetic files in a temp folder; no real audio)"""
-import csv, hashlib, json, stat, struct, subprocess, sys, tempfile, unittest
+import csv, hashlib, json, os, stat, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'scripts' / 'blind-batch.py'
 
 
-def run(*args):
-    return subprocess.run([sys.executable, '-I', str(TOOL), *map(str, args)], capture_output=True, text=True)
+def run(*args, env=None):
+    return subprocess.run([sys.executable, '-I', str(TOOL), *map(str, args)], capture_output=True, text=True, env=env)
 
 
 def wav_chunk(cid: bytes, body: bytes) -> bytes:
@@ -151,7 +151,7 @@ class BlindBatch(unittest.TestCase):
         out0, key0 = self.dir / 'o', self.dir / 'k.json'
         r = run('--plan', p, '--batch', 'b', '--out-dir', out0, '--key-out', key0)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: ID3v2 tag', r.stderr)
+        self.assertIn('line 2: ID3v2 tag', r.stderr)
         self.assertNotIn('tagged.mp3', r.stderr)
         self.assertFalse(out0.exists())
         self.assertFalse(key0.exists())
@@ -165,12 +165,12 @@ class BlindBatch(unittest.TestCase):
         clean_mp3 = b'\xff\xfb\x90\x00' + b'\x00' * 64
         r, out, key = self.run_single('id3v1.mp3', clean_mp3 + b'TAG' + b'\x00' * 125)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: ID3v1 tag', r.stderr)
+        self.assertIn('line 2: ID3v1 tag', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         r, out, key = self.run_single('apev2.mp3', clean_mp3 + b'APETAGEX' + b'\x00' * 24)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: APEv2 tag', r.stderr)
+        self.assertIn('line 2: APEv2 tag', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
 
@@ -178,30 +178,30 @@ class BlindBatch(unittest.TestCase):
         wav = make_wav(extra=wav_chunk(b'LIST', b'INFO' + wav_chunk(b'INAM', b'secret\x00')))
         r, out, key = self.run_single('tagged.wav', wav)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("line 1: disallowed WAV chunk 'LIST'", r.stderr)
+        self.assertIn("line 2: disallowed WAV chunk 'LIST'", r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
 
     def test_wav_id3_bext_truncated_garbage_refused_and_odd_junk_accepted(self):
         r, out, key = self.run_single('id3.wav', make_wav(extra=wav_chunk(b'id3 ', b'ID3\x03\x00\x00')))
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("line 1: disallowed WAV chunk 'id3 '", r.stderr)
+        self.assertIn("line 2: disallowed WAV chunk 'id3 '", r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         r, out, key = self.run_single('bext.wav', make_wav(extra=wav_chunk(b'bext', b'daw' + b'\x00' * 20)))
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("line 1: disallowed WAV chunk 'bext'", r.stderr)
+        self.assertIn("line 2: disallowed WAV chunk 'bext'", r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         trunc = b'RIFF' + struct.pack('<I', 100) + b'WAVE' + b'fmt ' + struct.pack('<I', 16) + b'\x00' * 6
         r, out, key = self.run_single('trunc.wav', trunc)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: unparseable', r.stderr)
+        self.assertIn('line 2: unparseable', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         r, out, key = self.run_single('garbage.wav', b'not a wav file at all' * 4)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: invalid WAV header', r.stderr)
+        self.assertIn('line 2: invalid WAV header', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         r, out, key = self.run_single('oddjunk.wav', make_wav(extra=wav_chunk(b'JUNK', b'odd')))
@@ -212,7 +212,7 @@ class BlindBatch(unittest.TestCase):
     def test_flac_refused(self):
         r, out, key = self.run_single('clip.flac', b'fLaC' + b'\x00' * 40)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: unsupported format (.flac)', r.stderr)
+        self.assertIn('line 2: unsupported audio extension (.flac)', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
 
@@ -221,19 +221,19 @@ class BlindBatch(unittest.TestCase):
         ilst_m4a = ftyp + mp4_box(b'moov', mp4_box(b'udta', mp4_box(b'meta', b'\x00\x00\x00\x00' + mp4_box(b'ilst', b'\x00' * 8))))
         r, out, key = self.run_single('ilst.m4a', ilst_m4a)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: M4A moov/udta metadata', r.stderr)
+        self.assertIn('line 2: M4A moov/udta metadata', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         meta_m4a = ftyp + mp4_box(b'moov', mp4_box(b'meta', b'\x00\x00\x00\x00' + mp4_box(b'hdlr', b'\x00' * 12)))
         r, out, key = self.run_single('meta.m4a', meta_m4a)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: M4A moov/meta metadata', r.stderr)
+        self.assertIn('line 2: M4A moov/meta metadata', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         box64_m4a = ftyp + mp4_box64(b'moov', mp4_box(b'udta', mp4_box(b'meta', b'\x00\x00\x00\x00' + mp4_box(b'ilst', b'\x00' * 8))))
         r, out, key = self.run_single('box64.m4a', box64_m4a)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('line 1: M4A moov/udta metadata', r.stderr)
+        self.assertIn('line 2: M4A moov/udta metadata', r.stderr)
         self.assertFalse(out.exists())
         self.assertFalse(key.exists())
         clean_m4a = ftyp + mp4_box(b'moov', mp4_box(b'mvhd', b'\x00' * 16))
@@ -267,6 +267,44 @@ class BlindBatch(unittest.TestCase):
         self.assertEqual(m['keySha256'], hashlib.sha256(key.read_bytes()).hexdigest())
         for code, e in k['clips'].items():
             self.assertEqual(e['sha256'], hashlib.sha256((out / f'{code}.wav').read_bytes()).hexdigest())
+
+    def test_failure_after_key_leaves_failed_stage_and_key(self):
+        out, key = self.dir / 'blind-fail', self.dir / 'sealed' / 'key.json'
+        env = {**os.environ, 'BLIND_BATCH_TEST_FAIL_AFTER_KEY': '1'}
+        r = run('--plan', self.plan, '--batch', 'pilot-01', '--out-dir', out, '--key-out', key, '--seed', 7, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(out.exists())
+        self.assertFalse(key.exists())
+        failed_stages = list(out.parent.glob('.blind-fail.failed-*'))
+        self.assertEqual(len(failed_stages), 1)
+        self.assertTrue(failed_stages[0].is_dir())
+        failed_keys = list(key.parent.glob('key.json.failed-*'))
+        self.assertEqual(len(failed_keys), 1)
+        self.assertTrue(failed_keys[0].is_file())
+        self.assertIn('operator note', r.stderr)
+
+    def test_key_under_desktop_refused(self):
+        fake_home = self.dir / 'fake-home'
+        desktop = fake_home / 'Desktop'
+        desktop.mkdir(parents=True)
+        out, key = self.dir / 'o-desk', desktop / 'key.json'
+        env = {**os.environ, 'HOME': str(fake_home)}
+        r = run('--plan', self.plan, '--batch', 'b', '--out-dir', out, '--key-out', key, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('the key must not be in a synced folder', r.stderr)
+        self.assertFalse(out.exists())
+        self.assertFalse(key.exists())
+
+    def test_malformed_csv_short_row_refused(self):
+        short_csv = self.dir / 'short.csv'
+        short_csv.write_text('set,source,file\nS01,local\n')
+        out, key = self.dir / 'o-short', self.dir / 'k-short.json'
+        r = run('--plan', short_csv, '--batch', 'b', '--out-dir', out, '--key-out', key)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('line 2:', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertFalse(out.exists())
+        self.assertFalse(key.exists())
 
 
 if __name__ == '__main__':

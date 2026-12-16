@@ -18,8 +18,9 @@ The key path must be outside the repository, outside <out-dir> and outside any s
 (for example ~/SYNCt); it is written with mode 0600.
 
 Not done here (see README): loudness matching, trimming, transcoding and tag stripping. All files in
-a plan must share one audio extension and have no embedded tags/artwork (use --allow-tags only for
-tests). Because copies are byte-identical, each copy's file size matches its original; keep both the
+a plan must share one audio extension (WAV, MP3 or M4A) and have no embedded tags/artwork (use
+--allow-tags only for tests; BLIND_BATCH_TEST_FAIL_AFTER_KEY=1 is a test-only failure hook).
+Because copies are byte-identical, each copy's file size matches its original; keep both the
 sealed key and the originals folder outside the listener's view. Codec, sample-rate, bit-depth,
 bitrate, and LAME/Xing encoder-string differences remain format fingerprints until transcoding exists.
 
@@ -32,7 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SOURCES = ('suno', 'flow', 'local')
-AUDIO_EXT = {'.wav', '.mp3', '.m4a', '.flac', '.aif', '.aiff'}
+AUDIO_EXT = {'.wav', '.mp3', '.m4a'}
 WAV_ALLOWED = {b'fmt ', b'data', b'fact', b'JUNK', b'PAD ', b'FLLR'}
 
 
@@ -44,13 +45,54 @@ def inside(child: Path, parent: Path) -> bool:
         return False
 
 
+def _path_inside_ci(child: Path, parent: Path) -> bool:
+    c_parts = [p.lower() for p in child.parts]
+    p_parts = [p.lower() for p in parent.parts]
+    return len(c_parts) >= len(p_parts) and c_parts[:len(p_parts)] == p_parts
+
+
 def in_synced_folder(path: Path) -> bool:
     resolved = path.expanduser().resolve()
     home = Path.home().resolve()
-    for synced in (home / 'SYNCt', home / 'Library' / 'CloudStorage', home / 'Google Drive'):
-        if inside(resolved, synced):
+    roots = [
+        home / 'SYNCt',
+        home / 'Library' / 'CloudStorage',
+        home / 'Library' / 'Mobile Documents',
+        home / 'Google Drive',
+        home / 'Dropbox',
+        home / 'Desktop',
+        home / 'Documents',
+    ]
+    try:
+        for entry in home.iterdir():
+            if entry.name.lower().startswith('onedrive') and entry.is_dir():
+                roots.append(entry.resolve())
+    except OSError:
+        pass
+    existing_roots = []
+    for root in roots:
+        try:
+            if root.exists():
+                existing_roots.append(root.resolve())
+        except OSError:
+            pass
+        if _path_inside_ci(resolved, root):
             return True
-    return any(os.path.lexists(parent / '.stfolder') for parent in resolved.parents)
+    for ancestor in (resolved, *resolved.parents):
+        try:
+            if not ancestor.exists():
+                continue
+        except OSError:
+            continue
+        for root in existing_roots:
+            try:
+                if os.path.samefile(ancestor, root):
+                    return True
+            except OSError:
+                pass
+        if os.path.lexists(ancestor / '.stfolder'):
+            return True
+    return False
 
 
 def sha256_file(path: Path) -> str:
@@ -63,21 +105,33 @@ def sha256_file(path: Path) -> str:
 
 def read_plan(path: Path):
     rows = []
-    with path.open(newline='', encoding='utf-8') as fh:
-        reader = csv.DictReader(fh)
-        if not reader.fieldnames or {'set', 'source', 'file'} - set(reader.fieldnames):
-            raise SystemExit('plan must have columns: set,source,file')
-        for i, r in enumerate(reader, 2):
-            src, st, f = r['source'].strip().lower(), r['set'].strip(), Path(r['file'].strip()).expanduser()
-            if src not in SOURCES:
-                raise SystemExit(f'line {i}: source must be one of {SOURCES}')
-            if not st or len(st) > 40:
-                raise SystemExit(f'line {i}: set name must be 1 to 40 characters')
-            if not f.is_file():
-                raise SystemExit(f'line {i}: file not found')
-            if f.suffix.lower() not in AUDIO_EXT:
-                raise SystemExit(f'line {i}: not an audio file extension ({f.suffix})')
-            rows.append({'row': len(rows) + 1, 'set': st, 'source': src, 'file': f})
+    line_no = 1
+    try:
+        with path.open(newline='', encoding='utf-8') as fh:
+            reader = csv.DictReader(fh)
+            if not reader.fieldnames or {'set', 'source', 'file'} - set(reader.fieldnames):
+                raise SystemExit('plan must have columns: set,source,file')
+            line_no = 2
+            for i, r in enumerate(reader, 2):
+                line_no = i
+                src = (r.get('source') or '').strip().lower()
+                st = (r.get('set') or '').strip()
+                raw_file = (r.get('file') or '').strip()
+                if src not in SOURCES:
+                    raise SystemExit(f'line {i}: source must be one of {SOURCES}')
+                if not st or len(st) > 40:
+                    raise SystemExit(f'line {i}: set name must be 1 to 40 characters')
+                if not raw_file:
+                    raise SystemExit(f'line {i}: file not found')
+                f = Path(raw_file).expanduser()
+                if not f.is_file():
+                    raise SystemExit(f'line {i}: file not found')
+                if f.suffix.lower() not in AUDIO_EXT:
+                    raise SystemExit(f'line {i}: unsupported audio extension ({f.suffix}); WAV, MP3 or M4A only')
+                rows.append({'row': i, 'set': st, 'source': src, 'file': f})
+                line_no = i + 1
+    except (UnicodeDecodeError, csv.Error, ValueError):
+        raise SystemExit(f'line {line_no}: malformed plan CSV')
     if not rows or len(rows) > 300:
         raise SystemExit('plan must list 1 to 300 clips')
     if len({r['file'].resolve() for r in rows}) != len(rows):
@@ -343,12 +397,27 @@ def main(argv=None):
         key_written = True
         with os.fdopen(fd, 'wb') as fh:
             fh.write(key_bytes)
+        if os.environ.get('BLIND_BATCH_TEST_FAIL_AFTER_KEY') == '1':  # test-only hook
+            raise SystemExit('forced failure after key write (test-only)')
         os.rename(stage, out_dir)
     except BaseException:
+        failed_key = a.key_out.with_name(a.key_out.name + '.failed-' + token)
+        leftover_stage = None
         if stage.exists():
-            os.rename(stage, failed_dir)
+            try:
+                os.rename(stage, failed_dir)
+                leftover_stage = failed_dir
+            except OSError:
+                leftover_stage = stage
+        leftover_key = None
         if key_written and a.key_out.exists():
-            os.rename(a.key_out, a.key_out.with_name(a.key_out.name + '.failed'))
+            try:
+                os.rename(a.key_out, failed_key)
+                leftover_key = failed_key
+            except OSError:
+                leftover_key = a.key_out
+        if leftover_stage is not None or leftover_key is not None:
+            print(f'operator note: leftover files: stage={leftover_stage} key={leftover_key}', file=sys.stderr)
         raise
     per = {s: sum(r['source'] == s for r in rows) for s in SOURCES}
     print(f'{len(clips)} clips ({per["suno"]} suno, {per["flow"]} flow, {per["local"]} local) in '
