@@ -20,10 +20,12 @@ The key path must be outside the repository, outside <out-dir> and outside any s
 Not done here (see README): loudness matching, trimming, transcoding and tag stripping. All files in
 a plan must share one audio extension and have no embedded tags/artwork (use --allow-tags only for
 tests). Because copies are byte-identical, each copy's file size matches its original; keep both the
-sealed key and the originals folder outside the listener's view.
+sealed key and the originals folder outside the listener's view. Codec, sample-rate, bit-depth,
+bitrate, and LAME/Xing encoder-string differences remain format fingerprints until transcoding exists.
 
   python3 scripts/blind-batch.py --plan plan.csv --batch pilot-01 --out-dir <dir> --key-out <file> [--seed N]
 """
+from __future__ import annotations  # Python 3.9 (macOS system python) for `str | None`
 import argparse, csv, hashlib, json, os, random, re, secrets, shutil, sys
 from collections import Counter
 from pathlib import Path
@@ -31,14 +33,32 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SOURCES = ('suno', 'flow', 'local')
 AUDIO_EXT = {'.wav', '.mp3', '.m4a', '.flac', '.aif', '.aiff'}
+WAV_ALLOWED = {b'fmt ', b'data', b'fact', b'JUNK', b'PAD ', b'FLLR'}
 
 
 def inside(child: Path, parent: Path) -> bool:
     try:
-        child.resolve().relative_to(parent.resolve())
+        child.expanduser().resolve().relative_to(parent.expanduser().resolve())
         return True
     except ValueError:
         return False
+
+
+def in_synced_folder(path: Path) -> bool:
+    resolved = path.expanduser().resolve()
+    home = Path.home().resolve()
+    for synced in (home / 'SYNCt', home / 'Library' / 'CloudStorage', home / 'Google Drive'):
+        if inside(resolved, synced):
+            return True
+    return any(os.path.lexists(parent / '.stfolder') for parent in resolved.parents)
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as fh:
+        while chunk := fh.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def read_plan(path: Path):
@@ -57,7 +77,7 @@ def read_plan(path: Path):
                 raise SystemExit(f'line {i}: file not found')
             if f.suffix.lower() not in AUDIO_EXT:
                 raise SystemExit(f'line {i}: not an audio file extension ({f.suffix})')
-            rows.append({'set': st, 'source': src, 'file': f})
+            rows.append({'row': len(rows) + 1, 'set': st, 'source': src, 'file': f})
     if not rows or len(rows) > 300:
         raise SystemExit('plan must list 1 to 300 clips')
     if len({r['file'].resolve() for r in rows}) != len(rows):
@@ -69,64 +89,172 @@ def read_plan(path: Path):
     return rows
 
 
-def _find_mp4_box(fh, start: int, end: int, path) -> bool:
+def _read_mp4_boxes(fh, start: int, end: int):
+    boxes = []
     pos = start
-    while pos + 8 <= end:
+    while pos < end:
+        if pos + 8 > end:
+            raise ValueError('unparseable M4A')
         fh.seek(pos)
         hdr = fh.read(8)
         if len(hdr) < 8:
-            break
+            raise ValueError('unparseable M4A')
         size, btype = int.from_bytes(hdr[:4], 'big'), hdr[4:8]
         hdr_len = 8
         if size == 1:
             if pos + 16 > end:
-                break
-            size, hdr_len = int.from_bytes(fh.read(8), 'big'), 16
+                raise ValueError('unparseable M4A')
+            ext = fh.read(8)
+            if len(ext) < 8:
+                raise ValueError('unparseable M4A')
+            size, hdr_len = int.from_bytes(ext, 'big'), 16
         elif size == 0:
             size = end - pos
-        if size < hdr_len:
-            break
-        box_end = min(pos + size, end)
-        if btype == path[0]:
-            if len(path) == 1:
-                return True
-            child = pos + hdr_len + (4 if btype == b'meta' else 0)
-            if child <= box_end and _find_mp4_box(fh, child, box_end, path[1:]):
-                return True
-        pos = box_end
-    return False
+        if size < hdr_len or pos + size > end:
+            raise ValueError('unparseable M4A')
+        boxes.append((btype, pos + hdr_len, pos + size))
+        pos += size
+    return boxes
 
 
-def has_tags(path: Path) -> bool:
+def _meta_payload_start(fh, payload: int, end: int) -> int:
+    if payload + 8 <= end:
+        fh.seek(payload)
+        peek = fh.read(12)
+        if len(peek) >= 8 and peek[4:8] == b'hdlr':
+            return payload
+    return payload + 4
+
+
+def _check_m4a(fh, size: int):
+    if size < 8:
+        return 'invalid M4A header'
+    try:
+        top = _read_mp4_boxes(fh, 0, size)
+        if not top or top[0][0] != b'ftyp':
+            return 'invalid M4A header'
+        def meta_bad(payload: int, end: int):
+            cstart = _meta_payload_start(fh, payload, end)
+            if cstart > end:
+                raise ValueError('unparseable M4A')
+            for ct, _, _ in _read_mp4_boxes(fh, cstart, end):
+                if ct in (b'ID32', b'ilst'):
+                    return f'M4A {ct.decode("ascii")} metadata'
+            return None
+        seen_moov = False
+        for btype, payload, box_end in top:
+            if btype == b'uuid':
+                return 'M4A uuid metadata'
+            if btype == b'ID32':
+                return 'M4A ID32 metadata'
+            if btype == b'meta':
+                err = meta_bad(payload, box_end)
+                if err:
+                    return err
+            elif btype == b'moov':
+                seen_moov = True
+                for mt, mp, me in _read_mp4_boxes(fh, payload, box_end):
+                    if mt == b'uuid':
+                        return 'M4A uuid metadata'
+                    if mt == b'ID32':
+                        return 'M4A ID32 metadata'
+                    if mt == b'meta':
+                        return 'M4A moov/meta metadata'
+                    if mt == b'udta' and mp < me and _read_mp4_boxes(fh, mp, me):
+                        return 'M4A moov/udta metadata'
+                    if mt == b'trak':
+                        for tt, tp, te in _read_mp4_boxes(fh, mp, me):
+                            if tt == b'ID32':
+                                return 'M4A ID32 metadata'
+                            if tt == b'udta' and tp < te and _read_mp4_boxes(fh, tp, te):
+                                return 'M4A trak/udta metadata'
+                            if tt == b'meta':
+                                err = meta_bad(tp, te)
+                                if err:
+                                    return err
+        return None if seen_moov else 'unparseable M4A'
+    except ValueError as e:
+        return str(e)
+
+
+def _check_wav(fh, size: int):
+    head = fh.read(12)
+    if head[:3] == b'ID3':
+        return 'leading ID3 tag'
+    if size < 12 or head[:4] != b'RIFF' or head[8:12] != b'WAVE':
+        return 'invalid WAV header'
+    if size >= 128:
+        fh.seek(size - 128)
+        if fh.read(3) == b'TAG':
+            return 'trailing ID3v1 tag'
+    if size >= 32:
+        fh.seek(size - 32)
+        if fh.read(8) == b'APETAGEX':
+            return 'trailing APE tag'
+    pos, seen_data = 12, False
+    while pos < size:
+        if pos + 8 > size:
+            return 'unparseable'
+        fh.seek(pos)
+        hdr = fh.read(8)
+        if len(hdr) < 8:
+            return 'unparseable'
+        cid, csize = hdr[:4], int.from_bytes(hdr[4:8], 'little')
+        if any(b < 0x20 or b > 0x7E for b in cid):
+            return 'unparseable'
+        if cid == b'data' and csize in (0, 0xFFFFFFFF):
+            return 'unparseable'
+        if pos + 8 + csize > size:
+            return 'unparseable'
+        if cid not in WAV_ALLOWED:
+            return f"disallowed WAV chunk '{cid.decode('ascii')}'"
+        if cid == b'data':
+            seen_data = True
+        pos += 8 + csize + (csize & 1)
+    return None if seen_data else 'unparseable'
+
+
+def _check_mp3(fh, size: int):
+    head = fh.read(3)
+    if head == b'ID3':
+        return 'ID3v2 tag'
+    if len(head) < 2 or head[0] != 0xFF or (head[1] & 0xE0) != 0xE0:
+        return 'invalid MP3 header'
+    if size >= 128:
+        fh.seek(size - 128)
+        if fh.read(3) == b'TAG':
+            return 'ID3v1 tag'
+    for off in (32, 160):
+        if size >= off:
+            fh.seek(size - off)
+            if fh.read(8) == b'APETAGEX':
+                return 'APEv2 tag'
+    for off in (9, 137):
+        if size >= off:
+            fh.seek(size - off)
+            if fh.read(9) in (b'LYRICS200', b'LYRICSEND'):
+                return 'Lyrics3 tag'
+    if size >= 10:
+        fh.seek(size - 10)
+        if fh.read(3) == b'3DI':
+            return 'appended ID3v2 tag'
+    return None
+
+
+def tag_problem(path: Path) -> str | None:
     ext = path.suffix.lower()
-    size = path.stat().st_size
-    with path.open('rb') as fh:
-        if ext == '.mp3':
-            if fh.read(3) == b'ID3':
-                return True
-            if size < 128:
-                return False
-            fh.seek(size - 128)
-            return fh.read(3) == b'TAG'  # ID3v1 block is exactly the last 128 bytes
-        if ext == '.wav':
-            if fh.read(4) != b'RIFF' or size < 12:
-                return False
-            pos = 12
-            while pos + 8 <= size:
-                fh.seek(pos)
-                hdr = fh.read(8)
-                if len(hdr) < 8:
-                    break
-                cid, csize = hdr[:4], int.from_bytes(hdr[4:8], 'little')
-                if cid in (b'id3 ', b'ID3 '):
-                    return True
-                if cid == b'LIST' and fh.read(4) == b'INFO':
-                    return True
-                pos += 8 + csize + (csize & 1)
-            return False
-        if ext in ('.m4a', '.mp4'):
-            return _find_mp4_box(fh, 0, size, (b'moov', b'udta', b'meta', b'ilst'))
-    return False
+    if ext not in ('.mp3', '.wav', '.m4a'):
+        return f'unsupported format ({ext})'
+    try:
+        size = path.stat().st_size
+        with path.open('rb') as fh:
+            if ext == '.mp3':
+                return _check_mp3(fh, size)
+            if ext == '.wav':
+                return _check_wav(fh, size)
+            return _check_m4a(fh, size)
+    except OSError:
+        return 'unreadable'
 
 
 def shuffled(rows, rng):
@@ -163,41 +291,65 @@ def main(argv=None):
         raise SystemExit('bad --batch id')
     if inside(a.key_out, REPO) or inside(a.key_out, a.out_dir):
         raise SystemExit('--key-out must be outside the repository and outside --out-dir')
+    if in_synced_folder(a.key_out):
+        raise SystemExit('the key must not be in a synced folder')
     if inside(a.out_dir, REPO):
         raise SystemExit('--out-dir must be outside the repository (audio never goes in Git)')
     if a.key_out.exists():
         raise SystemExit('--key-out already exists; refusing to overwrite a sealed key')
-    if a.out_dir.exists() and any(a.out_dir.iterdir()):
+    if a.out_dir.exists() and (not a.out_dir.is_dir() or any(a.out_dir.iterdir())):
         raise SystemExit('--out-dir must be empty or absent')
 
     rows = read_plan(a.plan)
     if not a.allow_tags:
-        tagged = sum(has_tags(r['file']) for r in rows)
-        if tagged:
-            raise SystemExit(f'{tagged} file(s) contain embedded tags/artwork; strip tags first (or pass --allow-tags for tests)')
+        bad = []
+        for r in rows:
+            prob = tag_problem(r['file'])
+            if prob is not None:
+                bad.append(f'line {r["row"]}: {prob}')
+        if bad:
+            raise SystemExit(f'tag check refused {len(bad)} file(s): {"; ".join(bad)} (strip tags first, or pass --allow-tags for tests)')
     rng = random.Random(a.seed) if a.seed is not None else random.SystemRandom()
     order = shuffled(rows, rng)
     width = 3 if len(order) < 1000 else 4
-    a.out_dir.mkdir(parents=True, exist_ok=True)
-    clips, key_clips = [], {}
-    for n, r in enumerate(order, 1):
-        code = f'BL-{n:0{width}d}'
-        dest = a.out_dir / (code + r['file'].suffix.lower())
-        shutil.copyfile(r['file'], dest)
-        clips.append({'code': code})
-        key_clips[code] = {'source': r['source'], 'set': r['set'], 'original': r['file'].name,
-                           'sha256': hashlib.sha256(dest.read_bytes()).hexdigest()}
-    key = {'format': 's2g-blind-key-v1', 'batch': a.batch, 'nonce': secrets.token_hex(16), 'clips': key_clips}
-    key_bytes = (json.dumps(key, indent=2, sort_keys=True) + '\n').encode('utf-8')
-    a.key_out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(a.key_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, 'wb') as fh:
-        fh.write(key_bytes)
-    manifest = {'format': 's2g-blind-batch-v1', 'id': a.batch, 'keySha256': hashlib.sha256(key_bytes).hexdigest(),
-                'sessionSize': a.session_size, 'clips': clips}
-    if a.title:
-        manifest['title'] = a.title[:80]
-    (a.out_dir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    out_dir = a.out_dir.resolve()
+    token = secrets.token_hex(6)
+    stage = out_dir.parent / ('.' + out_dir.name + '.partial-' + token)
+    failed_dir = out_dir.parent / ('.' + out_dir.name + '.failed-' + token)
+    key_written = False
+    try:
+        stage.mkdir(parents=True, exist_ok=False)
+        clips, key_clips = [], {}
+        for n, r in enumerate(order, 1):
+            code = f'BL-{n:0{width}d}'
+            dest = stage / (code + r['file'].suffix.lower())
+            shutil.copyfile(r['file'], dest)
+            if not a.allow_tags:
+                prob = tag_problem(dest)
+                if prob is not None:
+                    raise SystemExit(f'line {r["row"]}: copied file failed tag check ({prob})')
+            clips.append({'code': code})
+            key_clips[code] = {'source': r['source'], 'set': r['set'], 'original': r['file'].name,
+                               'sha256': sha256_file(dest)}
+        key = {'format': 's2g-blind-key-v1', 'batch': a.batch, 'nonce': secrets.token_hex(16), 'clips': key_clips}
+        key_bytes = (json.dumps(key, indent=2, sort_keys=True) + '\n').encode('utf-8')
+        manifest = {'format': 's2g-blind-batch-v1', 'id': a.batch, 'keySha256': hashlib.sha256(key_bytes).hexdigest(),
+                    'sessionSize': a.session_size, 'clips': clips}
+        if a.title:
+            manifest['title'] = a.title[:80]
+        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        a.key_out.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(a.key_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        key_written = True
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(key_bytes)
+        os.rename(stage, out_dir)
+    except BaseException:
+        if stage.exists():
+            os.rename(stage, failed_dir)
+        if key_written and a.key_out.exists():
+            os.rename(a.key_out, a.key_out.with_name(a.key_out.name + '.failed'))
+        raise
     per = {s: sum(r['source'] == s for r in rows) for s in SOURCES}
     print(f'{len(clips)} clips ({per["suno"]} suno, {per["flow"]} flow, {per["local"]} local) in '
           f'{len({r["set"] for r in rows})} sets -> {a.out_dir}; key sealed at {a.key_out}')
