@@ -65,7 +65,17 @@ function persistAudio() {
   try {
     if (audio._sync.owner) localStorage.setItem(AUDIO_KEY + ".account." + audio._sync.owner, JSON.stringify(audio));
     localStorage.setItem(AUDIO_KEY, JSON.stringify(audio));
-  } catch (err) { $("saveStatus").classList.add("failed"); $("saveStatus").textContent = "Scores could not be saved on this device. Export Audio Board scores before closing."; }
+    return true;
+  } catch (err) { $("saveStatus").classList.add("failed"); $("saveStatus").textContent = "Scores could not be saved on this device. Export Audio Board scores before closing."; return false; }
+}
+function restoreAudio(incoming) {
+  const prev = audio, prevSnap = audioPrev;
+  audio = AlbumSync.project(audio, AlbumSync.merge(audio._sync.records, incoming._sync.records), audio._sync.owner);
+  audioPrev = clone(audio);
+  if (!persistAudio()) { audio = prev; audioPrev = prevSnap; return false; }
+  if (audioCloud) audioCloud.changed();
+  requestRender();
+  return true;
 }
 const rating = stem => audio.ratings[stem] || {};
 function setRating(stem, patch) {
@@ -1421,7 +1431,7 @@ render();
 initSync();
 if (HOST) window.PlannerApp = {
   get state() { return state; }, get audio() { return audio; }, ui, take, card, statusOf, nameOf, labelOf, takeLabel, albumOf, sessionsOf, item, tagged,
-  setStatus, toggleStatus, placeTake, toggleDelete, rename, setRating, rating, openCompare, playOnSuno, undo, render, requestRender, saveView, save, consider, toast, gotoSession,
+  setStatus, toggleStatus, placeTake, toggleDelete, rename, setRating, rating, restoreAudio, openCompare, playOnSuno, undo, render, requestRender, saveView, save, consider, toast, gotoSession,
   show:(view) => { if (VIEWS.includes(view)) { ui.view = view; restoringNavigation = true; saveView(); restoringNavigation = false; } render(); },
   restore:(nav) => { Object.assign(ui, nav); restoringNavigation = true; saveView(); restoringNavigation = false; render(); },
 };

@@ -154,8 +154,22 @@
       if (data?.app === "lyric-review-backup") {
         const incoming = AlbumSync.prepare(migrateLyric(data.lyrics || {}, lyricBySlug));
         if (incoming._sync.owner && lyric.state._sync.owner && incoming._sync.owner !== lyric.state._sync.owner) throw Error("that backup belongs to a different account");
+        let incomingAudio = null, host = null;
+        if (data.audio != null) {
+          if (typeof data.audio !== "object" || Array.isArray(data.audio)) throw Error("the backup's take ratings are invalid");
+          try {
+            if (data.audio._sync != null) AlbumSync.recordsOf(data.audio._sync);
+            incomingAudio = AlbumSync.prepare({ratings:{}, tracklist:[], pick:{}, custom:{}, collections:{}, v:2, ...data.audio});
+          } catch (err) { throw Error("the backup's take ratings are invalid"); }
+          host = planner();
+          if (!host || typeof host.restoreAudio !== "function") throw Error("take ratings can't be restored until the board finishes loading");
+          const audioOwner = host.audio?._sync?.owner;
+          if (incomingAudio._sync.owner && audioOwner && incomingAudio._sync.owner !== audioOwner) throw Error("that backup belongs to a different account");
+        }
+        if (incomingAudio && !host.restoreAudio(incomingAudio)) throw Error("take ratings couldn't be saved on this device; nothing else was changed");
         lyric.replace(AlbumSync.project(lyric.state, AlbumSync.merge(lyric.state._sync.records, incoming._sync.records), lyric.state._sync.owner));
-        lyric.save(); return "Review backup restored";
+        lyric.save();
+        return incomingAudio ? "Review backup restored" : "Lyric-only backup restored (no take ratings in this file)";
       }
       throw Error("not a Lyric Board export or review backup");
     }
