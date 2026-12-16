@@ -79,8 +79,8 @@ function restoreAudio(incoming) {
     }
     audio = res.audio;
     audioPrev = clone(audio);
-    if (audioCloud) audioCloud.changed();
-    requestRender();
+    try { if (audioCloud) audioCloud.changed(); } catch (err) {}
+    try { requestRender(); } catch (err) {}
     return true;
   } catch (err) {
     audio = prev; audioPrev = prevSnap;

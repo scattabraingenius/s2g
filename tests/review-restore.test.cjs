@@ -230,12 +230,12 @@ pass('missing planner throws without modifying lyric store');
   const beforeAudio = JSON.stringify(planner.audio);
   const ownedAudio = JSON.parse(JSON.stringify(fullBackup.audio));
   ownedAudio._sync.owner = 'uid-owner';
-  assert.throws(() => stores.importLyric({...fullBackup, audio: ownedAudio}), /sign in with the account that made this backup, then restore/);
+  assert.throws(() => stores.importLyric({...fullBackup, audio: ownedAudio}), /sign in with the account that made this backup and wait for it to sync, then restore/);
   assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
   assert.equal(JSON.stringify(planner.audio), beforeAudio);
   const ownedLyrics = JSON.parse(JSON.stringify(fullBackup.lyrics));
   ownedLyrics._sync.owner = 'uid-owner';
-  assert.throws(() => stores.importLyric({...fullBackup, lyrics: ownedLyrics, audio: null}), /sign in with the account that made this backup, then restore/);
+  assert.throws(() => stores.importLyric({...fullBackup, lyrics: ownedLyrics, audio: null}), /sign in with the account that made this backup and wait for it to sync, then restore/);
   assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
   assert.equal(JSON.stringify(planner.audio), beforeAudio);
   const signedInStorage = memStorage();
@@ -270,4 +270,50 @@ pass('missing planner throws without modifying lyric store');
   assert.strictEqual(persisted.ratings[T4].score, 10);
   assert.strictEqual(persisted.ratings[T1].score, 0);
   pass('records written to audio key by another tab survive restore');
+}
+
+// (l) Invalid old-format lyrics (collection with non-string name) are rejected with nothing written to either store.
+{
+  const storage = memStorage();
+  const plannerStorage = memStorage();
+  const planner = fakePlanner(null, {storage: plannerStorage});
+  const stores = Stores.create({storage, planner: () => planner});
+  stores.setLyric(V1, {score: 4});
+  const beforeLyric = JSON.stringify(stores.lyric());
+  const beforeSaved = storage.getItem('grind.album.v1');
+  const badLegacyLyrics = {
+    ratings: {[V1]: {score: 9, at: 1000}},
+    collections: {c1: {name: 123, created: 1, members: [V1]}},
+  };
+  assert.throws(() => stores.importLyric({...fullBackup, lyrics: badLegacyLyrics}), /the backup's lyrics are invalid/);
+  assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
+  assert.equal(storage.getItem('grind.album.v1'), beforeSaved);
+  assert.strictEqual(plannerStorage.getItem('grind.audio.v1'), null);
+  assert.deepEqual(planner.audio.ratings, {});
+  pass('invalid old-format lyrics are rejected with nothing written to either store');
+}
+
+// (m) Lyric save failure on a full backup reports that take ratings were restored but lyrics could not be saved.
+{
+  const base = memStorage();
+  const plannerStorage = memStorage();
+  const planner = fakePlanner(null, {storage: plannerStorage});
+  let failLyricSave = false;
+  const flakyLyricStorage = {
+    getItem: k => base.getItem(k),
+    removeItem: k => base.removeItem(k),
+    setItem: (k, v) => {
+      if (failLyricSave && k === 'grind.album.v1') throw new Error('QuotaExceededError');
+      base.setItem(k, v);
+    },
+  };
+  const statuses = [];
+  const stores = Stores.create({storage: flakyLyricStorage, planner: () => planner, onStatus: (who, text, failed) => statuses.push({who, text, failed})});
+  failLyricSave = true;
+  const msg = stores.importLyric(fullBackup);
+  assert.equal(msg, "Take ratings restored; lyrics couldn't be saved on this device");
+  assert.strictEqual(planner.audio.ratings[T1].score, 0);
+  assert.ok(plannerStorage.getItem('grind.audio.v1'));
+  assert.ok(statuses.some(s => s.who === 'lyric' && s.failed));
+  pass('lyric save failure gives the take-ratings-restored / lyrics-not-saved message');
 }
