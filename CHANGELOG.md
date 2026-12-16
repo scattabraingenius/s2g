@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-16 | Studio review backup restores take ratings | Cold Read (Gemini Neon via agy) + Switchboard (Opus 5.5)
+
+`fix/review-restore-takes` (PR #45). The review backup always exported take ratings, but restore ignored them (Kanban t_dfa695c7). The restore now does the following:
+- Validates both sections, including legacy-format backups, before writing anything.
+- Refuses an owned backup on a signed-out device.
+- Merges take ratings through `StudioStores.restoreAudio`, keeping the original IDs and revisions and merging in another tab's newer writes first. Newer tombstones stay deleted (C-03).
+- Rolls back both storage keys if saving fails.
+- Labels lyric-only backups as lyric-only.
+
+Verification:
+- Tripwire's offline Chrome probe: main 12/7, branch 19/0.
+- `tests/review-restore.test.cjs`: 11/11.
+- Node suite failing set unchanged from main.
+
+`planner.js` and `stores.js` version tags were bumped and the offline cache was refreshed.
+
 ## 2026-12-14 | Desk Sync v1: ratings follow the signed-in account | Jig (Opus 5.5)
 
 `desk/cloud-sync`: Studio Desk scores (Writing, Delivery, Hook, Production), take notes, weights, highlight labels, albums and picks, and selected takes now sync across signed-in devices at `planners/the-grind-scattabrain-2026/deskSync/accounts/<uid>` (ListStore engine, one revision per field). The first signed-in visit adds this browser's filled-in values at the lowest revision, so it never blanks another device. When two first visits disagree, a deliberate rule settles it (`DeskSync.seedRank`): higher score, longer note, larger label palette (whole); other choices by a fixed value order. Desk keeps no save time, so "most recently saved" cannot be used. The losing device shows "N seed conflicts resolved" once and logs them. Shared engine: `ListSync.importLegacy`/`ListStore.importLegacy` take an optional `rank`, and `ListStore.record(id)` returns one merged record; without `rank` nothing changes (list-sync 19/19, vault-sync 18/18, tracker-sync 9/9, tasks-sync, vault-sync browser, tracker-answers 10/10, tracker-spaces 9/9 pass). Cleared scores sync as blank, never 0. Restoring a backup while synced merges it. Lyric marks, archive and view stay per device; Classic data untouched. Rules: `deskSync` sits inside the planner node like `trackerSync`, which the Tracker cloud sync entry below records as covered by the existing owner rule, so no new rule is expected; Switchboard confirms the live rules read-only before go-live. Tests: `tests/desk-sync.test.cjs` (10 pass with both real exports via `DESK_EXPORTS`), `tests/desk-sync-browser.test.cjs` (11 pass, fake Firebase). Not deployed.

@@ -17,15 +17,18 @@ const V2 = '2026-10-Cue-Rewrites/dearly-beloved_v02_Cue';
 const blankAudio = s => ({ratings:{}, tracklist:[], pick:{}, custom:{}, collections:{}, v:2, ...(s || {})});
 function memStorage() {
   const m = new Map();
-  return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => { m.set(k, String(v)); }};
+  return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: k => { m.delete(k); }};
 }
-function fakePlanner(initialAudio, {ok = true} = {}) {
+function fakePlanner(initialAudio, {ok = true, storage = memStorage()} = {}) {
   return {
     ok,
+    storage,
     audio: AlbumSync.prepare(blankAudio(initialAudio)),
     restoreAudio(incoming) {
       if (this.ok === false) return false;
-      this.audio = AlbumSync.project(this.audio, AlbumSync.merge(this.audio._sync.records, incoming._sync.records), this.audio._sync.owner);
+      const res = Stores.restoreAudio({audio: this.audio, incoming, storage: this.storage, key: 'grind.audio.v1', AlbumSync});
+      if (!res.ok) return false;
+      this.audio = res.audio;
       return true;
     },
   };
@@ -146,4 +149,125 @@ pass('missing planner throws without modifying lyric store');
   assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
   assert.equal(JSON.stringify(planner.audio), beforeAudio);
   pass('restoreAudio failure throws without modifying lyric store');
+}
+
+// (g) Local tombstone newer than backup's record stays deleted after restore (C-03).
+{
+  const withoutT3 = {...srcAudio, ratings: {[T1]: srcAudio.ratings[T1], [T2]: srcAudio.ratings[T2]}};
+  const destAudio = AlbumSync.capture(srcAudio, withoutT3, 'dest-device', 1800000000000);
+  const planner = fakePlanner(destAudio);
+  const stores = Stores.create({storage: memStorage(), planner: () => planner});
+  const msg = stores.importLyric(fullBackup);
+  assert.equal(msg, 'Review backup restored');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(planner.audio.ratings, T3), false);
+  const tomb = planner.audio._sync.records[AlbumSync.keyOf('rating', T3, 'score')];
+  assert.strictEqual(tomb.deleted, true);
+  assert.equal(tomb.rev[0], 1800000000000);
+  assert.strictEqual(planner.audio.ratings[T1].score, 0);
+  pass('local tombstone newer than backup record stays deleted after restore');
+}
+
+// (h) Invalid legacy-format audio (collection with non-string name) is rejected with nothing written.
+{
+  const storage = memStorage();
+  const plannerStorage = memStorage();
+  const planner = fakePlanner(null, {storage: plannerStorage});
+  const stores = Stores.create({storage, planner: () => planner});
+  stores.setLyric(V1, {score: 4});
+  const beforeLyric = JSON.stringify(stores.lyric());
+  const beforeSaved = storage.getItem('grind.album.v1');
+  const badLegacyAudio = {
+    ratings: {[T1]: {score: 7, at: 1000}},
+    collections: {c1: {name: 123, created: 1, members: [T1]}},
+  };
+  assert.throws(() => stores.importLyric({...fullBackup, audio: badLegacyAudio}), /the backup's take ratings are invalid/);
+  assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
+  assert.equal(storage.getItem('grind.album.v1'), beforeSaved);
+  assert.strictEqual(plannerStorage.getItem('grind.audio.v1'), null);
+  assert.deepEqual(planner.audio.ratings, {});
+  pass('invalid legacy-format audio is rejected with nothing written');
+}
+
+// (i) Storage whose second setItem throws: Stores.restoreAudio returns ok:false and both keys keep pre-restore values.
+{
+  const key = 'grind.audio.v1';
+  const acctKey = key + '.account.uid-1';
+  const initialAudio = AlbumSync.prepare({...blankAudio(), _sync:{v:1, owner:'uid-1', records:{}}});
+  const ownedIncoming = JSON.parse(JSON.stringify(fullBackup.audio));
+  ownedIncoming._sync.owner = 'uid-1';
+  for (const hadAcct of [true, false]) {
+    const base = memStorage();
+    const origMain = JSON.stringify(initialAudio);
+    const origAcct = hadAcct ? JSON.stringify({...initialAudio, ratings:{[T4]:{score:3}}}) : null;
+    base.setItem(key, origMain);
+    if (hadAcct) base.setItem(acctKey, origAcct);
+    let writes = 0;
+    const flaky = {
+      getItem: k => base.getItem(k),
+      removeItem: k => base.removeItem(k),
+      setItem: (k, v) => {
+        writes++;
+        if (writes === 2) throw new Error('QuotaExceededError');
+        base.setItem(k, v);
+      },
+    };
+    const res = Stores.restoreAudio({audio: initialAudio, incoming: ownedIncoming, storage: flaky, key, AlbumSync});
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.audio, initialAudio);
+    assert.equal(base.getItem(key), origMain);
+    assert.strictEqual(base.getItem(acctKey), origAcct);
+  }
+  pass('second setItem failure returns ok:false and restores both storage keys');
+}
+
+// (j) Signed-out device refuses owned backups (audio and lyric); signed-out backup into signed-in device stays allowed.
+{
+  const storage = memStorage();
+  const planner = fakePlanner();
+  const stores = Stores.create({storage, planner: () => planner});
+  stores.setLyric(V1, {score: 4});
+  const beforeLyric = JSON.stringify(stores.lyric());
+  const beforeAudio = JSON.stringify(planner.audio);
+  const ownedAudio = JSON.parse(JSON.stringify(fullBackup.audio));
+  ownedAudio._sync.owner = 'uid-owner';
+  assert.throws(() => stores.importLyric({...fullBackup, audio: ownedAudio}), /sign in with the account that made this backup, then restore/);
+  assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
+  assert.equal(JSON.stringify(planner.audio), beforeAudio);
+  const ownedLyrics = JSON.parse(JSON.stringify(fullBackup.lyrics));
+  ownedLyrics._sync.owner = 'uid-owner';
+  assert.throws(() => stores.importLyric({...fullBackup, lyrics: ownedLyrics, audio: null}), /sign in with the account that made this backup, then restore/);
+  assert.equal(JSON.stringify(stores.lyric()), beforeLyric);
+  assert.equal(JSON.stringify(planner.audio), beforeAudio);
+  const signedInStorage = memStorage();
+  signedInStorage.setItem('grind.album.v1', JSON.stringify(AlbumSync.prepare({...blankAudio(), _sync:{v:1, owner:'uid-signed-in', records:{}}})));
+  const signedInPlanner = fakePlanner({_sync:{v:1, owner:'uid-signed-in', records:{}}});
+  const signedInStores = Stores.create({storage: signedInStorage, planner: () => signedInPlanner});
+  assert.equal(signedInStores.importLyric(fullBackup), 'Review backup restored');
+  assert.strictEqual(signedInPlanner.audio.ratings[T1].score, 0);
+  assert.strictEqual(signedInPlanner.audio._sync.owner, 'uid-signed-in');
+  assert.strictEqual(signedInStores.lyric().ratings[V1].score, 9);
+  assert.strictEqual(signedInStores.lyric()._sync.owner, 'uid-signed-in');
+  pass('signed-out device refuses owned backups; signed-out backup into signed-in device allowed');
+}
+
+// (k) Records written to the audio key by another tab survive the restore.
+{
+  const plannerStorage = memStorage();
+  const planner = fakePlanner(null, {storage: plannerStorage});
+  const tabBase = AlbumSync.prepare(blankAudio());
+  const otherTabAudio = AlbumSync.capture(tabBase, {
+    ...tabBase,
+    ratings: {[T4]: {score: 10, note: 'from other tab', at: 2000}},
+  }, 'other-tab-device', 1750000000000);
+  plannerStorage.setItem('grind.audio.v1', JSON.stringify(otherTabAudio));
+  const stores = Stores.create({storage: memStorage(), planner: () => planner});
+  assert.equal(stores.importLyric(fullBackup), 'Review backup restored');
+  assert.strictEqual(planner.audio.ratings[T4].score, 10);
+  assert.equal(planner.audio.ratings[T4].note, 'from other tab');
+  assert.strictEqual(planner.audio.ratings[T1].score, 0);
+  assert.strictEqual(planner.audio.ratings[T3].score, 8);
+  const persisted = JSON.parse(plannerStorage.getItem('grind.audio.v1'));
+  assert.strictEqual(persisted.ratings[T4].score, 10);
+  assert.strictEqual(persisted.ratings[T1].score, 0);
+  pass('records written to audio key by another tab survive restore');
 }

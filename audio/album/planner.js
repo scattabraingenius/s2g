@@ -70,12 +70,24 @@ function persistAudio() {
 }
 function restoreAudio(incoming) {
   const prev = audio, prevSnap = audioPrev;
-  audio = AlbumSync.project(audio, AlbumSync.merge(audio._sync.records, incoming._sync.records), audio._sync.owner);
-  audioPrev = clone(audio);
-  if (!persistAudio()) { audio = prev; audioPrev = prevSnap; return false; }
-  if (audioCloud) audioCloud.changed();
-  requestRender();
-  return true;
+  try {
+    const res = window.StudioStores.restoreAudio({audio, incoming, storage:localStorage, key:AUDIO_KEY, AlbumSync, readAudio, clone});
+    if (!res.ok) {
+      const el = $("saveStatus");
+      if (el) { el.classList.add("failed"); el.textContent = "Scores could not be saved on this device. Export Audio Board scores before closing."; }
+      return false;
+    }
+    audio = res.audio;
+    audioPrev = clone(audio);
+    if (audioCloud) audioCloud.changed();
+    requestRender();
+    return true;
+  } catch (err) {
+    audio = prev; audioPrev = prevSnap;
+    const el = $("saveStatus");
+    if (el) { el.classList.add("failed"); el.textContent = "Scores could not be saved on this device. Export Audio Board scores before closing."; }
+    return false;
+  }
 }
 const rating = stem => audio.ratings[stem] || {};
 function setRating(stem, patch) {

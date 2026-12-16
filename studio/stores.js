@@ -153,18 +153,21 @@
       }
       if (data?.app === "lyric-review-backup") {
         const incoming = AlbumSync.prepare(migrateLyric(data.lyrics || {}, lyricBySlug));
-        if (incoming._sync.owner && lyric.state._sync.owner && incoming._sync.owner !== lyric.state._sync.owner) throw Error("that backup belongs to a different account");
+        if (incoming._sync.owner && !lyric.state._sync.owner) throw Error("sign in with the account that made this backup, then restore");
+        if (incoming._sync.owner && incoming._sync.owner !== lyric.state._sync.owner) throw Error("that backup belongs to a different account");
         let incomingAudio = null, host = null;
         if (data.audio != null) {
           if (typeof data.audio !== "object" || Array.isArray(data.audio)) throw Error("the backup's take ratings are invalid");
           try {
             if (data.audio._sync != null) AlbumSync.recordsOf(data.audio._sync);
             incomingAudio = AlbumSync.prepare({ratings:{}, tracklist:[], pick:{}, custom:{}, collections:{}, v:2, ...data.audio});
+            AlbumSync.recordsOf(incomingAudio._sync);
           } catch (err) { throw Error("the backup's take ratings are invalid"); }
           host = planner();
           if (!host || typeof host.restoreAudio !== "function") throw Error("take ratings can't be restored until the board finishes loading");
           const audioOwner = host.audio?._sync?.owner;
-          if (incomingAudio._sync.owner && audioOwner && incomingAudio._sync.owner !== audioOwner) throw Error("that backup belongs to a different account");
+          if (incomingAudio._sync.owner && !audioOwner) throw Error("sign in with the account that made this backup, then restore");
+          if (incomingAudio._sync.owner && incomingAudio._sync.owner !== audioOwner) throw Error("that backup belongs to a different account");
         }
         if (incomingAudio && !host.restoreAudio(incomingAudio)) throw Error("take ratings couldn't be saved on this device; nothing else was changed");
         lyric.replace(AlbumSync.project(lyric.state, AlbumSync.merge(lyric.state._sync.records, incoming._sync.records), lyric.state._sync.owner));
@@ -192,5 +195,33 @@
       exportStudio:() => { const {_sync, ...s} = studio.state; return {app:"studio-board", exported:new Date().toISOString(), ...s}; },
     };
   }
-  return {create, migrateLyric, normalizePlan, DEFAULT_ALBUMS};
+  function restoreAudio({audio, incoming, storage = globalThis.localStorage, key = "grind.audio.v1", AlbumSync = globalThis.AlbumSync, readAudio = k => readJson(storage, k), clone: copy = clone}) {
+    const owner = audio?._sync?.owner || null;
+    const acctKey = owner ? key + ".account." + owner : null;
+    let prevMain = null, prevAcct = null, snapshotted = false;
+    try {
+      let base = audio;
+      const local = readAudio(key);
+      if (local?._sync && (local._sync.owner || null) === owner) {
+        base = AlbumSync.project(base, AlbumSync.merge(base._sync.records, AlbumSync.prepare(local)._sync.records), owner);
+      }
+      const next = AlbumSync.project(base, AlbumSync.merge(base._sync.records, incoming._sync.records), owner);
+      prevMain = storage.getItem(key);
+      prevAcct = acctKey ? storage.getItem(acctKey) : null;
+      snapshotted = true;
+      const serialized = JSON.stringify(next);
+      if (acctKey) storage.setItem(acctKey, serialized);
+      storage.setItem(key, serialized);
+      return {ok:true, audio:copy(next)};
+    } catch (err) {
+      if (snapshotted) {
+        try { if (prevMain === null) storage.removeItem?.(key); else storage.setItem(key, prevMain); } catch (e) {}
+        if (acctKey) {
+          try { if (prevAcct === null) storage.removeItem?.(acctKey); else storage.setItem(acctKey, prevAcct); } catch (e) {}
+        }
+      }
+      return {ok:false, audio};
+    }
+  }
+  return {create, migrateLyric, normalizePlan, DEFAULT_ALBUMS, restoreAudio};
 });
