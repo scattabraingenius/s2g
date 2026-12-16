@@ -14,15 +14,18 @@ Reads only files already on disk. It never downloads anything (Suno downloads ar
 so a Suno take that is not already on disk cannot go into a batch.
 
 Play order is shuffled so no two clips of the same matched set are back to back (when possible).
-The key path must be outside the repository and outside <out-dir>.
+The key path must be outside the repository, outside <out-dir> and outside any synced folder
+(for example ~/SYNCt); it is written with mode 0600.
 
-Not done here (see README): loudness matching, trimming and metadata stripping. The copies are
-byte-identical to the originals, so embedded tags (title, encoder, cover art) survive. Strip them with a
-separate, reviewed step before a real pilot.
+Not done here (see README): loudness matching, trimming, transcoding and tag stripping. All files in
+a plan must share one audio extension and have no embedded tags/artwork (use --allow-tags only for
+tests). Because copies are byte-identical, each copy's file size matches its original; keep both the
+sealed key and the originals folder outside the listener's view.
 
   python3 scripts/blind-batch.py --plan plan.csv --batch pilot-01 --out-dir <dir> --key-out <file> [--seed N]
 """
-import argparse, csv, hashlib, json, random, re, secrets, shutil, sys
+import argparse, csv, hashlib, json, os, random, re, secrets, shutil, sys
+from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -59,7 +62,71 @@ def read_plan(path: Path):
         raise SystemExit('plan must list 1 to 300 clips')
     if len({r['file'].resolve() for r in rows}) != len(rows):
         raise SystemExit('a file is listed twice')
+    exts = Counter(r['file'].suffix.lower() for r in rows)
+    if len(exts) > 1:
+        counts = ', '.join(f'{ext}: {n}' for ext, n in sorted(exts.items()))
+        raise SystemExit(f'mixed audio extensions ({counts}); all files must share one extension')
     return rows
+
+
+def _find_mp4_box(fh, start: int, end: int, path) -> bool:
+    pos = start
+    while pos + 8 <= end:
+        fh.seek(pos)
+        hdr = fh.read(8)
+        if len(hdr) < 8:
+            break
+        size, btype = int.from_bytes(hdr[:4], 'big'), hdr[4:8]
+        hdr_len = 8
+        if size == 1:
+            if pos + 16 > end:
+                break
+            size, hdr_len = int.from_bytes(fh.read(8), 'big'), 16
+        elif size == 0:
+            size = end - pos
+        if size < hdr_len:
+            break
+        box_end = min(pos + size, end)
+        if btype == path[0]:
+            if len(path) == 1:
+                return True
+            child = pos + hdr_len + (4 if btype == b'meta' else 0)
+            if child <= box_end and _find_mp4_box(fh, child, box_end, path[1:]):
+                return True
+        pos = box_end
+    return False
+
+
+def has_tags(path: Path) -> bool:
+    ext = path.suffix.lower()
+    size = path.stat().st_size
+    with path.open('rb') as fh:
+        if ext == '.mp3':
+            if fh.read(3) == b'ID3':
+                return True
+            if size < 128:
+                return False
+            fh.seek(size - 128)
+            return fh.read(3) == b'TAG'  # ID3v1 block is exactly the last 128 bytes
+        if ext == '.wav':
+            if fh.read(4) != b'RIFF' or size < 12:
+                return False
+            pos = 12
+            while pos + 8 <= size:
+                fh.seek(pos)
+                hdr = fh.read(8)
+                if len(hdr) < 8:
+                    break
+                cid, csize = hdr[:4], int.from_bytes(hdr[4:8], 'little')
+                if cid in (b'id3 ', b'ID3 '):
+                    return True
+                if cid == b'LIST' and fh.read(4) == b'INFO':
+                    return True
+                pos += 8 + csize + (csize & 1)
+            return False
+        if ext in ('.m4a', '.mp4'):
+            return _find_mp4_box(fh, 0, size, (b'moov', b'udta', b'meta', b'ilst'))
+    return False
 
 
 def shuffled(rows, rng):
@@ -73,6 +140,8 @@ def shuffled(rows, rng):
             best = (clashes, order)
         if clashes == 0:
             break
+    if best[0]:
+        print(f'warning: {best[0]} back-to-back matched-set pair(s) remain', file=sys.stderr)
     return best[1]
 
 
@@ -85,8 +154,11 @@ def main(argv=None):
     ap.add_argument('--key-out', required=True, type=Path)
     ap.add_argument('--session-size', type=int, default=10)
     ap.add_argument('--seed', type=int, default=None, help='only for tests; omit for a real batch')
+    ap.add_argument('--allow-tags', action='store_true', help='only for tests; allow files with embedded tags')
     a = ap.parse_args(argv)
 
+    if not 1 <= a.session_size <= 100:
+        ap.error('--session-size must be between 1 and 100')
     if not re.fullmatch(r'[A-Za-z0-9._-]{1,64}', a.batch):
         raise SystemExit('bad --batch id')
     if inside(a.key_out, REPO) or inside(a.key_out, a.out_dir):
@@ -99,6 +171,10 @@ def main(argv=None):
         raise SystemExit('--out-dir must be empty or absent')
 
     rows = read_plan(a.plan)
+    if not a.allow_tags:
+        tagged = sum(has_tags(r['file']) for r in rows)
+        if tagged:
+            raise SystemExit(f'{tagged} file(s) contain embedded tags/artwork; strip tags first (or pass --allow-tags for tests)')
     rng = random.Random(a.seed) if a.seed is not None else random.SystemRandom()
     order = shuffled(rows, rng)
     width = 3 if len(order) < 1000 else 4
@@ -106,15 +182,17 @@ def main(argv=None):
     clips, key_clips = [], {}
     for n, r in enumerate(order, 1):
         code = f'BL-{n:0{width}d}'
-        data = r['file'].read_bytes()
-        shutil.copyfile(r['file'], a.out_dir / (code + r['file'].suffix.lower()))
+        dest = a.out_dir / (code + r['file'].suffix.lower())
+        shutil.copyfile(r['file'], dest)
         clips.append({'code': code})
         key_clips[code] = {'source': r['source'], 'set': r['set'], 'original': r['file'].name,
-                           'sha256': hashlib.sha256(data).hexdigest()}
+                           'sha256': hashlib.sha256(dest.read_bytes()).hexdigest()}
     key = {'format': 's2g-blind-key-v1', 'batch': a.batch, 'nonce': secrets.token_hex(16), 'clips': key_clips}
     key_bytes = (json.dumps(key, indent=2, sort_keys=True) + '\n').encode('utf-8')
     a.key_out.parent.mkdir(parents=True, exist_ok=True)
-    a.key_out.write_bytes(key_bytes)
+    fd = os.open(a.key_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'wb') as fh:
+        fh.write(key_bytes)
     manifest = {'format': 's2g-blind-batch-v1', 'id': a.batch, 'keySha256': hashlib.sha256(key_bytes).hexdigest(),
                 'sessionSize': a.session_size, 'clips': clips}
     if a.title:
