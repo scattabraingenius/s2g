@@ -37,6 +37,7 @@ the revision they were computed from, so they never outrank a real edit made on 
   copy wins once (as before). Anything touched after the upgrade is kept. With no cloud copy at all the
   local list is kept and sent. A device that never signs in keeps its own list.
 - Edits and deletes made in a tab still running the old code do not stick. Reload every device after deploying.
+- An empty list reads back from Realtime Database as `{v:1}` (Firebase drops the empty `records` object). `recordsOf()` treats that as empty instead of rejecting it, so a list that starts empty can't lock itself out.
 
 ## Files
 

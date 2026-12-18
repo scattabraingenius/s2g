@@ -70,9 +70,11 @@
   }
 
   /* Cloud envelope -> validated records. Anything unrecognised throws instead of being treated as
-     empty, so a damaged or newer cloud copy can never make the local list look empty. */
+     empty, so a damaged or newer cloud copy can never make the local list look empty.
+     Firebase drops empty objects, so {v: 1} without records is an empty v1 envelope. */
   function recordsOf(envelope, what = "List") {
     if (envelope == null) return {};
+    if (envelope.v === 1 && envelope.records == null && Object.keys(envelope).length === 1) return {};
     if (envelope.v !== 1 || !envelope.records || typeof envelope.records !== "object") throw Error(`Unsupported ${what} cloud data. Local data is safe.`);
     const entries = Object.entries(envelope.records);
     if (entries.some(([k, r]) => !valid(k, r))) throw Error(`Invalid ${what} cloud data. Local data is safe.`);

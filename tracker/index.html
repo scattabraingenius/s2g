@@ -14,6 +14,7 @@
   --ready:#c084fc;--active:#f472b6;--later:#818cf8;--waiting:#7c8aa5;--blocked:#f87171;--amber:#fcd34d;--ok:#4ade80;
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
   --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --drw:min(460px,40vw);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -316,8 +317,12 @@ textarea.fi{resize:vertical;min-height:66px}
 .frow .fbtn:hover{color:var(--text)}
 
 /* drawer */
-.drawer{position:fixed;z-index:40;top:14px;right:14px;bottom:14px;width:min(460px,calc(100vw - 28px));display:flex;flex-direction:column;background:#140e21;border:1px solid #3a2d58;border-radius:18px;box-shadow:0 30px 80px -20px rgba(0,0,0,.85),0 0 0 1px rgba(147,51,234,.15);overflow:hidden;animation:slidein .2s ease-out}
-@keyframes slidein{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.drawer{position:fixed;z-index:40;top:0;right:0;bottom:0;width:var(--drw);display:flex;flex-direction:column;background:#140e21;border-left:1px solid var(--line2);overflow:hidden}
+@media (min-width:1180px){body.drawer-open{padding-right:var(--drw)}}
+/* Docked, the page is narrower than the viewport, so repeat the narrow-layout rules for that width
+   (page = viewport - 460px): one-column work area below 1180px of page, one-column hero below 860px. */
+@media (min-width:1180px) and (max-width:1640px){body.drawer-open .work{grid-template-columns:1fr}body.drawer-open .search input{width:170px}}
+@media (min-width:1180px) and (max-width:1320px){body.drawer-open .hero{grid-template-columns:1fr;gap:16px}body.drawer-open .hero-side{padding-left:0;border-left:0;border-top:1px solid #2c2147;padding-top:14px}}
 @keyframes slideup{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
 .dr-head{display:flex;align-items:center;gap:6px;padding:9px 10px;border-bottom:1px solid var(--line);background:#170f27}
 .dr-pos{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;padding:0 4px}
@@ -329,6 +334,8 @@ textarea.fi{resize:vertical;min-height:66px}
 .dr-sum-next{font-size:13px;line-height:1.35;color:var(--vhi);white-space:normal;overflow-wrap:anywhere}
 .dr-sum-next.empty-next{color:var(--dim);font-style:italic}
 .fl{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--dim);font-weight:650;letter-spacing:.02em}
+.fl.scatta{color:var(--vhi)}
+textarea[data-autogrow]{overflow:hidden;resize:none}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 select.fi{appearance:auto}
 .dr-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -359,7 +366,7 @@ footer{margin:0 22px 24px;color:var(--dim);font-size:11.5px;text-align:center}
   .hero-side{padding-left:0;border-left:0;border-top:1px solid #2c2147;padding-top:14px}
 }
 @media (max-width:760px){
-  .drawer{top:auto;left:0;right:0;bottom:0;width:auto;max-height:88vh;border-radius:18px 18px 0 0;animation-name:slideup}
+  .drawer{top:auto;left:0;right:0;bottom:0;width:auto;max-height:88vh;border:1px solid var(--line2);border-radius:18px 18px 0 0;box-shadow:0 30px 80px -20px rgba(0,0,0,.85),0 0 0 1px rgba(147,51,234,.15);animation:slideup .2s ease-out}
   .scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(5,3,10,.62)}
 }
 @media (max-width:640px){
