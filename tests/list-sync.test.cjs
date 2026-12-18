@@ -101,6 +101,9 @@ test("an automatic Later-returns change never outranks a real edit made elsewher
 });
 test("damaged or unknown cloud data is an error, never an empty list", () => {
   assert.deepEqual(S.recordsOf(null), {});
+  assert.deepEqual(S.recordsOf({ v: 1 }), {}, "Firebase drops an empty records object, so an empty list reads back as {v:1}");
+  assert.throws(() => S.recordsOf({ v: 1, records: 5 }), /Unsupported/);
+  assert.throws(() => S.recordsOf({ v: 1, extra: {} }), /Unsupported/, "only a bare {v:1} counts as empty");
   assert.throws(() => S.recordsOf({ v: 2, records: {} }), /Unsupported/);
   assert.throws(() => S.recordsOf({ v: 1, records: { bad: { kind: "item", id: "x", fields: {} } } }), /Invalid/);
   const r = S.create(task("t1", "a"), "d", 1);

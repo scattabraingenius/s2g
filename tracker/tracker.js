@@ -17,7 +17,7 @@ const BUCKET_LABEL={q:'≤5 min',s:'10–15 min',l:'30+ min',none:'No estimate'}
 const PROJ_PALETTE=['#c084fc','#22d3ee','#fb923c','#a3e635','#f472b6','#60a5fa','#fcd34d','#34d399','#e879f9','#f87171'];
 const UNASSIGNED_COLOR='#d8b4fe';
 const ZONE_FALLBACK={hero:['#hero-step'],explore:['#explore-h'],results:['#res-h'],drawer:['#dr-h','#res-h']};
-const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','due','source','value','space','choices','answer'];
+const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','blocker','notes','comments','due','source','value','space','choices','answer'];
 /* Home / Work spaces. An item is Work only when space==='work'; everything else is Home. The chosen
    space is per device (where you are), not synced; the item's space is synced like any field. */
 const SPACE_KEY='s2g.tracker.space.v1.'+s2gOwner.scope;
@@ -81,6 +81,11 @@ function findByDataKey(key){
   for(let i=0;i<els.length;i++)if(els[i].dataset.k===key)return els[i];
   return null;
 }
+function autoGrow(el){if(!el||!el.scrollHeight)return;el.style.height='auto';el.style.height=el.scrollHeight+'px';}
+/* A drawer drawn while the board is still hidden (deep link before the owner gate opens) measures 0;
+   grow it once it gets a real size. Width changes (docked panel, resize) re-fit it too. */
+const growObs=typeof ResizeObserver==='function'?new ResizeObserver(es=>{for(const e of es){const el=e.target,w=Math.round(e.contentRect.width);if(el.isConnected&&w&&el.__gw!==w){el.__gw=w;autoGrow(el);}}}):null;
+function watchGrow(el){autoGrow(el);if(growObs)growObs.observe(el);}
 
 /* ---------- state ---------- */
 let S={space:'home',
@@ -115,7 +120,7 @@ function announce(msg){const l=$('#live');if(!l)return;l.textContent='';setTimeo
 function cloneItem(it){
   return {
     id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
-    project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
+    project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,comments:it.comments||'',due:it.due,
     source:it.source,value:it.value,space:normSpace(it.space),choices:it.choices||'',answer:it.answer||'',createdAt:it.createdAt,updatedAt:it.updatedAt,
     doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,isNew:!!it.isNew,
     editedLocally:!!it.editedLocally,
@@ -139,7 +144,7 @@ function buildStoragePayload(){
     seq:S.seq,
     items:S.items.map(it=>({
       id:it.id,title:it.title,next:it.next,why:it.why,owner:it.owner,state:it.state,
-      project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,due:it.due,
+      project:it.project,minutes:it.minutes,blocker:it.blocker,notes:it.notes,comments:it.comments||'',due:it.due,
       source:it.source,value:it.value,space:normSpace(it.space),choices:it.choices||'',answer:it.answer||'',createdAt:it.createdAt,updatedAt:it.updatedAt,
       doneAt:it.doneAt,doneOrder:it.doneOrder,prevState:it.prevState,
       editedLocally:!!it.editedLocally,localFields:it.localFields||[],log:it.log||[]
@@ -147,7 +152,7 @@ function buildStoragePayload(){
   };
 }
 let locked=true,lastBytes;
-const sync={store:null,applying:false,timer:0,waiting:false,note:''};
+const sync={store:null,notes:null,noteBase:new Map(),noteFallback:new Map(),applying:false,timer:0,waiting:false,note:''};
 function saveLocal(){
   if(locked||!s2gOwner.ok())return false;
   if(RESTRICTED_STARTUP){
@@ -283,6 +288,7 @@ function validatePayload(payload,opts){
     const owner=readOptStr(raw,'owner',80,errors,i);
     const blocker=readOptStr(raw,'blocker',200,errors,i);
     const notes=readOptStr(raw,'notes',2000,errors,i);
+    const comments=readOptStr(raw,'comments',4000,errors,i);
     const source=readOptStr(raw,'source',2048,errors,i);
     const space=readOptStr(raw,'space',10,errors,i);
     const choices=readOptStr(raw,'choices',800,errors,i);
@@ -292,7 +298,7 @@ function validatePayload(payload,opts){
     const item={
       id,title,
       next:next.val,why:why.val,owner:owner.val,state,
-      project:project.val,minutes,blocker:blocker.val,notes:notes.val,due,
+      project:project.val,minutes,blocker:blocker.val,notes:notes.val,comments:comments.val,due,
       source:source.val,value,space:normSpace(space.val),choices:choices.val,answer:answer.val,
       createdAt:typeof raw.createdAt==='string'&&raw.createdAt?raw.createdAt:nowISO,
       updatedAt:typeof raw.updatedAt==='string'&&raw.updatedAt?raw.updatedAt:nowISO,
@@ -306,7 +312,7 @@ function validatePayload(payload,opts){
     };
     const pmap={
       title:true,next:next.present,why:why.present,owner:owner.present,state:statePresent,
-      project:project.present,minutes:minutesPresent,blocker:blocker.present,notes:notes.present,
+      project:project.present,minutes:minutesPresent,blocker:blocker.present,notes:notes.present,comments:comments.present,
       due:duePresent,source:source.present,value:valuePresent,space:space.present,
       choices:choices.present,answer:answer.present
     };
@@ -437,7 +443,7 @@ function downloadBackup(){
 
 /* ---------- filters & search ---------- */
 function anyFilter(){const f=S.f;return !!(f.state.size||f.time.size||f.project.size||f.budget||f.due||f.q);}
-function hay(it){return (it.title+' '+it.next+' '+it.why+' '+it.project+' '+it.owner+' '+it.blocker+' '+it.notes+' '+it.source+' '+it.due).toLowerCase();}
+function hay(it){return (it.title+' '+it.next+' '+it.why+' '+it.project+' '+it.owner+' '+it.blocker+' '+it.notes+' '+(it.comments||'')+' '+it.source+' '+it.due).toLowerCase();}
 function match(it,skip){
   const f=S.f;
   if(skip!=='state'&&f.state.size&&!f.state.has(lane(it)))return false;
@@ -763,7 +769,7 @@ function capture(raw){
   const nowISO=new Date().toISOString();
   const id='t-'+Date.now().toString(36)+'-'+(++S.seq);
   const it={
-    id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',due:'',
+    id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',comments:'',due:'',
     source:'',value:null,space:S.space==='home'?'':S.space,choices:'',answer:'',createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
     isNew:true,editedLocally:true,localFields:S.space!=='home'?['title','state','space']:['title','state'],log:[]
   };
@@ -827,7 +833,7 @@ function commitField(el){
   const it=byId(el.dataset.id);if(!it)return false;
   const rollback=rollbackFields(it);
   const f=el.dataset.field;let v=el.value;
-  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',due:'important date',source:'source',value:'value',space:'profile'};
+  const names={title:'title',next:'first action',why:'why',owner:'owner',state:'readiness',project:'project',minutes:'minutes',blocker:'blocker',notes:'notes',comments:'Scatta comments',due:'important date',source:'source',value:'value',space:'profile'};
   if(f==='title'){v=v.replace(/\s+/g,' ').trim().slice(0,200);if(!v){el.value=it.title;return false;}}
   else if(f==='minutes'){
     const t=String(v).trim();
@@ -848,6 +854,7 @@ function commitField(el){
   else if(f==='state'){if(!VALID_STATES.includes(v))return false;}
   else if(f==='next'||f==='why'){v=v.trim().slice(0,300);}
   else if(f==='notes'){v=v.trim().slice(0,2000);}
+  else if(f==='comments'){v=v.trim().slice(0,4000);}
   else if(f==='blocker'){v=v.trim().slice(0,200);}
   else if(f==='owner'){v=v.trim().slice(0,80);}
   else if(f==='project'){v=v.trim().slice(0,60);}
@@ -917,6 +924,7 @@ function heroHTML(){
       '<h2 class="step" id="hero-step" tabindex="-1">'+esc(it.next||it.title)+'</h2>'+
       '<p class="task-title"><button type="button" class="linkish" data-act="open" data-id="'+esc(it.id)+'" data-k="hero-open">'+esc(it.title)+'</button><span>'+esc(est(it.minutes))+'</span>'+dueBadgeHTML(it.due)+'</p>'+
       (it.notes?'<p class="crumb"><span>Notes</span>'+esc(it.notes)+'</p>':'')+
+      (it.comments?'<p class="crumb"><span>Scatta Comments</span>'+esc(it.comments||'')+'</p>':'')+
       '<div class="timer"><b data-elapsed>'+fmt(ms)+'</b><span>elapsed</span>'+
       (it.minutes?'<span class="tbar" aria-hidden="true"><span data-elapsed-bar style="width:'+pct.toFixed(1)+'%"></span></span><span class="dim small">~'+it.minutes+' min est.</span>':'<span class="dim small">no time estimate</span>')+
       '<span class="dim small" data-elapsed-note></span></div>';
@@ -1180,7 +1188,8 @@ function drawerHTML(it){
         '<label class="fl">Value (optional)<input class="fi" type="number" step="1" data-field="value" data-id="'+esc(it.id)+'" data-k="fld-value" value="'+(it.value==null?'':esc(it.value))+'" placeholder="Blank = none"></label>'+
       '</div>'+
       '<label class="fl">Blocker / Waiting on<input class="fi" data-field="blocker" data-id="'+esc(it.id)+'" data-k="fld-blocker" value="'+esc(it.blocker)+'" maxlength="200" placeholder="What is blocking or being waited on" autocomplete="off"></label>'+
-      '<label class="fl">Notes<textarea class="fi" data-field="notes" data-id="'+esc(it.id)+'" data-k="fld-notes" rows="3" maxlength="2000" placeholder="Notes, links, or where you left off">'+esc(it.notes)+'</textarea></label>'+
+      '<label class="fl">Notes<textarea class="fi" data-field="notes" data-id="'+esc(it.id)+'" data-k="fld-notes" data-autogrow rows="3" maxlength="2000" placeholder="Notes, links, or where you left off">'+esc(it.notes)+'</textarea></label>'+
+      '<label class="fl scatta">Scatta Comments<textarea class="fi" data-field="comments" data-id="'+esc(it.id)+'" data-k="fld-comments" data-autogrow rows="3" maxlength="4000" placeholder="Scatta\'s comments for Hermes and agents">'+esc(it.comments||'')+'</textarea></label>'+
       '<div class="meta-box">'+
         '<div><b>Source:</b><span>'+esc(it.source||'Manual (local)')+'</span></div>'+
         '<div><b>ID:</b><code>'+esc(it.id)+'</code>'+(it.editedLocally?' · <span class="dim">locally edited</span>':'')+'</div>'+
@@ -1216,10 +1225,12 @@ function updateSyncUI(){
   const pill=$('#sync-pill'),txt=$('#sync-text');if(!pill||!txt)return;
   pill.className='save-pill';
   if(!sync.store){pill.classList.add('warn');txt.textContent=sync.note||'This browser only';pill.title='Cloud sync is not running. Changes stay in this browser.';return}
-  const st=sync.store.status(),wait=st.pending?' · '+st.pending+' waiting':'';
-  if(st.cloud==='synced'&&!st.pending){pill.classList.add('ok');txt.textContent='Synced · '+clockShort(st.lastSynced||Date.now());pill.title='Saved to your account. Other signed-in devices update automatically.'}
-  else if(st.cloud==='error'){pill.classList.add('err');txt.textContent='Sync error'+wait;pill.title=(st.error||'Cloud sync failed')+'. Changes are kept on this device and retried.'}
-  else if(st.cloud==='offline'){pill.classList.add('warn');txt.textContent='Offline'+wait;pill.title='Saved on this device. Sends when the connection returns.'}
+  const st=sync.store.status(),nt=sync.notes?sync.notes.status():null;
+  const pending=st.pending+(nt?nt.pending:0),wait=pending?' · '+pending+' waiting':'';
+  const cloud=(st.cloud==='error'||(nt&&nt.cloud==='error'))?'error':(st.cloud==='offline'||(nt&&nt.cloud==='offline'))?'offline':(st.cloud==='synced'&&(!nt||nt.cloud==='synced'))?'synced':'syncing';
+  if(cloud==='synced'&&!pending){const last=(st.lastSynced&&nt&&nt.lastSynced)?Math.min(st.lastSynced,nt.lastSynced):(st.lastSynced||(nt&&nt.lastSynced)||Date.now());pill.classList.add('ok');txt.textContent='Synced · '+clockShort(last);pill.title='Saved to your account. Other signed-in devices update automatically.'}
+  else if(cloud==='error'){const err=(st.cloud==='error'?st.error:'')||(nt&&nt.cloud==='error'?nt.error:'');pill.classList.add('err');txt.textContent='Sync error'+wait;pill.title=(err||'Cloud sync failed')+'. Changes are kept on this device and retried.'}
+  else if(cloud==='offline'){pill.classList.add('warn');txt.textContent='Offline'+wait;pill.title='Saved on this device. Sends when the connection returns.'}
   else{txt.textContent='Syncing…'+wait;pill.title='Sending and merging changes.'}
 }
 function focusFirst(sels,scroll){
@@ -1262,8 +1273,8 @@ function render(opts){
 
   if(!opts.skipDrawer){
     const d=$('#drawer'),it=S.drawerId&&byId(S.drawerId);
-    if(it){d.innerHTML=drawerHTML(it);d.hidden=false;$('#scrim').hidden=false;}
-    else{d.hidden=true;d.innerHTML='';$('#scrim').hidden=true;}
+    if(it){d.innerHTML=drawerHTML(it);d.hidden=false;$('#scrim').hidden=false;document.body.classList.add('drawer-open');if(growObs)growObs.disconnect();d.querySelectorAll('textarea[data-autogrow]').forEach(watchGrow);}
+    else{d.hidden=true;d.innerHTML='';$('#scrim').hidden=true;document.body.classList.remove('drawer-open');if(growObs)growObs.disconnect();}
   }
 
   const cb=$('#clear-btn'),ch=$('#clear-hint');
@@ -1410,6 +1421,7 @@ document.addEventListener('toggle',e=>{
   if(e.target.id==='data-menu'&&!e.target.open)S.clearArmed=false;
 },true);
 $('#search').addEventListener('input',e=>{S.f.q=e.target.value.trim().slice(0,80);S.flash='';render();});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.matches&&t.matches('textarea[data-autogrow]'))autoGrow(t);});
 
 function moveRow(d){
   const rows=[...document.querySelectorAll('#results-dyn .rmain')];if(!rows.length)return;
@@ -1471,7 +1483,7 @@ setInterval(()=>{
    item and one revision per field, so a change made on one device never overwrites a different change
    made on another, and nothing is lost offline. Cloud: planners/the-grind-scattabrain-2026/
    trackerSync/accounts/<uid>. The s2g.tracker.v1.* key stays as this browser's copy and backup source. */
-const SYNC_FIELDS=TRACKED_FIELDS.concat(['createdAt','updatedAt','doneAt','doneOrder','prevState','editedLocally','localFields','log']);
+const SYNC_FIELDS=TRACKED_FIELDS.filter(f=>f!=='comments').concat(['createdAt','updatedAt','doneAt','doneOrder','prevState','editedLocally','localFields','log']);
 const SEEDED_KEY='s2g.tracker.sync-seeded.v1.'+s2gOwner.scope;
 function toSync(it){
   const o={id:it.id};
@@ -1479,15 +1491,33 @@ function toSync(it){
   return o;
 }
 const syncBytes=list=>JSON.stringify(list.map(toSync));
+const noteBytes=list=>JSON.stringify(list.map(it=>[it.id,it.comments||'']));
 /* The store's live items as tracker items, keeping this browser's order and its device-only flags. */
 function fromStore(){
   const raw=sync.store.items().map(r=>{const o={...r};delete o.updated;delete o.created;return o});
   const v=validatePayload({format:STORAGE_FORMAT,items:raw},{allowOpen:false,allowBackup:true});
   if(!v.ok){sync.note='Cloud copy unreadable';return null}
   const old=new Map(S.items.map((it,i)=>[it.id,{it,i}]));
-  for(const it of v.items){const o=old.get(it.id);if(o)it.isNew=!!o.it.isNew}
+  const notes=new Map(sync.notes?sync.notes.mirror().map(r=>[r.id,typeof r.text==='string'?r.text.slice(0,4000):'']):[]);
+  sync.noteBase=notes;
+  const fallback=new Map();
+  for(const it of v.items){
+    const o=old.get(it.id);
+    if(o)it.isNew=!!o.it.isNew;
+    if(notes.has(it.id))it.comments=notes.get(it.id);
+    else{it.comments=o&&typeof o.it.comments==='string'?o.it.comments.slice(0,4000):'';fallback.set(it.id,it.comments);}
+  }
+  sync.noteFallback=fallback;
   return v.items.sort((a,b)=>{const x=old.get(a.id),y=old.get(b.id);
     if(x&&y)return x.i-y.i;if(x)return -1;if(y)return 1;return String(a.createdAt).localeCompare(String(b.createdAt))||(a.id<b.id?-1:1)});
+}
+/* Ready = this store is online and in step with the cloud right now (not just synced once): a cache lost while
+   offline must not let a local fallback copy count as the cloud's answer. */
+const notesReady=()=>{if(!sync.notes)return false;const st=sync.notes.status();return !!st.lastSynced&&st.cloud==='synced'};
+function flushLocalNotes(){
+  if(!notesReady())return;
+  const have=new Set(sync.notes.mirror().map(r=>r.id));
+  if(S.items.some(it=>it.comments&&!have.has(it.id)))setTimeout(syncCommit,0);
 }
 function syncCommit(){
   if(!sync.store||sync.applying||RESTRICTED_STARTUP)return;
@@ -1497,6 +1527,30 @@ function syncCommit(){
   const dead=new Set(sync.store.deleted().map(d=>d.id));
   for(const it of list)if(dead.has(it.id))sync.store.restore(it.id);
   sync.store.commitList(list);
+  if(sync.notes){
+    const existing=new Map(sync.notes.items().map(r=>[r.id,typeof r.text==='string'?r.text:'']));
+    const seen=new Set();
+    const noteList=[];
+    const pushed=[];
+    const seenAs=id=>sync.noteBase.has(id)?sync.noteBase.get(id):(sync.noteFallback.get(id)||'');
+    for(const it of S.items){
+      seen.add(it.id);
+      const text=it.comments||'';
+      if(existing.has(it.id)){
+        const changed=text!==seenAs(it.id);
+        noteList.push({id:it.id,text:changed?text:existing.get(it.id)});
+        if(changed)pushed.push([it.id,text]);
+      }else if(text!==seenAs(it.id)||(text&&notesReady())){
+        noteList.push({id:it.id,text});
+        pushed.push([it.id,text]);
+      }
+    }
+    for(const [id,text] of existing)if(!seen.has(id))noteList.push({id,text});
+    for(const [id,text] of pushed)sync.noteBase.set(id,text);
+    const deadNotes=new Set(sync.notes.deleted().map(d=>d.id));
+    for(const n of noteList)if(deadNotes.has(n.id))sync.notes.restore(n.id);
+    sync.notes.commitList(noteList);
+  }
 }
 function applyRemote(){
   sync.timer=0;
@@ -1506,13 +1560,14 @@ function applyRemote(){
   sync.waiting=false;
   const next=fromStore();
   if(!next){updateSyncUI();return}
-  if(syncBytes(next)===syncBytes(S.items)){updateSyncUI();return}
+  if(syncBytes(next)===syncBytes(S.items)&&noteBytes(next)===noteBytes(S.items)){updateSyncUI();flushLocalNotes();return}
   S.items=next;
   for(const it of next)if(typeof it.doneOrder==='number'&&it.doneOrder>S.seq)S.seq=it.doneOrder;
   if(S.drawerId&&!byId(S.drawerId)){S.drawerId=null;setHash('')}
   if(S.focus&&!byId(S.focus.id))S.focus=null;
   if(S.pinned&&!byId(S.pinned))S.pinned=null;
   sync.applying=true;try{saveLocal()}finally{sync.applying=false}
+  flushLocalNotes();
   render();
 }
 const scheduleRemote=()=>{if(!sync.timer)sync.timer=setTimeout(applyRemote,30)};
@@ -1522,21 +1577,26 @@ function startSync(){
   if(!window.ListStore||!window.ListSync||!fb||typeof fb.database!=='function'){sync.note='Sync unavailable · this browser only';return}
   let db;try{db=fb.database()}catch(e){sync.note='Sync unavailable · this browser only';return}
   sync.store=ListStore.create({list:'tracker',label:'Tracker',groups:[['state','doneAt','doneOrder','prevState']]});
+  sync.notes=ListStore.create({list:'trackerComments',label:'Tracker comments'});
   /* First signed-in visit in this browser: its board joins the shared one. Union only: an item deleted
      elsewhere is never brought back, and any newer cloud edit wins over this copy. */
   let seeded=null;try{seeded=localStorage.getItem(SEEDED_KEY)}catch(e){}
   if(seeded!=='1'){
     if(S.items.length)sync.store.importLegacy(S.items.map(toSync),{file:true});
+    const seedNotes=S.items.filter(i=>i.comments).map(i=>({id:i.id,text:i.comments}));
+    if(sync.notes&&seedNotes.length)sync.notes.importLegacy(seedNotes,{file:true});
     try{localStorage.setItem(SEEDED_KEY,'1')}catch(e){}
   }
   const first=fromStore();
   if(first){S.items=first;sync.applying=true;try{saveLocal()}finally{sync.applying=false}}
   sync.store.subscribe(scheduleRemote);
+  if(sync.notes)sync.notes.subscribe(scheduleRemote);
   sync.store.attach(db.ref(ListSync.pathFor('tracker')+s2gOwner.uid));
-  try{db.ref('.info/connected').on('value',s=>{if(sync.store)sync.store.setOffline(s.val()!==true)})}catch(e){}
+  if(sync.notes)sync.notes.attach(db.ref(ListSync.pathFor('trackerComments')+s2gOwner.uid));
+  try{db.ref('.info/connected').on('value',s=>{const off=s.val()!==true;if(sync.store)sync.store.setOffline(off);if(sync.notes)sync.notes.setOffline(off)})}catch(e){}
   document.addEventListener('focusout',()=>{if(sync.waiting)setTimeout(()=>{if(sync.waiting)applyRemote()},0)});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sync.store)sync.store.sync()});
-  addEventListener('online',()=>{if(sync.store)sync.store.sync()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(sync.store)sync.store.sync();if(sync.notes)sync.notes.sync()}});
+  addEventListener('online',()=>{if(sync.store)sync.store.sync();if(sync.notes)sync.notes.sync()});
 }
 
 /* ---------- app bar: clock, date, profiles ---------- */
