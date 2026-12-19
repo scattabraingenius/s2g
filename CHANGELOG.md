@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-19 | Desk archive sync | Switchboard (GPT) and Cold Read (migration test scenario)
+
+- Clear, bulk Clear, retired takes and History Restore use independent archive flags on the existing account path. Old browsers contribute only known hidden song/take IDs at seed priority, even when ratings already synced. Preserve the original IDs locally before importing. A newer Restore wins. No Suno edits or rules changes. History sits above the phone navbar. Mobile Suno links shipped in PR #53.
+- Desk browser 13 passed with simulated accounts (including 390px Restore, offline bulk, Undo/Redo, old profiles, scores preserved). Desk/List unit 29 passed, optional export skipped; Studio board/build, PWA and app bar passed. Legacy Python fixture still times out at owner-open as on prior base. Signed-out Desk accounts read denied. No user exports supplied. Rollback: revert merge to 88b6800; previous code ignores archive records. Live i7 and phone confirmation pending.
+
 ## 2026-12-19 | Studio Desk mobile Suno links | Switchboard + Cold Read (Helium Low draft)
 
 - Songs, Workbench and A/B use the selected Suno song on mobile, with Android Chrome intent and HTTPS fallback. Desktop popup unchanged. Updated loader and offline cache. Local only, not deployed; needs phone check after approval.

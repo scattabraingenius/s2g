@@ -62,6 +62,14 @@ const blank = (extra = {}) => ({ version: 1, weights: [30, 30, 20, 20], ratings:
   albumNames: ["Classic picks · local copy", "Shortlist", "Alternates"], mode: "all", sort: "order", albums: [[], [], []], album: 0, targets: [], song: null, lyric: null, last: null, pair: ["t1", "t2"], ...extra });
 const rating = (d, id) => (new Map(d.ratings)).get(id);
 
+test('archive values are validated, Restore is explicit and backup merge ignores archive',()=>{
+  const active=DeskSync.itemsOf(blank()), hidden=DeskSync.itemsOf(blank({retired:['s1','t1']}));
+  assert.deepEqual(DeskSync.changes(hidden,active),{'archive:s1':{hidden:false},'archive:t1':{hidden:false}});
+  assert.deepEqual(DeskSync.additive(DeskSync.changes(active,hidden)),{});
+  assert.deepEqual(DeskSync.additive(DeskSync.changes(hidden,active)),{});
+  assert.deepEqual(DeskSync.apply([{id:'archive:bogus',hidden:true},{id:'archive:s1',hidden:'true'}],blank(),ctx).retired,[]);
+});
+
 test("a device with nothing never blanks another device's scores", async () => {
   const db = cloud();
   const A = device(db, blank({ ratings: [["tA", [90, 80, null, 70]]] }));

@@ -11,6 +11,7 @@
    Items (one revision per field, so two devices editing different fields both keep their change):
      take:<takeId>          writing, delivery, hook, production (0-100), note (edited take note)
      settings               weights; labels + inkOrder + extraIds (one group, always written together)
+     archive:<id>           hidden (true = cleared song/retired take; false = explicit restore)
      target:<songId>        take (the selected take of a song)
      album:<name lowercase> name + pos (one group), gone (true once deleted)
      pick:<album>|<songId>  in (true = on the album, false = taken off)
@@ -49,6 +50,7 @@
   function itemsOf(d) {
     const out = {};
     const put = (id, field, value) => { (out[id] = out[id] || {})[field] = value; };
+    for (const id of d.retired || []) put("archive:" + id, "hidden", true);
     for (const [id, a] of d.ratings || []) SCORES.forEach((k, i) => { if (a[i] !== null && a[i] !== undefined) put("take:" + id, k, a[i]); });
     for (const [id, note] of d.notes || []) if (typeof note === "string") put("take:" + id, "note", note);
     if (validWeights(d.weights)) put("settings", "weights", d.weights.slice());
@@ -72,6 +74,7 @@
         if (own(b, f)) { if (!own(a, f) || !same(a[f], b[f])) diff[f] = b[f]; continue; }
         if (id.startsWith("album:")) { if (f === "gone") diff.gone = true; }
         else if (id.startsWith("pick:")) { if (f === "in") diff.in = false; }
+        else if (id.startsWith("archive:") && f === "hidden") diff.hidden = false;
         else diff[f] = null;
       }
       if (Object.keys(diff).length) out[id] = diff;
@@ -84,6 +87,7 @@
   function additive(ch) {
     const out = {};
     for (const [id, fields] of Object.entries(ch || {})) {
+      if (id.startsWith("archive:")) continue; // Backups never change the live archive.
       const keep = {};
       for (const [f, v] of Object.entries(fields)) if (v !== null && !(f === "gone" && v === true) && !(f === "in" && v === false)) keep[f] = v;
       if (Object.keys(keep).length) out[id] = keep;
@@ -160,6 +164,14 @@
   function apply(items, d, ctx) {
     const out = JSON.parse(JSON.stringify(d));
     const byId = new Map((items || []).map(i => [i.id, i]));
+    const retired = new Set(d.retired || []);
+    for (const it of byId.values()) {
+      if (!it.id.startsWith("archive:") || typeof it.hidden !== "boolean") continue;
+      const id = it.id.slice(8);
+      if (!ctx.isSong(id) && !ctx.isTake(id)) continue;
+      if (it.hidden) retired.add(id); else retired.delete(id);
+    }
+    out.retired = [...retired];
     const ratings = [], notes = [];
     for (const it of byId.values()) {
       if (!it.id.startsWith("take:")) continue;
