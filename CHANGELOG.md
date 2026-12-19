@@ -1,8 +1,17 @@
 # Changelog
 
+## 2026-12-19 | Roster: Import JSON respects allowed Minds | Switchboard (Opus 5.5)
+
+Follow-up to PR #49 review note 1.
+
+- **`roster/roster.js`, `roster/roster-model.js`:** Import JSON now applies the dropdown's rule. Each imported seat's `activeModel` must belong to one of that seat's allowed Minds (imported Minds, or the current ones if the file has none). Otherwise the seat keeps its current model and the toast names it ("kept current model for Cue (Mind not allowed)"). New `modelFitsMinds()` helper. The check is on the import path only, so editing Mind rules never silently swaps a live model.
+- Bumped `roster-model.js` / `roster.js` to `?v=20261219-roster2` (`dash/index.html`, `sync/owner-board.js`, `service-worker.js`); cache refreshed to `scattabrain-unified-shell-v5-e84cb43deb1b`.
+
+Verified (macOS, Google Chrome, fake Firebase): node unit tests 79/79 (new `modelFitsMinds` test); `roster-browser` 12/12 (new import check fails on the pre-fix `roster.js` and passes on the fix); `appbar` 11/11; `dashboard-rebuild` 8/8; `tracker-spaces`, `tracker-sync`, `desk-sync` 9/9 each; `unified-pwa` PASS; `dashboard-up-next.browser.py` PASS; `sync-roster.test.py` 4/4; `git diff --check` clean.
+
 ## 2026-12-19 | Roster page & Dashboard On deck card | Antigravity
 
-Branch `roster/page-and-dash-card` (PR for review; not merged or deployed).
+Branch `roster/page-and-dash-card`. **Merged 2026-12-19 as `fa4ea9a` (PR #49) and deployed.** Switchboard's Mac review on head `cdc1a20` passed every suite, including `unified-pwa.test.cjs` on macOS Chrome. GitHub Pages build `fa4ea9a` is `built`, and 10 changed files (roster/*, dash/index.html, dash/roster-card.js, dash/dashboard.js, shared/appbar.js, service-worker.js, sync/owner-board.js) are HTTP 200 and byte-identical to the merge commit.
 
 - **New `/roster/` page (`roster/roster-model.js`, `roster/index.html`, `roster/roster.css`, `roster/roster.js`):** Owner-gated (`sync/owner-board.js`, `data-board="roster"`, matching Tracker CSP and dark-purple Runway theme) with Scatta hero, four color-coded rooms (**The Lab** blue, **The Booth** purple, **Research Desk** green, **Guest** amber), and **Roadies** helper bar. Seeded from `Lower Education Roster 2026-12-19.ods` with the Cue=`A` / MisChief=`O` Mind swap fixed and no private local paths.
 - **Model switching & rules:** Dropdowns strictly enforce each seat's allowed Mind (`A` / `O` / `G` / `Custom`), grouping seat-level/recommended options above same-Mind step-downs, with an explicit **Change** button, Undo toast, inline mid-round confirmation guard on writers (**Cue**, **MisChief**), **On Dash** switches (defaults exclude Scatta, Radar, Unc, Roadies), **Edit rules** mode (Level, Minds, Status, `+ Add model`), filter pills (`Active`, `On Dash`, `Benched`, `All`), search, and tabbed reference panels (`Model Levels`, `Rooms`, `Change Log`, `Open Items`). Tombstoned records are restored automatically before upserts and Undo.

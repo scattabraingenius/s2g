@@ -22,6 +22,15 @@ test("Baseline has 15 seats with Cue=A and MisChief=O Mind fix", () => {
   assert.equal(scatta.onDash, false);
 });
 
+test("modelFitsMinds vets imported models against allowed Minds", () => {
+  assert.equal(M.modelFitsMinds("Opus 5.5", ["A"], M.MODEL_CATALOG), true);
+  assert.equal(M.modelFitsMinds("GPT Astra 6.3", ["A"], M.MODEL_CATALOG), false);
+  assert.equal(M.modelFitsMinds("Gemini Neon", ["A", "O", "G"], M.MODEL_CATALOG), true);
+  assert.equal(M.modelFitsMinds("Mystery Model", ["A"], M.MODEL_CATALOG), false);
+  assert.equal(M.modelFitsMinds("Mystery Model", ["Custom"], M.MODEL_CATALOG), true);
+  assert.equal(M.modelFitsMinds("", ["A"], M.MODEL_CATALOG), false);
+});
+
 test("eligibleModels enforces allowed Mind strictly and groups primary vs step-down", () => {
   const cue = M.DEFAULT_SEATS.find(s => s.id === "cue");
   const cueElig = M.eligibleModels(cue, M.MODEL_CATALOG);

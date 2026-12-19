@@ -33,7 +33,7 @@
     const files = kind === 'desk'
       ? ['../../lyrics/songs.js','../../audio/tracks.js','../catalog.js','../model.js','../../lyrics/review-tools.js','../stores.js','catalog-bridge.js','sessions.js','desk.js']
       : kind === 'roster'
-        ? ['roster-model.js?v=20261219-roster1','roster.js?v=20261219-roster1']
+        ? ['roster-model.js?v=20261219-roster2','roster.js?v=20261219-roster2']
         : ['tracker.js'];
     const ok = () => serial===id && auth.currentUser?.uid===user.uid;
     active = true;

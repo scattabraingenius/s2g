@@ -164,6 +164,17 @@ async function openContext(browser, fb, user, width = 1440) {
     assert.match(await A.textContent("#seat-switchboard .active-val"), /GPT Sol 6\.2/);
     ok("Reset to Dec 19 defaults works and subsequent edits still persist cleanly");
 
+    // 10b. Import JSON keeps the seat's allowed Minds: a GPT model on Cue (Mind A) is refused, a valid one applies
+    const badImport = { format: "s2g-roster-on-deck-v1", models: [], recentChanges: [], allSeats: [
+      { id: "cue", activeModel: "GPT Astra 6.3", minds: ["A"], onDash: true, level: 5, status: "Active" },
+      { id: "receipts", activeModel: "Sonnet 5.5", minds: ["A"], onDash: true, level: 4, status: "Active" }
+    ] };
+    await A.setInputFiles("#import-file", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(badImport)) });
+    await waitFor(async () => /Sonnet 5\.5/.test(await A.textContent("#seat-receipts .active-val")), 5000, "valid import applied");
+    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.5/, "import must not put a GPT model on Cue");
+    assert.match(await A.textContent("body"), /kept current model for Cue \(Mind not allowed\)/);
+    ok("Import JSON refuses models outside a seat's allowed Minds and applies valid ones");
+
     // 11. Responsive layout: zero horizontal overflow at 1920, 1440, 768, 390px
     for (const w of [1920, 1440, 768, 390]) {
       await A.setViewportSize({ width: w, height: 900 });
