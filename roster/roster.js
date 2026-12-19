@@ -593,11 +593,20 @@
           }
         }
         const defaultIds = new Set(M.DEFAULT_SEATS.map(s => s.id));
+        const live = stateNow();
+        const catalog = live.models.concat(updates.map(u => ({ ...u, id: u.id.slice(6) })));
+        const skipped = [];
         for (const s of data.allSeats) {
           if (!s || !defaultIds.has(s.id)) continue;
+          const current = live.seats.find(x => x.id === s.id);
+          const importedMinds = M.normalizeMinds(Array.isArray(s.minds) ? s.minds : []);
+          const minds = importedMinds && importedMinds.length ? importedMinds : (current ? current.minds : []);
+          /* Same rule as the dropdown: a seat may only run a model from one of its allowed Minds. */
+          const fits = typeof s.activeModel === "string" && s.activeModel.trim() && M.modelFitsMinds(s.activeModel, minds, catalog);
+          if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
           updates.push({
             id: `seat:${s.id}`,
-            activeModel: s.activeModel,
+            activeModel: fits ? s.activeModel : (current ? current.activeModel : ""),
             onDash: !!s.onDash,
             level: s.level ?? null,
             minds: JSON.stringify(Array.isArray(s.minds) ? s.minds : []),
@@ -623,7 +632,7 @@
         upsertRecords(updates);
         const menu = $("data-menu");
         if (menu) menu.open = false;
-        showToast(`Imported ${data.allSeats.length} roster seats`);
+        showToast(`Imported ${data.allSeats.length} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : ""));
       } catch {
         showToast("Could not read JSON file.");
       }

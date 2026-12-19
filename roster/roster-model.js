@@ -359,6 +359,13 @@
     return { primary, stepDown, all: primary.concat(stepDown) };
   }
 
+  /* True when a model's Mind is one of the seat's allowed Minds (used to vet imported seats). */
+  function modelFitsMinds(modelName, minds, catalog) {
+    const allowed = Array.isArray(minds) ? minds : [];
+    const m = modelByName(modelName, catalog);
+    return !!(m && allowed.includes(m.mind));
+  }
+
   function normalizeMinds(minds) {
     if (!Array.isArray(minds)) return null;
     const seen = new Set();
@@ -568,6 +575,7 @@
     canonicalModelName,
     modelByName,
     eligibleModels,
+    modelFitsMinds,
     normalizeMinds,
     mergeState,
     selectOnDash,
