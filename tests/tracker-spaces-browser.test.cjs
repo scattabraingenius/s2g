@@ -103,6 +103,7 @@ async function key(p, k) { await p.keyboard.press("Escape"); await p.evaluate(()
     assert.ok(!(await rows(A)).includes("a1"), "moved item leaves ALL CAPS");
     await waitFor(async () => (await stored(B)).some(([t, s]) => t === "Hermes config" && s === "studio"), 6000, "profile move synced");
     ok("moving an item to another profile in its drawer syncs");
+    await A.click('[data-k="dr-close"]').catch(() => {});
 
     await A.reload(); await A.waitForSelector("html.owner-open", { state: "attached" });
     assert.equal(await view(A), "allcaps");
