@@ -347,7 +347,7 @@ function benchPanel(){const t=focusTake(),ts=takes(current);$('benchCount').text
  for(const [id,d] of [['prevTake',-1],['nextTake',1]]){$(id).disabled=!queue().length;$(id).onclick=()=>{const x=step(queue(),t,d);if(!x)return;const s=owner.get(x.id);select(s,x);reveal(s)}}
  $('takeNote').value=t.note??'';$('takeNote').oninput=e=>{t.note=e.target.value;saveEdit(t)};
  $('songNote').textContent=current.note||'';
- $('directSuno').onclick=()=>{window.open('https://suno.com/song/'+encodeURIComponent(t.stem),'_blank','noopener,noreferrer')};$('audition').onclick=e=>openSuno(t,e.currentTarget);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
+ $('directSuno').onclick=()=>{if(mobileSuno(t.stem))return;window.open('https://suno.com/song/'+encodeURIComponent(t.stem),'_blank','noopener,noreferrer')};$('audition').onclick=e=>openSuno(t,e.currentTarget);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
 function syncBench(skip){const t=focusTake();if(!t||!$('meters'))return;$('rated').textContent=`${t.label} · ${runtime(t.duration)} · ${rate(t)} · ${source(t)} · ${t.createdAt?.slice(0,10)||"Undated"}`;
  all('.scaleRow',$('meters')).forEach((r,i)=>{const n=t[keys[i]],slider=r.querySelector('.meter'),num=r.querySelector('.num');r.classList.toggle('missing',n===null);if(num!==skip)num.value=n??'';if(slider!==skip)slider.value=n??0;slider.style.setProperty('--pct',(n??0)+'%');slider.style.setProperty('--rail',i?'var(--ice)':tone(n));num.style.setProperty('--c',tone(n));slider.setAttribute('aria-valuetext',n===null?'Blank':String(n))})}
 $('benchBody').addEventListener('focusin',e=>{if(e.target.matches('.num'))e.target.select()});
@@ -532,8 +532,22 @@ $('past').onclick=()=>{$('history').hidden=!$('history').hidden;historyPanel()};
 // Only Suno knows whether playback started. Never mark a take heard on launch.
 let sunoWindow=null;
 window.addEventListener('pagehide',()=>{if(sunoWindow&&!sunoWindow.closed)sunoWindow.close()});
+// Launch during the tap: a popup or delayed redirect can lose app-link handling.
+function mobileSuno(stem){
+ const ua=navigator.userAgent,android=/Android/i.test(ua);
+ if(!android&&!/iPhone|iPad|iPod/i.test(ua)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))return false;
+ const id=encodeURIComponent(stem),song=`https://suno.com/song/${id}`;
+ const link=document.createElement('a');
+ link.href=android&&/Chrome\//.test(ua)&&!ua.includes('; wv)')
+  ? `intent://suno.com/song/${id}#Intent;scheme=https;package=com.suno.android;S.browser_fallback_url=${encodeURIComponent(song)};end`
+  : song;
+ link.rel='noopener noreferrer';
+ document.body.appendChild(link);link.click();link.remove();
+ return true;
+}
 function openSuno(t,button){
  if(!available(t))return;
+ if(mobileSuno(t.stem))return;
  const url='https://suno.com/embed/'+encodeURIComponent(t.stem);
  const r=button.getBoundingClientRect();
  const left=Math.round(window.screenX+r.left-35),top=Math.round(window.screenY+window.outerHeight-window.innerHeight+r.top-70);

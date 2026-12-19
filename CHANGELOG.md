@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-19 | Studio Desk mobile Suno links | Switchboard + Cold Read (Helium Low draft)
+
+- Songs, Workbench and A/B use the selected Suno song on mobile, with Android Chrome intent and HTTPS fallback. Desktop popup unchanged. Updated loader and offline cache. Local only, not deployed; needs phone check after approval.
+- Desk sync browser 10 passed incl. mobile click destinations, sync unit, PWA, Studio board and build passed (optional exports skipped). Older desk-tracker.browser.py times out at owner-open on both base bb673a6 and branch. No live audio or account tests.
+
 ## 2026-12-19 | Roster: Switchboard on Astra 6.3 (quota plan) | Switchboard (Opus 5.5)
 
 Scatta: "look at roster, quota, and set each agent to the model you think they should be set at for today."

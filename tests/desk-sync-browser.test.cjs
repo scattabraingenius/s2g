@@ -72,6 +72,32 @@ async function rate(page, take, values) {
   try {
     let fb = createBackend();
     const A = await device(browser, fb, server.url); pages.push(A.page);
+    const mobile = await device(browser, createBackend(), server.url);
+    const p = mobile.page;
+    await p.evaluate(() => {
+      window.launches=[];
+      document.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();launches.push(a.href)}},true);
+      pair=[focusTake(),Array.from(byTake.values()).find(t=>available(t)&&t!==focusTake())];duelPanel();
+    });
+    for (const ua of ['Android Chrome/130','iPhone Safari','Android Firefox/130']) {
+      await p.evaluate(ua=>Object.defineProperty(navigator,'userAgent',{value:ua,configurable:true}),ua);
+      for (const sel of ['.song.current .play','#audition','#directSuno','[data-switch="0"]','[data-switch="1"]']) {
+        const id = await p.evaluate(sel=>(sel.includes('switch')?pair[+document.querySelector(sel).dataset.switch]:focusTake()).stem,sel);
+        await p.locator(sel).click({timeout:3500});
+        const song='https://suno.com/song/'+id;
+        const expected=ua.includes('Chrome')?`intent://suno.com/song/${id}#Intent;scheme=https;package=com.suno.android;S.browser_fallback_url=${encodeURIComponent(song)};end`:song;
+        assert.deepEqual(await p.evaluate(()=>launches.splice(0)),[expected],sel);
+        assert.equal(mobile.ctx.pages().length,1);
+      }
+    }
+    for(const width of [390,1440]){
+      await p.setViewportSize({width,height:900});await p.evaluate(()=>view('bench'));
+      await p.locator('#audition').waitFor({state:'visible'});
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.SUNO_SHOT)await p.locator('#audition').screenshot({path:process.env.SUNO_SHOT+width+'.png'});
+    }
+    assert.deepEqual(p.__errors,[]);await mobile.ctx.close();
+    ok('Suno mobile links: exact song, Android package and fallback, no popups');
     const take = await A.page.evaluate(() => focusTake().id);
     await rate(A.page, take, [91, 92, 93, 94]);
     await same(() => scoresOf(A.page, take), [91, 92, 93, 94], "A rated");
