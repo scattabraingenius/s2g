@@ -228,7 +228,7 @@ section.big .body:not(#songsBody){width:100%;max-width:850px;align-self:center}
 #fast button{min-width:62px;padding:7px}
 #fast button:first-child{color:var(--ice)}
 #fast button:last-child{color:var(--warm)}
-#history{position:fixed;right:10px;top:56px;bottom:84px;background:#1b1430;box-shadow:0 10px 60px #000b;border:1px solid #54436f;border-radius:10px;padding:12px;overflow:auto;width:min(410px,calc(100vw - 20px));z-index:9}
+#history{position:fixed;right:10px;top:56px;bottom:84px;background:#1b1430;box-shadow:0 10px 60px #000b;border:1px solid #54436f;border-radius:10px;padding:12px;overflow:auto;width:min(410px,calc(100vw - 20px));z-index:40}
 #history h2{margin:0;font-size:16px}
 .record{padding:10px 0;border-bottom:1px solid var(--edge)}
 #toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:12;background:#2b2142;border:1px solid #71618e;padding:8px 12px;border-radius:8px;box-shadow:0 4px 15px #0007;pointer-events:none;max-width:94vw;font-size:12px}
@@ -562,7 +562,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <aside id="history" hidden></aside><div id="toast" role="status" hidden></div>
 
 <dialog id="library" aria-label="All Studio records"><div class="row spread"><h2>Studio library</h2><button id="closeLibrary">Close</button></div>
-<p id="tally"></p><p class="hint">Reads Classic data saved in this browser. The first Desk change to a lyric version keeps a separate copy of its marks. New edits stay on this device. Use Classic for synced changes, sessions, album order and other original fields. <a href="../">Open Classic</a> · <a href="../../tracker/">Tracker</a> · <a href="../../dash/">Dashboard</a></p>
+<p id="tally"></p><p class="hint">Reads Classic data saved in this browser. The first Desk change to a lyric version keeps a separate copy of its marks. Cleared songs and retired takes sync across your devices. Restore them in History. Lyric marks and retired lyric versions stay here. Use Classic for synced changes, sessions, album order and other original fields. <a href="../">Open Classic</a> · <a href="../../tracker/">Tracker</a> · <a href="../../dash/">Dashboard</a></p>
 <div class="libControls"><input type="search" placeholder="Title or take" aria-label="Search entire library" id="findRecord"><select id="libKind" aria-label="Library scope"><option value="all">All records</option><option value="with">With takes</option><option value="lyrics">Lyrics only</option><option value="legacy">Unlinked Classic audio</option><option value="other">Other catalog entries</option></select><span id="found"></span></div>
 <div id="recordList"></div></dialog>
 
@@ -573,6 +573,6 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="../../sync/list-sync.js?v=20261109-tasks2"></script>
 <script src="../../sync/list-store.js?v=20261109-tasks2"></script>
-<script src="desk-sync.js?v=20261214-desksync1"></script>
+<script src="desk-sync.js?v=20261219-archive1"></script>
 <script src="../../sync/owner-board.js" data-board="desk"></script>
 </body></html>

@@ -141,6 +141,48 @@ async function rate(page, take, values) {
     const C = await device(browser, fb, server.url); pages.push(C.page);
     await same(() => scoresOf(C.page, take), [60, 70, null, 94], "C gets all");
     ok("a brand-new third device gets the merged desk");
+    const [sid,other,third]=await A.page.evaluate(()=>[current.id,...results.filter(x=>x!==current).slice(0,2).map(x=>x.id)]);
+    const history=(page,ids)=>same(async()=>(await snap(page)).retired.sort(),ids.slice().sort(),'archive on peer');
+    await A.page.locator('.song.current .clear').click();
+    await history(B.page,[sid]);
+    assert.equal(await B.page.evaluate(id=>results.some(x=>x.id===id),sid),false);
+    await B.page.setViewportSize({width:390,height:860});
+    await B.page.locator('#past').click({timeout:3000});
+    await B.page.locator(`[data-restore="${sid}"]`).click();
+    await history(A.page,[]);
+    await B.page.locator('#closeHistory').click();
+    await B.page.setViewportSize({width:1440,height:900});
+    await open(A.page);await history(A.page,[]);
+    assert.deepEqual(await scoresOf(A.page,take),[60,70,null,94]);
+    ok('Clear and History Restore across devices and reload keep ratings');
+    await A.page.evaluate(()=>window.__fake.setOnline(false));
+    for(const id of [other,third])await A.page.locator(`[data-row="${id}"] .check`).check();
+    await A.page.locator('#bulk').click();await history(A.page,[other,third]);
+    await A.page.evaluate(()=>window.__fake.setOnline(true));await history(B.page,[other,third]);
+    await A.page.locator('#undo').click();await history(B.page,[]);
+    await A.page.locator('#redo').click();await history(B.page,[other,third]);
+    const tid=await B.page.evaluate(()=>focusTake().id);
+    await B.page.locator('#retireTake').click();await history(A.page,[other,third,tid]);
+    await A.page.evaluate(ids=>{restore(ids);persist()},[other,third,tid]);await history(B.page,[]);
+    ok('offline bulk Clear, Undo, Redo, Retire and Restore');
+    // Simulate two browsers already using v1 sync before archive support.
+    const oldDevice=async(ids)=>{
+      const x=await device(browser,fb,server.url);pages.push(x.page);
+      await same(()=>scoresOf(x.page,take),[60,70,null,94],'old browser ready');
+      await x.page.evaluate(ids=>{
+        const d=JSON.parse(snapshot());d.retired=ids;
+        localStorage.setItem(storageKey,JSON.stringify(d));
+        localStorage.removeItem(syncBaseKey+'.archive-v1');
+      },ids);
+      await open(x.page);return x.page;
+    };
+    const fresh=await A.page.evaluate(ids=>results.filter(s=>!ids.includes(s.id)).slice(0,2).map(s=>s.id),[sid,other,third]);
+    const first=await oldDevice([fresh[0],sid]);await history(A.page,[fresh[0]]);
+    const second=await oldDevice([fresh[1],fresh[0]]);await history(A.page,fresh);
+    await history(first,fresh);await history(second,fresh);
+    await first.evaluate(ids=>{restore(ids);persist()},fresh);await history(A.page,[]);
+    await history(second,[]);assert.deepEqual(await scoresOf(second,take),[60,70,null,94]);
+    ok('pre-upgrade local history merges without resurrecting restored songs or changing scores');
 
     /* The database refuses (live rules not as the repo record says, or another account): Desk keeps working on this device. */
     {

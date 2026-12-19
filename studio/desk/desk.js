@@ -527,7 +527,7 @@ function undoStep(){const c=changes.pop();if(!c)return say('Nothing to undo');c.
 function redoStep(){const c=redos.pop();if(!c)return say('Nothing to redo');c.ids=c.all.slice();c.redo();changes.push(c);undoUI();historyPanel();say('Redid '+c.label)}
 $('undo').onclick=undoStep;$('redo').onclick=redoStep;
 function historyPanel(){$('past').textContent='History '+retired.size;if($('history').hidden)return;
- $('history').innerHTML=`<div class="row spread"><h2>Session history</h2><button id="closeHistory">Close</button></div><p class="tag">Cleared & retired · ${retired.size}</p>${[...retired].reverse().map(([id,{kind,item}])=>`<div class="record row"><div class="grow"><b>${esc(kind==='song'?item.title:owner.get(id).title+' · '+item.label)}</b><div class="dim">${kind==='song'?'Song · '+(albums.filter((a,i)=>membership[i].has(id)).map(esc).join(', ')||'No album'):kind+(alive(owner.get(id))?'':' · song also cleared')}</div></div><button data-restore="${id}">Restore</button></div>`).join('')||'<small>Nothing off the board.</small>'}<p class="tag">Recent takes</p><div class="row wrap">${trail.filter(available).map(t=>`<button data-jump="${t.id}">${esc(slotName(t))}</button>`).join('')||'<small>Inspect or score a take to start a trail.</small>'}</div><p class="dim">Undo and recent takes last until reload.</p><p class="tag">Undo history</p><ol>${changes.slice(-20).reverse().map(c=>'<li>'+esc(c.label)+'</li>').join('')}</ol>`}
+ $('history').innerHTML=`<div class="row spread"><h2>History</h2><button id="closeHistory">Close</button></div><p class="tag">Cleared & retired · ${retired.size}</p>${[...retired].reverse().map(([id,{kind,item}])=>`<div class="record row"><div class="grow"><b>${esc(kind==='song'?item.title:owner.get(id).title+' · '+item.label)}</b><div class="dim">${kind==='song'?'Song · '+(albums.filter((a,i)=>membership[i].has(id)).map(esc).join(', ')||'No album'):kind+(alive(owner.get(id))?'':' · song also cleared')}</div></div><button data-restore="${id}">Restore</button></div>`).join('')||'<small>Nothing off the board.</small>'}<p class="tag">Recent takes</p><div class="row wrap">${trail.filter(available).map(t=>`<button data-jump="${t.id}">${esc(slotName(t))}</button>`).join('')||'<small>Inspect or score a take to start a trail.</small>'}</div><p class="dim">Undo and recent takes last until reload.</p><p class="tag">Undo history</p><ol>${changes.slice(-20).reverse().map(c=>'<li>'+esc(c.label)+'</li>').join('')}</ol>`}
 $('past').onclick=()=>{$('history').hidden=!$('history').hidden;historyPanel()};$('history').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='closeHistory')$('history').hidden=true;if(b.dataset.restore)restore([b.dataset.restore]);if(b.dataset.jump)locate(byTake.get(b.dataset.jump))};
 // Only Suno knows whether playback started. Never mark a take heard on launch.
 let sunoWindow=null;
@@ -713,7 +713,7 @@ $('upload').onchange=async e=>{
  if(dsync.store){
   // Synced: a backup adds and updates scores, notes, albums and picks but never clears another device's.
   if(!confirm('Merge this backup into your synced desk? Its scores replace current ones; nothing is cleared. Undo history is reset.'))return;
-  const before=dsync.base;install(d);dsync.base=before;deskSyncCommit(JSON.parse(snapshot()),true);deskApplyRemote(true);persist(true);
+  d.retired=[...retired.keys()].filter(id=>!byVer.has(id)).concat(d.retired.filter(id=>byVer.has(id)));const before=dsync.base;install(d);dsync.base=before;deskSyncCommit(JSON.parse(snapshot()),true);deskApplyRemote(true);persist(true);
   $('report').textContent='Merged backup into the synced desk.';return
  }
  if(!confirm('Replace current edits and undo history with this backup?'))return;
@@ -776,7 +776,7 @@ window.addEventListener('pagehide',()=>persist());
    every device. Same engine as the Tracker, Tasks and Vault (sync/list-sync.js, sync/list-store.js):
    one revision per field, so edits made on different devices merge and nothing is lost offline. The
    mapping is studio/desk/desk-sync.js. Cloud: planners/the-grind-scattabrain-2026/deskSync/accounts/<uid>.
-   Lyric marks, archive, view, sort and layout stay in this browser. Classic data is never written. */
+   Lyric marks, retired lyric versions, view, sort and layout stay in this browser. Classic data is never written. */
 const syncInt=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
 const syncCtx={isTake:id=>byTake.has(id),isSong:id=>bySong.has(id),takeOfSong:(sid,tid)=>byTake.has(tid)&&owner.get(tid)?.id===sid&&!retired.has(tid),
  // Synced colors are taken only when they are well formed and every mark in this browser still has its color.
@@ -787,18 +787,24 @@ const syncCtx={isTake:id=>byTake.has(id),isSong:id=>bySong.has(id),takeOfSong:(s
   if(!Array.isArray(o)||!o.length||new Set(o).size!==o.length||!o.every(i=>syncInt(i,0,count-1)))return false;
   for(const m of marks.values())for(const a of m.values())if(a.some(x=>x!==null&&x>=count))return false;
   return true}};
+// Lyric versions remain device-only. Sync only known song and take IDs.
+const archiveSnapshot=d=>({...d,retired:d.retired.filter(id=>bySong.has(id)||byTake.has(id))});
+const deskItems=d=>DeskSync.itemsOf(archiveSnapshot(d));
 function keepBase(items){dsync.base=items;try{localStorage.setItem(syncBaseKey,JSON.stringify(items))}catch{}}
 /* What changed here since the last synced copy -> pending changes (durable before this returns).
    additive: only added or updated values (a restored backup never clears anything). */
 function deskSyncCommit(d,additive=false){
  if(!dsync.store||!dsync.base)return;
- const cur=DeskSync.itemsOf(d);let ch=DeskSync.changes(dsync.base,cur);if(additive)ch=DeskSync.additive(ch);
+ const cur=deskItems(d);let ch=DeskSync.changes(dsync.base,cur);if(additive)ch=DeskSync.additive(ch);
  keepBase(cur);
  if(Object.keys(ch).length)dsync.store.commitList(DeskSync.overlay(dsync.store.items(),ch));
 }
 const byKey=a=>a.slice().sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);
-const synced=d=>JSON.stringify([d.weights,d.labels,d.inkOrder,d.extraIds,byKey(d.ratings),byKey(d.notes),d.albumNames,d.albums.map(a=>a.slice().sort()),d.album,byKey(d.targets)]);
+const synced=d=>JSON.stringify([d.weights,d.labels,d.inkOrder,d.extraIds,byKey(d.ratings),byKey(d.notes),d.albumNames,d.albums.map(a=>a.slice().sort()),d.album,byKey(d.targets),d.retired.slice().sort()]);
 function adoptRemote(d){
+ const nextHidden=new Set(d.retired);
+ for(const id of retired.keys())if(!nextHidden.has(id))retired.delete(id);
+ for(const id of nextHidden)if(!retired.has(id)&&record(id)){retired.set(id,record(id));checked.delete(id)}
  weights=d.weights.slice();
  if(JSON.stringify([labels,inkOrder,extraIds])!==JSON.stringify([d.labels,d.inkOrder,d.extraIds])){
   labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();
@@ -823,8 +829,8 @@ function deskApplyRemote(force=false){
  const next=DeskSync.apply(dsync.store.items(),now,syncCtx);
  if(synced(next)!==synced(now)){
   // The new base first, so saving the board copy does not send the arrived values back as local edits.
-  adoptRemote(next);keepBase(DeskSync.itemsOf(JSON.parse(snapshot())));persist()
- }else keepBase(DeskSync.itemsOf(now));
+  adoptRemote(next);keepBase(deskItems(JSON.parse(snapshot())));persist()
+ }else keepBase(deskItems(now));
  deskSeedCheck();
  syncStatus()
 }
@@ -872,19 +878,31 @@ function startDeskSync(){
  if(seeded!=='1'){
   // First signed-in visit in this browser: its desk joins the account. Filled-in values only, at the
   // lowest revision, so any real edit made anywhere wins and nothing here can blank another device.
-  const seed=DeskSync.seedItems(now,{defaultTarget:sid=>bySong.get(sid)?.takes[0]?.id,defaultInk:{labels:defaultLabels,inkOrder:defaultOrder,extraIds:[0]}});
+  const seed=DeskSync.seedItems(archiveSnapshot(now),{defaultTarget:sid=>bySong.get(sid)?.takes[0]?.id,defaultInk:{labels:defaultLabels,inkOrder:defaultOrder,extraIds:[0]}});
   // Two browsers' seeds that disagree settle by DeskSync.seedRank (higher score wins); this browser
   // remembers what it sent so it can tell Scatta which of its values lost (deskSeedCheck).
   if(seed.length){
    dsync.store.importLegacy(seed,{file:true,rank:DeskSync.seedRank});
-   const check={};for(const {id,...f} of seed)check[id]=f;
+   const check={};for(const {id,...f} of seed)if(!id.startsWith('archive:'))check[id]=f;
    try{localStorage.setItem(syncCheckKey,JSON.stringify(check))}catch{}
   }
   try{localStorage.setItem(syncSeededKey,'1')}catch{}
-  base=DeskSync.itemsOf(now)
+  base=deskItems(now)
  }
  // Edits saved while sync was unavailable are still in the board copy: the diff against base sends them.
- dsync.base=base&&typeof base==='object'?base:DeskSync.itemsOf(now);
+ dsync.base=base&&typeof base==='object'?base:deskItems(now);
+ // Already-seeded browsers also have pre-sync clears. Import only positive IDs at
+ // revision zero; a stale browser must never overrule a newer explicit Restore.
+ const oldHidden=archiveSnapshot(now).retired;
+ let migrated=false;
+ try{migrated=localStorage.getItem(syncBaseKey+'.archive-v1')==='1'}catch{}
+ if(oldHidden.length&&!migrated){
+  // Preserve the device's original ID list before any account updates arrive.
+  try{const k=syncBaseKey+'.pre-archive';if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify(oldHidden))}catch{}
+  dsync.store.importLegacy(oldHidden.map(id=>({id:'archive:'+id,hidden:true})),{file:true,rank:DeskSync.seedRank});
+  for(const id of oldHidden)dsync.base['archive:'+id]={hidden:true};
+ }
+ try{localStorage.setItem(syncBaseKey+'.archive-v1','1')}catch{}
  deskApplyRemote(true);
  dsync.store.subscribe(()=>{syncStatus();if(!dsync.timer)dsync.timer=setTimeout(deskApplyRemote,30)});
  dsync.store.attach(db.ref(ListSync.pathFor(DeskSync.LIST)+s2gOwner.uid));
