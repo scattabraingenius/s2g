@@ -11,11 +11,11 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261218-nav1">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261218-dash3">
+<link rel="stylesheet" href="dashboard.css?v=20261219-roster1">
 </head>
 <body>
 <header class="rw-bar" id="rw-bar" data-root="../" data-current="dash"></header>
-<script src="../shared/appbar.js?v=20261218-nav1"></script>
+<script src="../shared/appbar.js?v=20261219-roster1"></script>
 <div class="wrap">
   <header class="top">
     <div>
@@ -25,6 +25,7 @@
     <div class="top-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px">
       <a hidden style="display:none" data-owner-link class="chip" href="../tracker/">Tracker</a>
       <a hidden style="display:none" data-owner-link class="chip" href="../studio/desk/">Studio Desk</a>
+      <a hidden style="display:none" data-owner-link class="chip" href="../roster/">Roster</a>
       <button type="button" class="chip" id="editLayout" aria-pressed="false" title="Reorder, resize or hide cards">Edit layout</button>
       <a class="back" href="../">← SB2G</a>
     </div>
@@ -68,6 +69,14 @@
         <a class="chip" href="../tracker/">Open Tracker</a>
       </div>
       <div id="trackerBody"><p class="empty">Loading Tracker…</p></div>
+    </section>
+
+    <section class="tile roster-card" id="rosterCard" data-card="roster" aria-label="Roster on deck">
+      <div class="tile-head">
+        <span>On deck <span class="small muted" id="rosterCount"></span></span>
+        <a class="chip" href="../roster/">Open Roster</a>
+      </div>
+      <div id="rosterBody"><p class="empty">Loading Roster…</p></div>
     </section>
 
     <section class="tile usage-cc" data-card="usage-chart" aria-label="AI usage chart">
@@ -180,6 +189,8 @@
 <script src="usage-widgets.js?v=20261218-dash2"></script>
 <script src="../sync/list-sync.js?v=20261109-tasks2"></script>
 <script src="tracker-card.js?v=20261218-dash2"></script>
+<script src="../roster/roster-model.js?v=20261219-roster1"></script>
+<script src="roster-card.js?v=20261219-roster1"></script>
 <script src="../capture/vault-sync.js?v=20261109-vault2"></script>
 <script src="../capture/vault-store.js?v=20261109-vault2"></script>
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
@@ -187,7 +198,7 @@
 <script src="next-task.js?v=20261109-vault2"></script>
 <script src="layout.js?v=20261218-dash3"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
-<script src="dashboard.js?v=20261218-dash3"></script>
+<script src="dashboard.js?v=20261219-roster1"></script>
 <script src="up-next.js?v=20261218-dash2"></script>
 <script src="../sync/owner-board.js"></script>
 </body>

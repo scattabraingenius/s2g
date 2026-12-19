@@ -20,7 +20,8 @@
       { id: 'home', label: 'Home', href: root + 'mm/', x: 0, y: 0 },
       { id: 'studio', label: 'Studio', href: root + 'studio/desk/', x: 0, y: 1 },
       { id: 'dash', label: 'Dash', href: root + 'dash/', x: 1, y: 1 },
-      { id: 'tracker', label: 'Tracker', href: root + 'tracker/', x: 2, y: 1 }
+      { id: 'tracker', label: 'Tracker', href: root + 'tracker/', x: 2, y: 1 },
+      { id: 'roster', label: 'Roster', href: root + 'roster/', x: 2, y: 0 }
     ];
   }
 

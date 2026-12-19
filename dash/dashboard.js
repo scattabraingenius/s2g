@@ -330,6 +330,7 @@ const ALL_CARDS = [
   {id:"clock",             title:"Clock",              frac:0.17},
   {id:"up-next",           title:"Up next",            frac:0.33, privateCard:true},
   {id:"tracker",           title:"Tracker",            frac:0.50, privateCard:true},
+  {id:"roster",            title:"On deck",            frac:0.33, privateCard:true},
   {id:"usage-chart",       title:"AI usage",           frac:0.67},
   {id:"weather",           title:"Weather",            frac:0.33},
   {id:"usage-codex",       title:"Codex",              frac:0.33},
@@ -344,13 +345,15 @@ const ALL_CARDS = [
 ];
 const CARDS = isRestricted ? ALL_CARDS.filter(c => !c.privateCard) : ALL_CARDS;
 if(isRestricted && $("trackerCard")) $("trackerCard").hidden = true;
+if(isRestricted && $("rosterCard")) $("rosterCard").hidden = true;
 
-/* ---------------- sign-in, Capture card, Next deadline, Tracker card ---------------- */
+/* ---------------- sign-in, Capture card, Next deadline, Tracker card, Roster card ---------------- */
 /* Same Google sign-in as the main app (reused automatically on this site and browser). The dashboard
-   only READS planner tasks and Tracker items, and only writes Vault records through VaultStore. */
+   only READS planner tasks, Tracker items and Roster state, and only writes Vault records through VaultStore. */
 const vaultStore = globalThis.VaultStore?.create() || null;
 let captureUI = null, tasksRef = null, cloudTasks = null, tasksSource = "none", tasksError = "";
 let trackerRef = null, trackerItems = null, trackerSource = "none", trackerError = "", signedInUser = null;
+let rosterRef = null, rosterRecords = null, rosterSource = "none", rosterError = "";
 
 function renderTracker(){
   const host = $("trackerBody"), countEl = $("trackerCount"), T = globalThis.GrindTrackerCard;
@@ -371,11 +374,33 @@ function renderTracker(){
   });
 }
 
+function renderRoster(){
+  const host = $("rosterBody"), countEl = $("rosterCount"), R = globalThis.GrindRosterCard, M = globalThis.S2GRosterModel;
+  if(!host || !R || !M || isRestricted) return;
+  let records = rosterRecords, src = rosterSource;
+  if(signedInUser && records == null && globalThis.ListSync){
+    records = R.readLocal(localStorage, globalThis.ListSync);
+    src = records.length ? "local" : "none";
+  }
+  const lineup = R.selectLineup(records || [], M);
+  if(countEl) countEl.textContent = signedInUser && lineup.totalOnDash ? `${lineup.totalOnDash}` : "";
+  host.innerHTML = R.renderHtml({
+    seats: lineup.seats,
+    models: lineup.models,
+    hiddenCount: lineup.hiddenCount,
+    signedIn: !!signedInUser,
+    error: rosterError,
+    source: src,
+    modelApi: M,
+  });
+}
+
 const cloud = globalThis.GrindCloud?.create({
   onUser(user){
     signedInUser = user || null;
     if(tasksRef){ try { tasksRef.off(); } catch {} tasksRef = null; }
     if(trackerRef){ try { trackerRef.off(); } catch {} trackerRef = null; }
+    if(rosterRef){ try { rosterRef.off(); } catch {} rosterRef = null; }
     if(user){
       vaultStore?.attach(cloud.ref(VaultSync.PATH + user.uid));
       tasksRef = cloud.plannerRef("tasks");
@@ -401,15 +426,35 @@ const cloud = globalThis.GrindCloud?.create({
           trackerError = trackerItems.length ? "" : (err?.code === "PERMISSION_DENIED" ? "This account can't read Tracker." : "Tracker could not be read.");
           renderTracker();
         });
+        rosterRef = cloud.ref(ListSync.pathFor("roster") + user.uid);
+        rosterRef.on("value", snap => {
+          try {
+            const recs = ListSync.recordsOf(snap.val(), "Roster");
+            rosterRecords = ListSync.items(recs);
+            rosterSource = "cloud";
+            rosterError = "";
+          } catch {
+            rosterRecords = globalThis.GrindRosterCard?.readLocal(localStorage, ListSync) || [];
+            rosterSource = "local";
+            rosterError = "";
+          }
+          renderRoster();
+        }, err => {
+          rosterRecords = globalThis.GrindRosterCard?.readLocal(localStorage, ListSync) || [];
+          rosterSource = rosterRecords.length ? "local" : "none";
+          rosterError = rosterRecords.length ? "" : (err?.code === "PERMISSION_DENIED" ? "This account can't read Roster." : "Roster could not be read.");
+          renderRoster();
+        });
       }
     } else {
       vaultStore?.detach(); cloudTasks = null; tasksSource = "local"; renderNext(true);
       trackerItems = null; trackerSource = "none"; trackerError = ""; renderTracker();
+      rosterRecords = null; rosterSource = "none"; rosterError = ""; renderRoster();
     }
     captureUI?.refresh();
   },
   onConnected(on){ vaultStore?.setOffline(!on); captureUI?.refresh(); },
-  onState(state){ if(state === "unavailable"){ tasksSource = "local"; renderNext(true); renderTracker(); } captureUI?.refresh(); },
+  onState(state){ if(state === "unavailable"){ tasksSource = "local"; renderNext(true); renderTracker(); renderRoster(); } captureUI?.refresh(); },
 }) || null;
 function localTasks(){ try { const v = JSON.parse(localStorage.getItem("grind.plan.v1") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
 let nextHtml = "";
@@ -431,6 +476,7 @@ function renderNext(force){
 globalThis.addEventListener?.("storage", e => {
   if(e.key === "grind.plan.v1" && tasksSource !== "cloud") renderNext(true);
   if((e.key === "grind.tracker.v2" || e.key?.startsWith("grind.tracker.pending.")) && trackerSource !== "cloud") renderTracker();
+  if((e.key === "grind.roster.v2" || e.key?.startsWith("grind.roster.pending.")) && rosterSource !== "cloud") renderRoster();
 });
 if(vaultStore && globalThis.GrindCapture && $("dashCapture").nodeType){
   /* No entry text on the wall screen (decided 2026-11-09): status and counts only. */
@@ -438,6 +484,7 @@ if(vaultStore && globalThis.GrindCapture && $("dashCapture").nodeType){
     onRefresh(){ const n = vaultStore.entries().length; $("captureCount").textContent = n ? `${n} in the Vault` : ""; }});
 }
 renderTracker();
+renderRoster();
 cloud?.start();
 /* A card that changes size redraws its own charts. One frame of batching keeps a drag or a span
    change to a single redraw. Kept here rather than in usage-widgets.js, which the Stream Deck plugin

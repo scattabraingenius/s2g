@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-19 | Roster page & Dashboard On deck card | Antigravity
+
+Branch `roster/page-and-dash-card` (PR for review; not merged or deployed).
+
+- **New `/roster/` page (`roster/roster-model.js`, `roster/index.html`, `roster/roster.css`, `roster/roster.js`):** Owner-gated (`sync/owner-board.js`, `data-board="roster"`, matching Tracker CSP and dark-purple Runway theme) with Scatta hero, four color-coded rooms (**The Lab** blue, **The Booth** purple, **Research Desk** green, **Guest** amber), and **Roadies** helper bar. Seeded from `Lower Education Roster 2026-12-19.ods` with the Cue=`A` / MisChief=`O` Mind swap fixed and no private local paths.
+- **Model switching & rules:** Dropdowns strictly enforce each seat's allowed Mind (`A` / `O` / `G` / `Custom`), grouping seat-level/recommended options above same-Mind step-downs, with an explicit **Change** button, Undo toast, inline mid-round confirmation guard on writers (**Cue**, **MisChief**), **On Dash** switches (defaults exclude Scatta, Radar, Unc, Roadies), **Edit rules** mode (Level, Minds, Status, `+ Add model`), filter pills (`Active`, `On Dash`, `Benched`, `All`), search, and tabbed reference panels (`Model Levels`, `Rooms`, `Change Log`, `Open Items`). Tombstoned records are restored automatically before upserts and Undo.
+- **Cross-device sync & Dashboard card (`dash/roster-card.js`, `dash/index.html`, `dash/dashboard.js`, `dash/dashboard.css`):** Syncs via existing `ListStore`/`ListSync` at `planners/the-grind-scattabrain-2026/rosterSync/accounts/<uid>` (covered by verified owner-only RTDB rules; no rule changes). Added movable/resizable read-only **On deck** card (`data-card="roster"`, hidden on `?layout=` wall screens and iframes) plus **Roster** owner chip on Dashboard. Model changes on S2G do not modify local Hermes configs.
+- **Nav, offline cache, agent export & CLI (`shared/appbar.js`, `sync/owner-board.js`, `scripts/refresh-board-cache.py`, `service-worker.js`, `scripts/sync-roster.py`):** Added **Roster** to the shared app bar (`runway-atlas.png` slot `2,0`), bumped `?v=20261219-roster1` on modified assets, added `/roster/` offline shell/fallback, refreshed cache (`scattabrain-unified-shell-v5-26cd7ba0923f`), and added **Copy On-Deck** (Markdown), **Export JSON** (`s2g-roster-on-deck-v1`), Import JSON, and stdlib-only dry-run-by-default `scripts/sync-roster.py` (refuses repo writes unless overridden; warns on Mind mismatches in `.ods`/exports). Updated `README.md`.
+
+Verified (Linux, headless Google Chrome via Playwright, fake Firebase):
+- `node --test tests/roster-model.test.cjs` 7/7; `dashboard-layout` / `dashboard-hourly` / `dashboard-weather` / `next-task` / `usage-widgets` / `list-sync` passed (71/71).
+- `python3 -B tests/sync-roster.test.py` 4/4; `python3 -B tests/usage-feed.test.py` 4/4.
+- `tests/roster-browser.test.cjs` 11/11 (owner gate, Mind filtering, Change/Log/Undo, writer guard, cross-device sync to Roster B + Dashboard On deck, `?layout=wall`, Edit rules, Export JSON, reset + re-edit tombstone check, 1920/1440/768/390px overflow).
+- `tests/appbar.test.cjs` 11/11 (now includes `/roster/`); `tests/dashboard-rebuild.browser.test.cjs` 8/8 (checks `#rosterCard` hidden on `?layout=wall`); `tests/tracker-spaces-browser.test.cjs` 9/9; `tests/tracker-sync-browser.test.cjs` 9/9; `tests/desk-sync-browser.test.cjs` 9/9 (1 optional real-export skip); `python3 tests/dashboard-up-next.browser.py` PASS (all 4 groups).
+- Offline SW check passed for `mm/`, `tracker/`, `roster/`, and `dash/` under `scattabrain-unified-shell-v5-26cd7ba0923f`. `tests/unified-pwa.test.cjs` stopped at line 63 on untouched archived `index-legacy.html` (`400px > 390px` under Linux headless font metrics).
+- `git diff --check` clean; synthetic screenshots inspected at 1440px and 390px (polished dropdown labels and search placeholder). No Google Drive files edited; no deploy or merge.
+
 ## 2026-12-18 | Dashboard: clock fills its card, drag-corner resize | Switchboard (Opus 5.5)
 
 `dash/clock-resize-1218`, Scatta's feedback on the rebuilt dashboard: "I need my clock big… fill the card", "remove date", "drag corner to resize… the + − < > snaps are way too big".
