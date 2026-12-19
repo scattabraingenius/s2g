@@ -6,14 +6,21 @@
    the same on a phone, a 1920 monitor and a 4K wall screen: "half the row" stays half the row.
 
    The pure functions are exported for tests. mount() wires the DOM: column count from the grid's
-   own width, card order and spans, and an Edit layout mode with move, resize, hide and drag. */
+   own width, card order and spans, and an Edit layout mode: drag the handle to move a card, drag the
+   bottom-right corner to resize it, Hide to hide it.
+
+   Width snaps to a quarter of a column (the grid runs FINE sub-columns per column), and height is
+   free in pixels with a magnetic snap to the bottom edges of other cards, so cards can be lined up. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.GrindLayout = api;
 })(typeof window === "object" ? window : globalThis, function () {
   "use strict";
-  const MIN_COL = 280, GAP = 14, MAX_COLS = 8;
+  const MIN_COL = 280, GAP = 14, MAX_COLS = 8, FINE = 4, MIN_H = 60, MAX_H = 2400, SNAP_PX = 10;
+  /* Sub-columns the grid really runs: a phone (one column) keeps every card full width. */
+  const fineFor = cols => cols > 1 ? cols * FINE : 1;
+  const clampH = h => Math.round(Math.max(MIN_H, Math.min(MAX_H, h)));
 
   function colsFor(width, min = MIN_COL, gap = GAP, max = MAX_COLS) {
     if (!Number.isFinite(width) || width <= 0) return 1;
@@ -50,7 +57,7 @@
     const height = {};
     for (const c of registry) {
       const h = s.height && s.height[c.id];
-      if (["clock", "calendar"].includes(c.id) && Number.isFinite(h)) height[c.id] = Math.max(120, Math.min(1200, h));
+      if (Number.isFinite(h)) height[c.id] = clampH(h);
     }
     return {order, frac, hidden, height};
   }
@@ -94,6 +101,25 @@
     const span = Math.max(1, Math.min(cols, spanFor(layout.frac[id], cols) + delta));
     return {...layout, frac: {...layout.frac, [id]: span / cols}};
   }
+  /* Set a card's height in px (null = fit its content). */
+  function setHeight(layout, id, h) {
+    const height = {...layout.height};
+    if (h == null || !Number.isFinite(h)) delete height[id]; else height[id] = clampH(h);
+    return {...layout, height};
+  }
+  /* Pointer position -> width in sub-columns, rounded to the nearest one. */
+  function spanFromWidth(width, gridWidth, fine, gap = GAP) {
+    const col = (gridWidth - (fine - 1) * gap) / fine;
+    if (!(col > 0)) return 1;
+    return Math.max(1, Math.min(fine, Math.round((width + gap) / (col + gap))));
+  }
+  /* Height that lands within SNAP_PX of another card's bottom edge (relative to this card's top)
+     sticks to it, so neighbours line up exactly. */
+  function snapHeight(h, edges, px = SNAP_PX) {
+    let best = null;
+    for (const e of edges || []) if (Math.abs(e - h) <= px && (best == null || Math.abs(e - h) < Math.abs(best - h))) best = e;
+    return clampH(best ?? h);
+  }
   function setHidden(layout, id, hide) {
     const hidden = layout.hidden.filter(x => x !== id);
     if (hide) hidden.push(id);
@@ -113,17 +139,20 @@
 
     function persist() { store()[name] = {order: layout.order, frac: layout.frac, hidden: layout.hidden, height: layout.height}; save(); }
     function apply() {
-      grid.style.setProperty("--cols", cols);
+      const fine = fineFor(cols);
+      grid.style.setProperty("--cols", fine);
       const want = layout.order.map(id => cards.get(id)).filter(Boolean);
       if (want.some((el, i) => grid.children[i] !== el)) for (const el of want) grid.appendChild(el);
-      const spans = packSpans(layout, cols);
+      const spans = packSpans(layout, fine);
       for (const id of layout.order) {
         const el = cards.get(id); if (!el) continue;
         const isHidden = layout.hidden.includes(id);
         el.hidden = isHidden;
         el.dataset.layoutHidden = isHidden ? "1" : "";
         el.style.gridColumn = isHidden ? "" : `span ${spans[id]}`;
-        if (id === "clock" || id === "calendar") el.style.minHeight = layout.height[id] ? `${layout.height[id]}px` : "";
+        const h = layout.height[id];
+        el.style.height = h ? `${h}px` : "";
+        el.classList.toggle("sized", !!h);
       }
       if (editing) paintBar();
     }
@@ -132,32 +161,71 @@
       if (next !== cols) { cols = next; apply(); }
     }
 
-    /* Edit mode: a toolbar on each card, plus a bar listing hidden cards with Reset and Done. */
+    /* Edit mode: a small toolbar (drag handle, Hide) and a resize corner on each card, plus a bar
+       listing hidden cards with Reset and Done. */
     function tools(id) {
       const t = document.createElement("div");
       t.className = "card-tools";
-      t.innerHTML = `<button type="button" class="ct-drag" data-act="drag" aria-label="Drag ${title(id)}" title="Drag to move">⠿</button>
-        <button type="button" data-act="prev" aria-label="Move ${title(id)} earlier" title="Move earlier">◀</button>
-        <button type="button" data-act="next" aria-label="Move ${title(id)} later" title="Move later">▶</button>
-        <button type="button" data-act="narrow" aria-label="Make ${title(id)} narrower" title="Narrower">−</button>
-        <button type="button" data-act="wide" aria-label="Make ${title(id)} wider" title="Wider">+</button>
-        ${["clock", "calendar"].includes(id) ? `<button type="button" data-act="shorter" aria-label="Make ${title(id)} shorter" title="Shorter">↓</button><button type="button" data-act="taller" aria-label="Make ${title(id)} taller" title="Taller">↑</button>` : ""}
+      t.innerHTML = `<button type="button" class="ct-drag" data-act="drag" aria-label="Drag ${title(id)}" title="Drag to move">⠿ Move</button>
         <button type="button" data-act="hide" aria-label="Hide ${title(id)}" title="Hide">Hide</button>`;
       t.addEventListener("click", e => {
-        const act = e.target.closest("button")?.dataset.act; if (!act || act === "drag") return;
-        if (act === "prev" || act === "next") layout = move(layout, id, act === "prev" ? -1 : 1);
-        if (act === "narrow" || act === "wide") layout = resize(layout, id, act === "wide" ? 1 : -1, cols);
-        if (act === "shorter" || act === "taller") {
-          const current = layout.height[id] || Math.round(cards.get(id).getBoundingClientRect().height);
-          layout.height[id] = Math.max(120, Math.min(1200, current + (act === "taller" ? 80 : -80)));
-        }
-        if (act === "hide") layout = setHidden(layout, id, true);
+        const act = e.target.closest("button")?.dataset.act;
+        if (act !== "hide") return;
+        layout = setHidden(layout, id, true);
         persist(); apply();
-        const again = act === "hide" ? bar.querySelector("button") : cards.get(id).querySelector(`[data-act="${act}"]`);
-        again?.focus();
+        bar.querySelector("button")?.focus();
       });
       t.querySelector(".ct-drag").addEventListener("pointerdown", e => startDrag(e, id));
       return t;
+    }
+    function corner(id) {
+      const c = document.createElement("button");
+      c.type = "button";
+      c.className = "card-resize";
+      c.setAttribute("aria-label", `Resize ${title(id)}. Arrow keys change width and height; double-click fits height to content.`);
+      c.title = "Drag to resize · double-click to fit height";
+      c.addEventListener("pointerdown", e => startResize(e, id));
+      c.addEventListener("dblclick", () => { layout = setHeight(layout, id, null); persist(); apply(); });
+      c.addEventListener("keydown", e => {
+        const fine = fineFor(cols), el = cards.get(id);
+        let span = packSpans(layout, fine)[id] || 1, h = layout.height[id] || Math.round(el.getBoundingClientRect().height);
+        const step = e.shiftKey ? 40 : 8;
+        if (e.key === "ArrowLeft") span -= 1; else if (e.key === "ArrowRight") span += 1;
+        else if (e.key === "ArrowUp") h -= step; else if (e.key === "ArrowDown") h += step;
+        else return;
+        e.preventDefault();
+        span = Math.max(1, Math.min(fine, span));
+        layout = {...layout, frac: {...layout.frac, [id]: span / fine}};
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") layout = setHeight(layout, id, h);
+        persist(); apply();
+      });
+      return c;
+    }
+    /* Corner drag: width snaps to the nearest sub-column, height follows the pointer and sticks to
+       other cards' bottom edges. Saved on release. */
+    function startResize(e, id) {
+      e.preventDefault(); e.stopPropagation();
+      const el = cards.get(id), handle = globalThis;
+      el.classList.add("resizing");
+      const others = [...cards.entries()].filter(([oid, o]) => oid !== id && !o.hidden);
+      const moveTo = ev => {
+        const box = el.getBoundingClientRect(), fine = fineFor(cols);
+        const span = spanFromWidth(ev.clientX - box.left, grid.clientWidth, fine);
+        const edges = others.map(([, o]) => o.getBoundingClientRect().bottom - box.top).filter(v => v > 0);
+        layout = {...layout, frac: {...layout.frac, [id]: span / fine}};
+        layout = setHeight(layout, id, snapHeight(ev.clientY - box.top, edges));
+        apply();
+      };
+      const end = () => {
+        el.classList.remove("resizing");
+        handle.removeEventListener("pointermove", moveTo);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+        persist();
+      };
+      handle.addEventListener("pointermove", moveTo);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
     }
     function paintBar() {
       const hidden = layout.hidden.filter(id => cards.has(id));
@@ -178,7 +246,8 @@
       toggle.setAttribute("aria-pressed", String(on));
       for (const [id, el] of cards) {
         el.querySelector(":scope > .card-tools")?.remove();
-        if (on) el.prepend(tools(id));
+        el.querySelector(":scope > .card-resize")?.remove();
+        if (on) { el.prepend(tools(id)); el.append(corner(id)); }
       }
       if (on) paintBar(); else toggle.focus();
     }
@@ -213,6 +282,7 @@
 
     /* Column count follows the grid's own width; each card also reports its own size changes so its
        charts redraw when only the card changes (a wider span, edit mode), not just the window. */
+    globalThis.addEventListener?.("resize", measure);   // window resizes re-measure at once, before observers run
     if (typeof ResizeObserver === "function") {
       new ResizeObserver(measure).observe(grid);
       const seen = new Map();
@@ -225,12 +295,10 @@
         }
       });
       for (const el of cards.values()) ro.observe(el);
-    } else {
-      globalThis.addEventListener?.("resize", measure);
     }
     measure(); apply();
     return {name, get layout() { return layout; }, get cols() { return cols; }, setEditing};
   }
 
-  return {colsFor, layoutName, resolve, spanFor, packSpans, move, place, resize, setHidden, mount, MIN_COL, MAX_COLS};
+  return {colsFor, fineFor, layoutName, resolve, spanFor, packSpans, move, place, resize, setHeight, spanFromWidth, snapHeight, setHidden, mount, MIN_COL, MAX_COLS, FINE};
 });

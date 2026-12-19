@@ -145,23 +145,68 @@ function makeUsageFixture() {
     assert.equal(await page.locator('#trackerCard a[href="../tracker/"]').count(), 1);
     ok("Tracker card renders open items read-only with title, profile, and Open Tracker link");
 
-    // 5. Up Next is inside main.grid, movable and resizable in Edit layout mode
+    // 5. Up Next is inside main.grid, movable (drag handle) and resizable (corner drag) in Edit layout mode
     assert.equal(await page.locator('main.grid > [data-card="up-next"]#upNext').count(), 1);
     await page.click("#editLayout");
-    assert.equal(await page.locator('#upNext > .card-tools button[data-act="prev"]').count(), 1);
-    assert.equal(await page.locator('#upNext > .card-tools button[data-act="wide"]').count(), 1);
+    assert.equal(await page.locator('#upNext > .card-tools .ct-drag').count(), 1);
+    assert.equal(await page.locator('#upNext > .card-resize').count(), 1);
+    assert.equal(await page.locator('.card-tools button[data-act="wide"], .card-tools button[data-act="prev"]').count(), 0, "old +/-/arrow buttons are gone");
     const beforeOrder = await page.$$eval("main.grid > [data-card]", els => els.map(e => e.dataset.card));
-    await page.click('#upNext > .card-tools button[data-act="prev"]');
+    const h = await page.locator('#upNext > .card-tools .ct-drag').boundingBox();
+    const clockBox = await page.locator('[data-card="clock"]').boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(clockBox.x + 10, clockBox.y + clockBox.height / 2, { steps: 6 });
+    await page.mouse.up();
     const afterOrder = await page.$$eval("main.grid > [data-card]", els => els.map(e => e.dataset.card));
-    assert.equal(afterOrder[0], "up-next", `Expected up-next to move before clock, got ${afterOrder.slice(0, 3)}`);
+    assert.equal(afterOrder[0], "up-next", `Expected up-next dragged before clock, got ${afterOrder.slice(0, 3)}`);
     assert.notDeepEqual(afterOrder, beforeOrder);
+    // corner drag: finer than a column, and height free
+    const card = page.locator('#upNext'), w0 = (await card.boundingBox()).width;
+    const corner = await page.locator('#upNext > .card-resize').boundingBox();
+    await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 95, corner.y + 120, { steps: 8 });
+    await page.mouse.up();
+    const b1 = await card.boundingBox();
+    assert.ok(b1.width > w0 + 40 && b1.width < w0 + 160, `corner drag widened by about one sub-column: ${w0} -> ${b1.width}`);
+    assert.ok(Math.abs(b1.height - (corner.y + 120 - b1.y + corner.height / 2)) < 30 || b1.height > 150, `corner drag set height: ${b1.height}`);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("grind.dashboard.v1")).layouts.default);
+    assert.ok(saved.height["up-next"] > 0, "height saved");
     await page.click('#layoutBar button[data-lb="reset"]');
     await page.click('#layoutBar button[data-lb="done"]');
-    ok("Up Next is a normal card in the grid: movable, resizable, and resettable");
+    ok("Up Next is a normal card in the grid: drag to move, corner to resize, resettable");
+
+    // 5b. Clock fills its card (no date) and grows when the card is resized
+    assert.equal(await page.locator("#clockDate").count(), 0, "no date on the clock card");
+    const fill = () => page.evaluate(() => {
+      const b = document.getElementById("clockBody").getBoundingClientRect(), t = document.getElementById("clockTime").getBoundingClientRect();
+      return { fw: t.width / b.width, fh: t.height / b.height, fs: parseFloat(getComputedStyle(document.getElementById("clockTime")).fontSize) };
+    });
+    const f0 = await fill();
+    assert.ok(Math.max(f0.fw, f0.fh) > 0.85 && f0.fw <= 1.001 && f0.fh <= 1.001, `clock fills card: ${JSON.stringify(f0)}`);
+    await page.click("#editLayout");
+    const cc = await page.locator('[data-card="clock"] > .card-resize').boundingBox();
+    await page.mouse.move(cc.x + cc.width / 2, cc.y + cc.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cc.x + 400, cc.y + 300, { steps: 8 });
+    await page.mouse.up();
+    await page.click('#layoutBar button[data-lb="done"]');
+    await page.waitForTimeout(1100);
+    const f1 = await fill();
+    assert.ok(f1.fs > f0.fs * 1.5, `clock font grows with the card: ${f0.fs} -> ${f1.fs}`);
+    assert.ok(Math.max(f1.fw, f1.fh) > 0.85, `still fills: ${JSON.stringify(f1)}`);
+    await page.screenshot({ path: path.join(__dirname, "..", "test-artifacts", "dash-clock-resize-1920.png") });
+    await page.click("#editLayout");
+    await page.click('#layoutBar button[data-lb="reset"]');
+    await page.click('#layoutBar button[data-lb="done"]');
+    ok("Clock fills its card, has no date, and grows when the card is resized");
 
     // 6. Responsive layout checks at 1920, 1440, 1024, 390: no overflow, clock compact (not stretched)
     for (const width of [1920, 1440, 1024, 390]) {
       await page.setViewportSize({ width, height: 1080 });
+      // layout settles on the next resize/observer tick; wait for it rather than a fixed 80ms
+      await page.waitForFunction(w => { const g = document.querySelector("main.grid"); return g.style.getPropertyValue("--cols") === String(w <= 560 ? 1 : (Math.max(1, Math.min(8, Math.floor((g.clientWidth + 14) / 294))) * (w <= 560 ? 1 : 4))) ; }, width, { timeout: 3000 }).catch(() => {});
       await page.waitForTimeout(80);
       const metrics = await page.evaluate(() => {
         const sw = document.documentElement.scrollWidth;
@@ -172,7 +217,7 @@ function makeUsageFixture() {
         return { sw, iw, clockH, chartH, cols };
       });
       assert.ok(metrics.sw <= metrics.iw + 1, `Horizontal overflow at ${width}px: ${metrics.sw} > ${metrics.iw}`);
-      assert.ok(metrics.clockH < 220, `Clock card stretched too tall at ${width}px: ${metrics.clockH}px`);
+      assert.ok(metrics.clockH < 220, `Clock card default height too tall at ${width}px: ${metrics.clockH}px`);
       if (width === 390) assert.equal(metrics.cols, "1", "Expected 1 column on 390px phone");
     }
     ok("Balanced non-stretching layout verified at 1920, 1440, 1024, and 390px");

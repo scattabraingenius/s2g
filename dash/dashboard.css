@@ -47,7 +47,7 @@ h1{margin:2px 0 0;font-size:26px;font-weight:700;letter-spacing:-.01em}
 .lb-hidden{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .lb-actions{display:flex;gap:6px;margin-left:auto}
 body.editing [data-card]{outline:1px dashed var(--muted-2);outline-offset:-1px}
-body.editing [data-card] > :not(.card-tools){pointer-events:none;user-select:none;opacity:.55}
+body.editing [data-card] > :not(.card-tools):not(.card-resize){pointer-events:none;user-select:none;opacity:.55}
 body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 .card-tools{position:absolute;top:8px;right:8px;z-index:3;display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;background:color-mix(in srgb,var(--paper),transparent 10%);border:1px solid var(--line);border-radius:12px;padding:4px}
 .card-tools button{font:inherit;font-size:12px;min-width:30px;height:30px;padding:0 8px;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:8px;cursor:pointer}
@@ -55,6 +55,15 @@ body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 .card-tools button:focus-visible{outline:2px solid var(--signal-dim);outline-offset:2px}
 .card-tools .ct-drag{cursor:grab;touch-action:none}
 .dragging .card-tools .ct-drag{cursor:grabbing}
+/* A card with a saved height keeps it; extra content scrolls inside the card. */
+[data-card].sized{overflow:auto}
+body.editing [data-card].sized{overflow:hidden}
+.card-resize{position:absolute;right:0;bottom:0;z-index:3;width:30px;height:30px;padding:0;border:0;background:none;cursor:nwse-resize;touch-action:none;border-bottom-right-radius:var(--radius)}
+.card-resize::after{content:"";position:absolute;right:6px;bottom:6px;width:14px;height:14px;border-right:3px solid var(--signal-dim);border-bottom:3px solid var(--signal-dim);border-bottom-right-radius:6px}
+.card-resize:hover::after,.resizing .card-resize::after{border-color:var(--ink)}
+.card-resize:focus-visible{outline:2px solid var(--signal-dim);outline-offset:-4px}
+body.editing [data-card].resizing{outline:2px solid var(--signal-dim)}
+body.resizing-any{cursor:nwse-resize}
 
 /* Up next card: movable, resizable, compact when empty */
 .up-next{border-color:#59417c;background:linear-gradient(115deg,#211535,var(--card) 70%)}
@@ -76,12 +85,16 @@ body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 .up-next-status,.up-next #upNextEmpty{margin:4px 0 0;color:var(--muted);font-size:12px}
 @media print{.up-next{display:none}}
 
-/* Clock card: compact, pinned to top, no wasted vertical block */
-.clock-body{display:flex;flex-direction:column;gap:4px;padding:2px 0}
-.clock-time{font-size:clamp(34px,3.4vw,52px);font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap}
-.clock-time .ampm{font-size:.3em;font-weight:500;color:var(--muted);margin-left:.14em;letter-spacing:0}
-.clock-time .sec{font-size:.46em;font-weight:500;color:var(--signal-dim);letter-spacing:-.02em}
-.clock-date{font-size:12px;color:var(--muted)}
+/* Clock card: the time fills the card. dashboard.js fits the font to the card's inner box on every
+   tick and resize, so dragging the card's corner makes the clock bigger or smaller. */
+.tile.clock{display:flex;flex-direction:column;height:180px;padding:10px 14px}
+.clock-body{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.clock-time{display:inline-block;font-size:48px;font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:.9;white-space:nowrap}
+.clock-time .ampm{font-size:.28em;font-weight:500;color:var(--muted);margin-left:.12em;letter-spacing:0}
+.clock-time .sec{font-size:.42em;font-weight:500;color:var(--signal-dim);letter-spacing:-.02em}
+.clock-period{position:absolute;top:8px;right:10px;z-index:2;opacity:0;transition:opacity .15s}
+.tile.clock:hover .clock-period,.clock-period:focus-visible,.clock-period[aria-pressed="true"]:hover{opacity:1}
+@media (hover:none){.clock-period{opacity:.6}}
 
 /* Tracker card */
 .tr-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
@@ -233,4 +246,4 @@ body.editing [data-card].dragging{opacity:.5;outline-color:var(--signal-dim)}
 @media (min-width:2900px){ .wrap{zoom:1.4} }
 @media (min-width:3600px){ .wrap{zoom:1.6} }
 @media (max-width:900px){ .grid{--cols:2} }
-@media (max-width:560px){ .grid{--cols:1} .tile{padding:12px 14px} }
+@media (max-width:560px){ .grid{--cols:1} .grid > [data-card]{grid-column:1/-1!important} .tile{padding:12px 14px} }

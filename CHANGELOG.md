@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-18 | Dashboard: clock fills its card, drag-corner resize | Switchboard (Opus 5.5)
+
+`dash/clock-resize-1218`, Scatta's feedback on the rebuilt dashboard: "I need my clock big… fill the card", "remove date", "drag corner to resize… the + − < > snaps are way too big".
+
+- **Clock (`dash/index.html`, `dash/dashboard.js`, `dash/dashboard.css`):** removed the date line from the Clock card (the app bar still shows the date) and the card header. `fitClock()` measures the time at 100px and scales it to fill the card's inner box (width or height, whichever runs out first) on every tick and card resize. AM/PM is a small chip that appears on hover. Default card height 180px.
+- **Resize (`dash/layout.js`):** removed the ◀ ▶ − + ↓ ↑ buttons. Edit layout now shows ⠿ Move (drag to reorder, unchanged), Hide, and a resize corner on every card. The grid runs 4 sub-columns per column (24 at 1920, 16 at 1440; phones stay 1), so width snaps in quarter-column steps; height is free in px (60–2400), sticks to other cards' bottom edges within 10px, and any card can keep one (overflow scrolls). Arrow keys on the corner nudge; double-click clears the height. Old saved fractions still resolve. Phones force every card full width. Window resizes re-measure immediately.
+- Cache: `?v=20261218-dash3` on dashboard.css/js and layout.js; offline shell refreshed.
+
+Verified (Mac, Chrome for Testing 1243 via Playwright): `tests/dashboard-layout.test.cjs` 11/11 (3 new: fine grid, corner snap, heights); `tests/dashboard-rebuild.browser.test.cjs` 8/8 six runs in a row (new: real mouse drag of the handle and corner, clock fills ≥85% of its box with no date and its font grows >1.5× after a corner drag); usage-widgets 22/22, hourly 6/6, weather 3/3, next-task 10/10, appbar 10/10, unified-pwa pass, dashboard-up-next.browser.py pass. Screenshot checked at 1920: clock fills the card width, no clipping. The 390px check initially failed intermittently (layout settled after ~200ms with the new sub-columns); fixed by a resize listener and a full-width phone rule, and the test now waits for the layout rather than a fixed 80ms. Not yet checked on Scatta's 4K screen.
+
 ## 2026-12-18 | Dashboard rebuild (Scatta's S2G list items 12–13) | Cold Read (Gemini 4 Neon Medium via agy)
 
 `s2g/nav-cleanup-1218` (local only, not deployed).
