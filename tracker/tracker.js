@@ -21,6 +21,7 @@ const TRACKED_FIELDS=['title','next','why','owner','state','project','minutes','
 /* Home / Work spaces. An item is Work only when space==='work'; everything else is Home. The chosen
    space is per device (where you are), not synced; the item's space is synced like any field. */
 const SPACE_KEY='s2g.tracker.space.v1.'+s2gOwner.scope;
+const HIDE_WORK_KEY='s2g.tracker.hideWork.v1.'+s2gOwner.scope;
 /* Profiles: each item belongs to one. An item with no explicit profile is filed by its project, so
    existing items sort themselves without rewriting any synced data. The view is Home (Life, Studio
    and ALL CAPS together) or one profile. */
@@ -88,7 +89,7 @@ const growObs=typeof ResizeObserver==='function'?new ResizeObserver(es=>{for(con
 function watchGrow(el){autoGrow(el);if(growObs)growObs.observe(el);}
 
 /* ---------- state ---------- */
-let S={space:'home',
+let S={space:'home',hideWork:false,
   items:[],
   f:{state:new Set(),time:new Set(),project:new Set(),budget:null,due:'',q:''},
   drawerId:null,drawerReturn:null,focus:null,pausing:false,undo:[],skipped:new Set(),pinned:null,
@@ -1452,8 +1453,8 @@ document.addEventListener('keydown',e=>{
   }
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   switch(e.key){
-    case 'h':e.preventDefault();setSpace(S.space==='work'?'home':'work');break;
-    case '1':case '2':case '3':case '4':{e.preventDefault();const v=PROFILE_IDS[+e.key-1];setSpace(S.space===v?'home':v);break;}
+    case 'h':e.preventDefault();toggleHomeWork();break;
+    case '1':case '2':case '3':case '4':{e.preventDefault();const v=PROFILE_IDS[+e.key-1];if(v==='work'&&S.hideWork)break;setSpace(S.space===v?'home':v);break;}
     case 'n':{e.preventDefault();const c=$('#cap-board');if(c){c.focus();c.scrollIntoView({block:'center'});}break;}
     case '/':e.preventDefault();$('#search').focus();break;
     case 'j':e.preventDefault();moveRow(1);break;
@@ -1599,7 +1600,7 @@ function startSync(){
   addEventListener('online',()=>{if(sync.store)sync.store.sync();if(sync.notes)sync.notes.sync()});
 }
 
-/* ---------- app bar: clock, date, profiles ---------- */
+/* ---------- app bar: profiles (clock & nav live in ../shared/appbar.js) ---------- */
 function setSpace(v,quiet){
   S.space=VIEWS.includes(v)?v:'home';
   try{localStorage.setItem(SPACE_KEY,S.space)}catch(e){}
@@ -1609,6 +1610,18 @@ function setSpace(v,quiet){
   if(S.pinned){const it=byId(S.pinned);if(it&&!inSpace(it))S.pinned=null}
   if(!quiet){announce(viewLabel(S.space)+'.');render()}
 }
+function setHideWork(hide,quiet){
+  S.hideWork=!!hide;
+  try{localStorage.setItem(HIDE_WORK_KEY,S.hideWork?'1':'0')}catch(e){}
+  if(S.hideWork&&S.space==='work')setSpace('home',true);
+  paintMode();
+  if(!quiet){announce(S.hideWork?'Work hidden.':'Work shown.');render()}
+}
+function toggleHomeWork(){
+  const next=!S.hideWork;
+  if(S.space!=='home')setSpace('home',true);
+  setHideWork(next);
+}
 function paintMode(){
   const box=$('#profiles');if(!box)return;
   const open=S.items.filter(i=>!isDone(i));
@@ -1616,24 +1629,24 @@ function paintMode(){
     const v=b.dataset.view,n=open.filter(i=>inView(i,v)).length;
     b.setAttribute('aria-pressed',String(S.space===v));
     b.classList.toggle('in-home',S.space==='home'&&v!=='work'&&v!=='home');
+    if(v==='work')b.hidden=!!S.hideWork;
     b.querySelector('small').textContent=n;
   }
 }
-function tickBar(){
-  const c=$('#rw-clock');if(!c)return;
-  const d=new Date(),p=n=>String(n).padStart(2,'0');
-  c.firstChild.nodeValue=p(d.getHours())+':'+p(d.getMinutes());
-  c.querySelector('.sec').textContent=':'+p(d.getSeconds());
-  $('#rw-day').textContent=d.toLocaleDateString([],{weekday:'long'});
-  $('#rw-date').textContent=d.toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'});
-}
 (()=>{
-  let saved=null;try{saved=localStorage.getItem(SPACE_KEY)}catch(e){}
-  setSpace(saved,true);
-  tickBar();setInterval(tickBar,1000);
-  const pb=$('#profiles');if(pb)pb.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view;setSpace(S.space===v&&v!=='home'?'home':v)});
-  const life=$('#rw-life');
-  if(life)document.addEventListener('click',e=>{if(life.open&&!life.contains(e.target))life.open=false});
+  let saved=null,hideWork=false;
+  try{saved=localStorage.getItem(SPACE_KEY);hideWork=localStorage.getItem(HIDE_WORK_KEY)==='1';}catch(e){}
+  S.hideWork=hideWork;
+  setSpace(hideWork&&saved==='work'?'home':saved,true);
+  paintMode();
+  const pb=$('#profiles');
+  if(pb)pb.addEventListener('click',e=>{
+    const b=e.target.closest('[data-view]');if(!b)return;
+    const v=b.dataset.view;
+    if(v==='home'){toggleHomeWork();return;}
+    if(v==='work'&&S.hideWork)return;
+    setSpace(S.space===v?'home':v);
+  });
 })();
 
 /* ---------- boot ---------- */
