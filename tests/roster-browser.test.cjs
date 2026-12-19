@@ -77,15 +77,15 @@ async function openContext(browser, fb, user, width = 1440) {
 
     // 4. Switchboard Change -> Change Log -> Undo -> Change again
     assert.equal(await A.locator('#seat-switchboard button[data-act="change-model"]').isDisabled(), true);
-    await A.selectOption('select.model-select[data-seat="switchboard"]', "GPT Astra 6.3");
+    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.5");
     assert.equal(await A.locator('#seat-switchboard button[data-act="change-model"]').isDisabled(), false);
     await A.click('#seat-switchboard button[data-act="change-model"]');
-    assert.match(await A.textContent("#seat-switchboard .active-val"), /GPT Astra 6\.3/);
-    await A.click("#tab-changelog");
-    assert.match(await A.textContent("#panel-changelog"), /Opus 5\.5 → GPT Astra 6\.3/);
-    await A.click("#toast-undo-btn");
     assert.match(await A.textContent("#seat-switchboard .active-val"), /Opus 5\.5/);
-    await A.selectOption('select.model-select[data-seat="switchboard"]', "GPT Astra 6.3");
+    await A.click("#tab-changelog");
+    assert.match(await A.textContent("#panel-changelog"), /GPT Astra 6\.3 → Opus 5\.5/);
+    await A.click("#toast-undo-btn");
+    assert.match(await A.textContent("#seat-switchboard .active-val"), /GPT Astra 6\.3/);
+    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.5");
     await A.click('#seat-switchboard button[data-act="change-model"]');
     await waitFor(async () => /Synced/.test(await A.textContent("#sync-text")), 5000, "Switchboard change synced");
     ok("Model switching updates card, Change Log, Undo, and syncs to RTDB");
@@ -104,7 +104,7 @@ async function openContext(browser, fb, user, width = 1440) {
     const { ctx: ctxB, page: B } = await openContext(browser, fb, OWNER, 1440);
     await B.goto(server.url + "roster/");
     await B.waitForSelector("html.owner-open", { state: "attached" });
-    await waitFor(async () => /GPT Astra 6\.3/.test(await B.textContent("#seat-switchboard .active-val")), 5000, "B sees Switchboard change");
+    await waitFor(async () => /Opus 5\.5/.test(await B.textContent("#seat-switchboard .active-val")), 5000, "B sees Switchboard change");
 
     const { ctx: dashCtx, page: D } = await openContext(browser, fb, OWNER, 1440);
     await D.goto(server.url + "dash/");
@@ -158,7 +158,7 @@ async function openContext(browser, fb, user, width = 1440) {
     // 10. Reset overrides restores defaults and still allows subsequent edits (tombstone restore check)
     await A.click("#data-menu > summary");
     await A.click("#reset-btn");
-    await waitFor(async () => /Opus 5\.5/.test(await A.textContent("#seat-switchboard .active-val")), 5000, "reset restored Opus 5.5");
+    await waitFor(async () => /GPT Astra 6\.3/.test(await A.textContent("#seat-switchboard .active-val")), 5000, "reset restored Astra 6.3");
     await A.selectOption('select.model-select[data-seat="switchboard"]', "GPT Sol 6.2");
     await A.click('#seat-switchboard button[data-act="change-model"]');
     assert.match(await A.textContent("#seat-switchboard .active-val"), /GPT Sol 6\.2/);

@@ -76,7 +76,7 @@ test("mergeState applies seat overrides, custom models, and log sorting", () => 
     { id: "seat:switchboard", activeModel: "GPT Sol 6.2", onDash: false, changedAt: B + 2000, baseline: tag },
     { id: "seat:radar", onDash: true, status: "Active", changedAt: B + 3000, baseline: tag },
     { id: "model:gemini-nova", name: "Gemini Nova", mind: "G", level: 5, score: 62, where: "Antigravity" },
-    { id: "log:1", seatId: "switchboard", seatName: "Switchboard", fromModel: "Opus 5.5", toModel: "GPT Sol 6.2", at: B + 2000 },
+    { id: "log:1", seatId: "switchboard", seatName: "Switchboard", fromModel: "GPT Astra 6.3", toModel: "GPT Sol 6.2", at: B + 2000 },
     { id: "log:2", seatId: "radar", seatName: "Radar", fromModel: "OpenRouter Auto", toModel: "DeepSeek V4.1 Flash", at: B + 3500 }
   ]);
   const sb = state.seats.find(s => s.id === "switchboard");
@@ -91,11 +91,11 @@ test("mergeState applies seat overrides, custom models, and log sorting", () => 
 });
 
 test("Live-config baseline: Dec 19 active models, and pre-baseline model snapshots are ignored", () => {
-  const live = { switchboard: "Opus 5.5", talkback: "Opus 5.5", cue: "Opus 5.5", mischief: "GPT Astra 6.3", receipts: "Opus 5.5",
+  const live = { switchboard: "GPT Astra 6.3", talkback: "Opus 5.5", cue: "Opus 5.5", mischief: "GPT Astra 6.3", receipts: "Opus 5.5",
     tripwire: "Opus 5.5", ledger: "Opus 5.5", jig: "Opus 5.5", needle: "GPT Astra 6.3", "cold-read": "Gemini Neon",
     customs: "DeepSeek V4.1 Flash", radar: "OpenRouter Auto", unc: "DeepSeek V4.1 Flash Uncensored", roadies: "Haiku 5.5" };
   for (const [id, model] of Object.entries(live)) assert.equal(M.DEFAULT_SEATS.find(s => s.id === id).activeModel, model, id);
-  assert.equal(M.MODEL_BASELINE, "live-2026-12-19");
+  assert.equal(M.MODEL_BASELINE, "live-2026-12-19b");
   const state = M.mergeState([
     { id: "seat:talkback", activeModel: "GPT Astra 6.3", onDash: false, changedAt: 1766160000000 },          // PR #49-era toggle snapshot, no tag
     { id: "seat:tripwire", activeModel: "GPT Sol 6.2", changedAt: 1766160000000, baseline: "older-baseline" }, // older refresh
