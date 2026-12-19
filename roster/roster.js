@@ -119,12 +119,14 @@
     const existing = store.items().find(it => it.id === `seat:${seat.id}`);
     const base = {
       id: `seat:${seat.id}`,
-      activeModel: existing && existing.activeModel != null ? existing.activeModel : seat.activeModel,
+      /* The merged seat value, not the stored one: a stored model older than the baseline is stale. */
+      activeModel: seat.activeModel,
       onDash: existing && typeof existing.onDash === "boolean" ? existing.onDash : !!seat.onDash,
       level: existing && existing.level !== undefined ? existing.level : seat.level,
       minds: existing && existing.minds != null ? existing.minds : JSON.stringify(seat.minds || []),
       status: existing && existing.status ? existing.status : seat.status,
-      changedAt: existing && existing.changedAt ? existing.changedAt : 0
+      changedAt: existing && existing.changedAt ? existing.changedAt : 0,
+      baseline: M.MODEL_BASELINE
     };
     return Object.assign(base, patch);
   }
@@ -611,6 +613,7 @@
             level: s.level ?? null,
             minds: JSON.stringify(Array.isArray(s.minds) ? s.minds : []),
             status: s.status === "Benched" ? "Benched" : "Active",
+            baseline: M.MODEL_BASELINE,
             changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now()
           });
         }

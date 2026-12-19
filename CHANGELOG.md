@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-19 | Roster: active models match live Hermes configs | Switchboard (Opus 5.5)
+
+Scatta: "update data to match current data including active models."
+
+- **Active models (`roster/roster-model.js`):** refreshed from each profile's `config.yaml` `model.default` (`hermes profile list`, 12:35 EST). Switchboard, Talkback, Tripwire and Jig changed from GPT Astra 6.3 to **Opus 5.5**. The other seats already matched: Cue, Receipts and Ledger on Opus 5.5; MisChief and Needle on Astra 6.3; Cold Read on Gemini Neon; Customs on DeepSeek V4.1 Flash; Radar on OpenRouter Auto; Unc on DeepSeek Unc; Roadies (compression) on Haiku 5.5 in every profile.
+- **Seat info:** Cold Read's role is now **Default runner · Outside reader**. Its job and notes describe the Dec 13 routing: most bounded work runs on Gemini Neon through agy, with no fallback and standing S2G/Studio approval, and the OpenRouter `neon` profile stays public-only. Jig's note matches its live model. New history row, and the baseline note now reads "match live Hermes configs as of Dec 19, 2026, 1:00 PM". Open items: Talkback's sign-in item notes it now runs on the Claude route. New item: the Dec 19 workbook still lists Astra for those four seats.
+- **Saved records no longer mask a refresh:** On Dash toggles used to copy the seat's model into Firebase, so an old snapshot would have hidden the new defaults. Seat records are now stamped `baseline: "live-2026-12-19"` (`MODEL_BASELINE`). `mergeState` applies a saved `activeModel` only when its record carries the current tag, and `seatToRecord` snapshots the model the page is showing, not the stored one. On Dash, level, Minds and status edits still carry over.
+- Bumped roster assets to `?v=20261219-roster3`; cache `scattabrain-unified-shell-v5-56f54979cc8c`.
+
+Verified (macOS, Google Chrome, fake Firebase): unit tests 80/80 (new baseline test checks all 14 seat models plus untagged, old-tag and current-tag records); `roster-browser` 12/12 (Switchboard change flow now goes Opus → Astra → Undo); `appbar` 11/11; `dashboard-rebuild` 8/8; `tracker-spaces`, `tracker-sync`, `desk-sync` 9/9 each; `unified-pwa` PASS; `dashboard-up-next.browser.py` PASS; `sync-roster.test.py` 4/4. Cross-version probe: deployed `6777d8c` toggles Talkback (saving an Astra snapshot), then the new code on the same backend shows Opus 5.5 with On Dash still off, and a new toggle plus reload keeps Opus and stamps the record. Control: without the `seatToRecord` change, that toggle brought back Astra. `git diff --check` clean.
+
 ## 2026-12-19 | Roster: Import JSON respects allowed Minds | Switchboard (Opus 5.5)
 
 Follow-up to PR #49 review note 1.

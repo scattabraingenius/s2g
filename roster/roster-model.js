@@ -9,7 +9,11 @@
   "use strict";
 
   const BASELINE_DATE = "2026-12-19";
-  const BASELINE_NOTE = "Active model baseline: Dec 19, 2026 (live Hermes configs update separately).";
+  const BASELINE_NOTE = "Active models match live Hermes configs as of Dec 19, 2026, 1:00 PM. Changes here don't change Hermes.";
+  /* Each saved seat record is stamped with the baseline it was written against. Records from an older baseline
+     (including On Dash toggles, which snapshot the model) don't override activeModel, so a live-config refresh
+     wins. Change this tag with each refresh. */
+  const MODEL_BASELINE = "live-2026-12-19";
   const MIND_ORDER = ["A", "O", "G", "Custom"];
 
   const MIND_META = {
@@ -111,7 +115,7 @@
     },
     {
       id: "switchboard", num: 2, name: "Switchboard", aka: "sb",
-      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
+      activeModel: "Opus 5.5", level: 5, minds: ["A", "O", "G"],
       modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
       room: "The Lab", role: "Operations lead",
       job: "Assigns work across rooms, settles priorities, brings verified results to Scatta.",
@@ -121,7 +125,7 @@
     },
     {
       id: "talkback", num: 3, name: "Talkback", aka: "talk",
-      activeModel: "GPT Astra 6.3", level: 4, minds: ["A", "O", "G"],
+      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
       modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
       room: "The Booth", role: "Producer · Booth lead",
       job: "Sets the brief, directs revisions, decides what's ready for Scatta's listen.",
@@ -161,7 +165,7 @@
     },
     {
       id: "tripwire", num: 7, name: "Tripwire", aka: "tw",
-      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
+      activeModel: "Opus 5.5", level: 5, minds: ["A", "O", "G"],
       modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
       room: "The Lab", role: "QA reviewer",
       job: "Reproduces failures in a build, or signs off that it passed. Never fixes what it reviews.",
@@ -181,12 +185,12 @@
     },
     {
       id: "jig", num: 9, name: "Jig", aka: "jig",
-      activeModel: "GPT Astra 6.3", level: 4, minds: ["A", "O", "G"],
+      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
       modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
       room: "The Lab", role: "Builder",
       job: "Builds code, tools and tests, and writes the handoff. Never signs off on its own fix.",
       status: "Active", hermesId: "jig", formerly: "Rivet / Breaksmith / Coder / Builder",
-      notes: "Astra 6.3 by default. Sol 6.2 and Opus 5.5 are manual options.",
+      notes: "Running Opus 5.5 (live config, Dec 19). Astra 6.3 and Sol 6.2 are the other options.",
       onDash: true
     },
     {
@@ -203,10 +207,10 @@
       id: "cold-read", num: 11, name: "Cold Read", aka: "cold",
       activeModel: "Gemini Neon", level: 4, minds: ["G"],
       modelOptions: ["Gemini Neon"],
-      room: "Guest", role: "Outside reader · Model tester",
-      job: "Challenges assumptions. Runs blind, exact-format and side-by-side model tests.",
+      room: "Guest", role: "Default runner · Outside reader",
+      job: "Does most bounded work for Switchboard: planning, builds, tests and reviews. Also challenges assumptions and runs model tests.",
       status: "Active", hermesId: "neon", formerly: "Bad News",
-      notes: "Public or synthetic, non-sensitive material only. Took Unc's spot.",
+      notes: "Default executor since Dec 13 (Scatta: \"have Neon do most the work\"). Assignments run on Gemini Neon through Antigravity (agy, Google AI Pro), with no fallback. Standing approval for S2G and Studio work. The separate neon Hermes profile (OpenRouter) stays public and non-sensitive only. Took Unc's spot.",
       onDash: true
     },
     {
@@ -252,6 +256,7 @@
   ];
 
   const BASELINE_HISTORY = [
+    { date: "2026-12-19", seat: "Switchboard, Talkback, Tripwire, Jig", change: "Active model refreshed from live Hermes configs: GPT Astra 6.3 → Opus 5.5. Cold Read's role updated to default runner (Neon via agy since Dec 13)." },
     { date: "2026-12-19", seat: "All", change: "Baseline imported from Dec 19 Roster spreadsheet with Mind fix (Cue = A, MisChief = O) and Level 1-5 ranking (Artificial Analysis v5.1, Dec 18)." },
     { date: "2026-12-17", seat: "Needle", change: "Listening model settled on GPT Astra 6.3. Blind qualification stays pending while listening hold is active." },
     { date: "2026-12-11", seat: "All", change: "Updated roster defaults and model options; Roadies compression set to Haiku 5.5 across profiles." },
@@ -260,7 +265,8 @@
 
   const OPEN_ITEMS = [
     { item: "Receipts job description", status: "To do", next: "Confirm the existing job text before replacing the placeholder.", added: "Dec 11" },
-    { item: "Verify Talkback's Claude sign-in", status: "To do", next: "Verify the Claude route directly before closing the old sign-in issue.", added: "Nov 23" },
+    { item: "Verify Talkback's Claude sign-in", status: "To do", next: "Live config runs Talkback on Opus 5.5 (Claude subscription) as of Dec 19. Run one test call before closing.", added: "Nov 23" },
+    { item: "Roster workbook Active Model column", status: "To do", next: "Dec 19 workbook still lists Astra 6.3 for Switchboard, Talkback, Tripwire and Jig; live configs run Opus 5.5. Decide whether the sheet tracks intended or live models.", added: "Dec 19" },
     { item: "PC-side Misc seat naming", status: "To do", next: "Decide whether PC-side Misc shares the MisChief seat or stays separate.", added: "Nov 23" },
     { item: "Repoint remaining agent profiles to dated roster", status: "To do", next: "Update profile docs still referencing the legacy spreadsheet version.", added: "Dec 4" },
     { item: "Leftover profile folder review", status: "To do", next: "Review unused legacy profile folders before keeping or archiving.", added: "Nov 23" },
@@ -433,7 +439,7 @@
       const seat = clone(base);
       const ov = seatOverrides.get(seat.id);
       if (ov) {
-        if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim()) {
+        if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim() && ov.baseline === MODEL_BASELINE) {
           seat.activeModel = canonicalModelName(ov.activeModel, models);
         }
         if (typeof ov.onDash === "boolean") seat.onDash = ov.onDash;
@@ -563,6 +569,7 @@
   return {
     BASELINE_DATE,
     BASELINE_NOTE,
+    MODEL_BASELINE,
     MIND_ORDER,
     MIND_META,
     ROOMS,
