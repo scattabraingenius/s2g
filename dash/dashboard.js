@@ -1,5 +1,5 @@
 "use strict";
-/* The Grind dashboard: clock, month calendar, weather, and CodexBar usage.
+/* The Grind dashboard: clock, Up next, Tracker, AI usage (split cards), weather, calendar, capture, deadline.
 
    Usage is written by scripts/usage-feed/push_usage.py on the Mac into a secret gist (one file,
    usage.json). FEED_GIST is that gist's id; ?feed=<url> overrides it for testing. The gist only
@@ -20,6 +20,13 @@ const savePrefs = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(p
 // Default city, rather than a device location prompt, on a new browser or cleared storage.
 const DEFAULT_PLACE = {name:"Troy, MI", lat:42.606, lon:-83.150};
 const validPlace = p => p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
+const isRestricted = (() => {
+  try {
+    const framed = typeof window === "object" && window.top !== window.self;
+    const namedLayout = new URLSearchParams(location.search || "").has("layout");
+    return framed || namedLayout;
+  } catch { return true; }
+})();
 
 /* ---------------- clock + calendar ---------------- */
 let calDay = "", clockTimer = null;
@@ -30,16 +37,18 @@ function clockHtml(now){
   const ampm = part("dayPeriod");
   return `${esc(part("hour"))}:${esc(part("minute"))}<span class="sec">:${esc(part("second"))}</span>` + (ampm && prefs.showClockPeriod === true ? `<span class="ampm">${esc(ampm)}</span>` : "");
 }
-$('clockPeriod')?.setAttribute?.('aria-pressed', String(prefs.showClockPeriod === true));
-$('clockPeriod')?.addEventListener?.('click', () => {
+$("clockPeriod")?.setAttribute?.("aria-pressed", String(prefs.showClockPeriod === true));
+$("clockPeriod")?.addEventListener?.("click", () => {
   prefs.showClockPeriod = prefs.showClockPeriod !== true;
   savePrefs();
-  $('clockPeriod').setAttribute('aria-pressed', String(prefs.showClockPeriod));
+  $("clockPeriod").setAttribute("aria-pressed", String(prefs.showClockPeriod));
   tickClock();
 });
 function tickClock(){
   const now = new Date();
   $("clockTime").innerHTML = clockHtml(now);
+  const dateEl = $("clockDate");
+  if(dateEl) dateEl.textContent = now.toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
   const day = now.toDateString();
   if(day !== calDay){ calDay = day; renderCalendar(now); }
 }
@@ -171,7 +180,7 @@ const wxSlotsFrom = arr => H() ? H().normSlots(arr) : arr;
 $("wxTimes").onclick = () => wxTimesEditor($("wxTimesEdit").hidden);
 $("wxUnits").onclick = () => { prefs.units = units() === "c" ? "f" : "c"; savePrefs(); loadWeather(); };
 
-/* ---------------- usage feed ---------------- */
+/* ---------------- usage feed (split across 7 movable cards) ---------------- */
 let feed = null, feedError = "";
 
 function feedUrls(){
@@ -206,8 +215,6 @@ function fmtLeft(ms){
 }
 function fmtAgo(ms){ const m = Math.round(ms / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${fmtLeft(ms)} ago`; }
 
-/* Runway card: verdict, one weekly chart for all providers, provider tiles, insights, history.
-   All numbers come from GrindWidgets.usageModel in usage-widgets.js. */
 // The feed supplies only the current Gemini snapshot. Keep just this cycle's
 // measured weekly points on this device; never synthesize a starting balance.
 function withGeminiHistory(feed,now){
@@ -230,41 +237,59 @@ function withGeminiHistory(feed,now){
   return {...feed,history:[...(feed.history||[]),...history]};
 }
 const SHOW = ["both","codex","claude","antigravity"];
+const PROV_HOSTS = {codex:"usageProvCodex", claude:"usageProvClaude", antigravity:"usageProvAntigravity"};
 const usageShow = () => SHOW.includes(prefs.usageShow) ? prefs.usageShow : "both";
-const widthOf = id => Math.max(300, Math.round($(id).clientWidth || 600));
+const widthOf = id => Math.max(240, Math.round($(id)?.clientWidth || 560));
 let usageModel = null;
+
+function renderProviderCard(id){
+  const host = $(PROV_HOSTS[id]), G = globalThis.GrindWidgets;
+  if(!host) return;
+  if(!usageModel?.ready){
+    host.innerHTML = `<p class="empty">${feedError ? "Usage feed unavailable." : feed ? "No provider data in the feed." : "Loading…"}</p>`;
+    return;
+  }
+  if(!usageModel.P[id]){
+    host.innerHTML = `<p class="empty">No data in feed for this provider.</p>`;
+    return;
+  }
+  host.innerHTML = G.tile(usageModel, id);
+}
 
 function renderUsage(){
   const now = Date.now(), G = globalThis.GrindWidgets;
   const age = feed?.checkedAt ? now - Date.parse(feed.checkedAt) : null;
-  $('feedAge').textContent = feedError ? 'Feed unavailable · showing last received readings' : age == null ? '' : `Feed checked ${fmtAgo(age)}`;
-  $('feedAge').classList.toggle('warn', !!feedError || age > FEED_STALE_MS);
+  $("feedAge").textContent = feedError ? "Feed unavailable · showing last received readings" : age == null ? "" : `Feed checked ${fmtAgo(age)}`;
+  $("feedAge").classList.toggle("warn", !!feedError || age > FEED_STALE_MS);
   if(typeof G?.usageModel !== "function") return;
-  usageModel = G.usageModel(feedError ? feed : withGeminiHistory(feed,now), now, !!feedError);
-  if($('resetNotice'))$('resetNotice').innerHTML=G.resetNotice(usageModel);
-  const show = usageShow()==='antigravity'&&!usageModel.P.antigravity?'both':usageShow();
-  const agButton=document.querySelector?.('[data-show="antigravity"]');
-  if(agButton)agButton.hidden=!usageModel.P.antigravity;
-  const tiles = $('usageTiles');
-  tiles.classList.toggle('single', show !== "both" || usageModel.ids.length < 2);
+  usageModel = G.usageModel(feedError ? feed : withGeminiHistory(feed, now), now, !!feedError);
+  if($("resetNotice")) $("resetNotice").innerHTML = G.resetNotice(usageModel);
+  const show = usageShow() === "antigravity" && !usageModel.P.antigravity ? "both" : usageShow();
+  const agButton = document.querySelector?.('[data-show="antigravity"]');
+  if(agButton) agButton.hidden = !usageModel.P.antigravity;
   for(const b of document.querySelectorAll?.("[data-show]") || []) b.setAttribute("aria-pressed", String(b.dataset.show === show));
+  for(const id of Object.keys(PROV_HOSTS)) renderProviderCard(id);
   if(!usageModel.ready){
-    $('usageVerdict').textContent = feedError ? 'Usage feed unavailable. Try Refresh.' : feed ? 'No provider data in the feed.' : 'Loading usage…';
-    for(const id of ['runway','runwayLegend','usageInsights','dailyChart','tokenChart']) $(id).innerHTML = '';
-    tiles.innerHTML = '';
+    $("usageVerdict").textContent = feedError ? "Usage feed unavailable. Try Refresh." : feed ? "No provider data in the feed." : "Loading usage…";
+    for(const id of ["runway","runwayLegend","usageInsights","dailyChart","tokenChart"]) if($(id)) $(id).innerHTML = "";
+    if($("usageAlertsEmpty")) $("usageAlertsEmpty").hidden = false;
     return;
   }
-  $('usageVerdict').innerHTML = G.verdict(usageModel);
+  $("usageVerdict").innerHTML = G.verdict(usageModel);
   drawRunway(show);
-  tiles.innerHTML = usageModel.ids.filter(id => show === "both" || show === id).map(id => G.tile(usageModel, id)).join('');
-  $('usageInsights').innerHTML = G.insightsHtml(usageModel);
-  $('dailyChart').innerHTML = G.dailyChart(usageModel, widthOf('dailyChart'));
-  $('tokenChart').innerHTML = G.tokenChart(usageModel, widthOf('tokenChart'));
+  const insHtml = G.insightsHtml(usageModel);
+  if($("usageInsights")) $("usageInsights").innerHTML = insHtml;
+  if($("usageAlertsEmpty")) $("usageAlertsEmpty").hidden = !!insHtml;
+  if($("dailyChart")) $("dailyChart").innerHTML = G.dailyChart(usageModel, widthOf("dailyChart"));
+  if($("tokenChart")) $("tokenChart").innerHTML = G.tokenChart(usageModel, widthOf("tokenChart"));
 }
 function drawRunway(show){
-  const G = globalThis.GrindWidgets, host = $('runway'), tip = $('runwayTip');
-  const r = G.runway(usageModel, widthOf('runway'), show);
-  host.innerHTML = r.svg; $('runwayLegend').innerHTML = G.runwayLegend(usageModel, show); tip.hidden = true;
+  const G = globalThis.GrindWidgets, host = $("runway"), tip = $("runwayTip");
+  if(!host || !usageModel?.ready) return;
+  const r = G.runway(usageModel, widthOf("runway"), show);
+  host.innerHTML = r.svg;
+  if($("runwayLegend")) $("runwayLegend").innerHTML = G.runwayLegend(usageModel, show);
+  if(tip) tip.hidden = true;
   const svg = host.querySelector?.("svg"); if(!svg || !r.t1) return;
   const xh = svg.querySelector(".xhair");
   const move = e => {
@@ -273,7 +298,7 @@ function drawRunway(show){
     if(t < r.t0 || t > r.t1) return leave();
     xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("opacity", ".4");
     tip.innerHTML = G.runwayTip(usageModel, t, show); tip.hidden = false;
-    const wrap = $('runwayWrap').getBoundingClientRect(), tw = tip.offsetWidth;
+    const wrap = $("runwayWrap").getBoundingClientRect(), tw = tip.offsetWidth;
     tip.style.left = Math.min(Math.max(0, e.clientX - wrap.left - tw / 2), wrap.width - tw) + "px";
   };
   const leave = () => { tip.hidden = true; xh.setAttribute("opacity", "0"); };
@@ -282,50 +307,98 @@ function drawRunway(show){
   svg.addEventListener("pointerleave", leave);
 }
 for(const b of document.querySelectorAll?.("[data-show]") || []) b.onclick = () => { prefs.usageShow = b.dataset.show; savePrefs(); renderUsage(); };
-// Quota-per-day opens by default on wide screens; both sections remember their state per device.
-for(const id of ["usageDaily","usageLogs"]){
-  const d = $(id), open = prefs.usageOpen?.[id];
-  if(!d.addEventListener) continue;
-  d.open = open ?? (id === "usageDaily" && !!globalThis.matchMedia?.("(min-width: 900px)").matches);
-  d.addEventListener("toggle", () => { prefs.usageOpen = {...prefs.usageOpen, [id]: d.open}; savePrefs(); if(d.open && usageModel?.ready) renderUsage(); });
-}
 let resizeTimer;
 globalThis.addEventListener?.("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => usageModel?.ready && renderUsage(), 150); });
-$('refreshUsage').onclick = () => loadFeed();
+if($("refreshUsage")) $("refreshUsage").onclick = () => loadFeed();
 
 /* ---------------- layout ---------------- */
 /* Card registry. `frac` is the default width as a share of the row (layout.js turns it into columns
-   for whatever screen this is). New cards are added here and appear at the end of saved layouts. */
-const CARDS = [
-  {id:"clock",    title:"Clock",         frac:0.25},
-  {id:"calendar", title:"Calendar",      frac:0.25},
-  {id:"weather",  title:"Weather",       frac:0.5},
-  {id:"next",     title:"Next deadline", frac:0.5},
-  {id:"capture",  title:"Capture",       frac:0.5},
-  {id:"usage",    title:"AI usage",      frac:1},
+   for 1920=6, 1440=4, 1024=3, 390=1). Saved layouts from the old unsplit version (referencing
+   "usage") fall back cleanly to these defaults. */
+const ALL_CARDS = [
+  {id:"clock",             title:"Clock",              frac:0.17},
+  {id:"up-next",           title:"Up next",            frac:0.33, privateCard:true},
+  {id:"tracker",           title:"Tracker",            frac:0.50, privateCard:true},
+  {id:"usage-chart",       title:"AI usage",           frac:0.67},
+  {id:"weather",           title:"Weather",            frac:0.33},
+  {id:"usage-codex",       title:"Codex",              frac:0.33},
+  {id:"usage-claude",      title:"Claude",             frac:0.33},
+  {id:"usage-antigravity", title:"Antigravity",        frac:0.33},
+  {id:"usage-alerts",      title:"Usage alerts",       frac:0.33},
+  {id:"usage-daily",       title:"Quota per day",      frac:0.38},
+  {id:"usage-logs",        title:"Local log activity", frac:0.33},
+  {id:"calendar",          title:"Calendar",           frac:0.33},
+  {id:"capture",           title:"Capture",            frac:0.38},
+  {id:"next",              title:"Next deadline",      frac:0.38},
 ];
+const CARDS = isRestricted ? ALL_CARDS.filter(c => !c.privateCard) : ALL_CARDS;
+if(isRestricted && $("trackerCard")) $("trackerCard").hidden = true;
 
-/* ---------------- sign-in, Capture card, Next deadline ---------------- */
+/* ---------------- sign-in, Capture card, Next deadline, Tracker card ---------------- */
 /* Same Google sign-in as the main app (reused automatically on this site and browser). The dashboard
-   only READS planner tasks, and only writes Vault records through VaultStore. While signed out, tasks
-   come from this browser's copy (grind.plan.v1), which the main app keeps when it is open here. */
+   only READS planner tasks and Tracker items, and only writes Vault records through VaultStore. */
 const vaultStore = globalThis.VaultStore?.create() || null;
 let captureUI = null, tasksRef = null, cloudTasks = null, tasksSource = "none", tasksError = "";
+let trackerRef = null, trackerItems = null, trackerSource = "none", trackerError = "", signedInUser = null;
+
+function renderTracker(){
+  const host = $("trackerBody"), countEl = $("trackerCount"), T = globalThis.GrindTrackerCard;
+  if(!host || !T || isRestricted) return;
+  let items = trackerItems, src = trackerSource;
+  if(signedInUser && items == null && globalThis.ListSync){
+    items = T.readLocal(localStorage, globalThis.ListSync);
+    src = items.length ? "local" : "none";
+  }
+  const sel = T.selectOpen(items || [], 5);
+  if(countEl) countEl.textContent = sel.totalOpen ? `${sel.totalOpen} open` : "";
+  host.innerHTML = T.renderHtml({
+    items: sel.items,
+    totalOpen: sel.totalOpen,
+    signedIn: !!signedInUser,
+    error: trackerError,
+    source: src,
+  });
+}
+
 const cloud = globalThis.GrindCloud?.create({
   onUser(user){
+    signedInUser = user || null;
     if(tasksRef){ try { tasksRef.off(); } catch {} tasksRef = null; }
+    if(trackerRef){ try { trackerRef.off(); } catch {} trackerRef = null; }
     if(user){
       vaultStore?.attach(cloud.ref(VaultSync.PATH + user.uid));
       tasksRef = cloud.plannerRef("tasks");
       tasksRef.on("value", snap => { const v = snap.val(); cloudTasks = Array.isArray(v) ? v : Object.values(v || {}); tasksSource = "cloud"; tasksError = ""; renderNext(true); },
         err => { tasksSource = "local"; tasksError = err?.code === "PERMISSION_DENIED" ? "This account can't read The Grind." : "Tasks could not be read."; renderNext(true); });
+      if(!isRestricted && globalThis.ListSync){
+        trackerRef = cloud.ref(ListSync.pathFor("tracker") + user.uid);
+        trackerRef.on("value", snap => {
+          try {
+            const recs = ListSync.recordsOf(snap.val(), "Tracker");
+            trackerItems = ListSync.items(recs);
+            trackerSource = "cloud";
+            trackerError = "";
+          } catch {
+            trackerItems = globalThis.GrindTrackerCard?.readLocal(localStorage, ListSync) || [];
+            trackerSource = "local";
+            trackerError = "";
+          }
+          renderTracker();
+        }, err => {
+          trackerItems = globalThis.GrindTrackerCard?.readLocal(localStorage, ListSync) || [];
+          trackerSource = trackerItems.length ? "local" : "none";
+          trackerError = trackerItems.length ? "" : (err?.code === "PERMISSION_DENIED" ? "This account can't read Tracker." : "Tracker could not be read.");
+          renderTracker();
+        });
+      }
     } else {
       vaultStore?.detach(); cloudTasks = null; tasksSource = "local"; renderNext(true);
+      trackerItems = null; trackerSource = "none"; trackerError = ""; renderTracker();
     }
     captureUI?.refresh();
   },
   onConnected(on){ vaultStore?.setOffline(!on); captureUI?.refresh(); },
-  onState(state){ if(state === "unavailable"){ tasksSource = "local"; renderNext(true); } captureUI?.refresh(); },
+  onState(state){ if(state === "unavailable"){ tasksSource = "local"; renderNext(true); renderTracker(); } captureUI?.refresh(); },
 }) || null;
 function localTasks(){ try { const v = JSON.parse(localStorage.getItem("grind.plan.v1") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }
 let nextHtml = "";
@@ -344,12 +417,16 @@ function renderNext(force){
   $("nextSource").innerHTML = note;
   if(force || html !== nextHtml){ nextHtml = html; host.innerHTML = html; }
 }
-globalThis.addEventListener?.("storage", e => { if(e.key === "grind.plan.v1" && tasksSource !== "cloud") renderNext(true); });
+globalThis.addEventListener?.("storage", e => {
+  if(e.key === "grind.plan.v1" && tasksSource !== "cloud") renderNext(true);
+  if((e.key === "grind.tracker.v2" || e.key?.startsWith("grind.tracker.pending.")) && trackerSource !== "cloud") renderTracker();
+});
 if(vaultStore && globalThis.GrindCapture && $("dashCapture").nodeType){
   /* No entry text on the wall screen (decided 2026-11-09): status and counts only. */
   captureUI = GrindCapture.mount($("dashCapture"), {store: vaultStore, cloud, recent: 0, rows: 2, draftKey: "dash",
     onRefresh(){ const n = vaultStore.entries().length; $("captureCount").textContent = n ? `${n} in the Vault` : ""; }});
 }
+renderTracker();
 cloud?.start();
 /* A card that changes size redraws its own charts. One frame of batching keeps a drag or a span
    change to a single redraw. Kept here rather than in usage-widgets.js, which the Stream Deck plugin
@@ -360,13 +437,20 @@ function cardResized(id){
   redrawQueued.add(id);
   (globalThis.requestAnimationFrame || (f => f()))(() => {
     redrawQueued.delete(id);
-    if(id === "usage" && usageModel?.ready) renderUsage();
+    if(usageModel?.ready){
+      const G = globalThis.GrindWidgets;
+      const show = usageShow() === "antigravity" && !usageModel.P.antigravity ? "both" : usageShow();
+      if(id === "usage-chart") drawRunway(show);
+      if(id === "usage-daily" && $("dailyChart")) $("dailyChart").innerHTML = G.dailyChart(usageModel, widthOf("dailyChart"));
+      if(id === "usage-logs" && $("tokenChart")) $("tokenChart").innerHTML = G.tokenChart(usageModel, widthOf("tokenChart"));
+    }
     if(id === "weather") drawStrip();
   });
 }
 if(globalThis.GrindLayout && document.querySelector){
   GrindLayout.mount({grid: document.querySelector("main.grid"), registry: CARDS, prefs, save: savePrefs,
-    search: location.search, onResize: cardResized, bar: $("layoutBar"), toggle: $("editLayout")});
+    search: location.search, onResize: cardResized, bar: $("layoutBar"), toggle: $("editLayout"),
+    legacyIds: ["usage"]});
 }
 
 /* ---------------- start ---------------- */

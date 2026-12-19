@@ -147,5 +147,5 @@
   });
   window.addEventListener('storage', e => { if (e.key === key || e.key === null) refresh(); });
   refresh();
-  card.hidden = false;
+  if (card.dataset.layoutHidden !== '1') card.hidden = false;
 })();

@@ -11,7 +11,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261218-nav1">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261217-blend">
+<link rel="stylesheet" href="dashboard.css?v=20261218-dash2">
 </head>
 <body>
 <header class="rw-bar" id="rw-bar" data-root="../" data-current="dash"></header>
@@ -31,60 +31,57 @@
   </header>
   <div class="layout-bar" id="layoutBar" hidden></div>
 
-  <section class="up-next" id="upNext" aria-labelledby="upNextHeading" hidden>
-    <div class="up-next-row">
-      <h2 id="upNextHeading">Up next</h2>
-      <p id="upNextTitle" dir="auto" aria-live="polite"></p>
-      <div class="up-next-actions">
-        <button type="button" class="chip up-next-done" id="upNextDone" hidden>✓ Done</button>
-        <button type="button" class="chip" id="upNextUndo" hidden>Undo</button>
-        <button type="button" class="chip" id="upNextAdd" aria-controls="upNextForm" aria-expanded="false" hidden>+ Add</button>
-      </div>
-    </div>
-    <form id="upNextForm" class="up-next-form" hidden>
-      <input id="upNextInput" type="text" aria-label="Next action" aria-describedby="upNextHelp" placeholder="What’s the next action?" maxlength="120" required autocomplete="off">
-      <button class="chip" type="submit">Add task</button>
-      <small id="upNextHelp">On this browser only. Other people using this browser can see it.</small>
-    </form>
-    <details id="upNextDetails" hidden>
-      <summary id="upNextSummary">All tasks</summary>
-      <ul id="upNextList"></ul>
-      <p id="upNextEmpty" hidden>No open tasks.</p>
-    </details>
-    <p id="upNextStatus" class="up-next-status" role="status"></p>
-  </section>
-
   <main class="grid">
     <section class="tile clock" data-card="clock" aria-label="Clock">
-      <button type="button" class="chip clock-period" id="clockPeriod" aria-pressed="false" title="Show or hide AM/PM">AM/PM</button>
-      <div class="clock-time" id="clockTime">--:--</div>
+      <div class="tile-head">
+        <span>Clock</span>
+        <button type="button" class="chip" id="clockPeriod" aria-pressed="false" title="Show or hide AM/PM">AM/PM</button>
+      </div>
+      <div class="clock-body">
+        <div class="clock-time" id="clockTime">--:--</div>
+        <div class="clock-date small muted" id="clockDate"></div>
+      </div>
     </section>
 
-    <section class="tile cal" data-card="calendar" aria-label="Calendar">
-      <div class="tile-head"><span id="calMonth"></span></div>
-      <div class="cal-grid" id="calGrid"></div>
+    <section class="tile up-next" id="upNext" data-card="up-next" aria-labelledby="upNextHeading" hidden>
+      <div class="tile-head">
+        <h2 id="upNextHeading">Up next</h2>
+        <div class="up-next-actions">
+          <button type="button" class="chip up-next-done" id="upNextDone" hidden>✓ Done</button>
+          <button type="button" class="chip" id="upNextUndo" hidden>Undo</button>
+          <button type="button" class="chip" id="upNextAdd" aria-controls="upNextForm" aria-expanded="false" hidden>+ Add</button>
+        </div>
+      </div>
+      <p id="upNextTitle" dir="auto" aria-live="polite"></p>
+      <form id="upNextForm" class="up-next-form" hidden>
+        <input id="upNextInput" type="text" aria-label="Next action" aria-describedby="upNextHelp" placeholder="What’s the next action?" maxlength="120" required autocomplete="off">
+        <button class="chip" type="submit">Add task</button>
+        <small id="upNextHelp">On this browser only. Other people using this browser can see it.</small>
+      </form>
+      <details id="upNextDetails" hidden>
+        <summary id="upNextSummary">All tasks</summary>
+        <ul id="upNextList"></ul>
+        <p id="upNextEmpty" hidden>No open tasks.</p>
+      </details>
+      <p id="upNextStatus" class="up-next-status" role="status"></p>
     </section>
 
-    <section class="tile weather" data-card="weather" aria-label="Weather" id="weather">
-      <div class="tile-head"><span id="wxPlace">Weather</span>
-        <span class="wx-head-actions"><button type="button" class="chip" id="wxTimes" aria-expanded="false" title="Choose the hourly check-in times">Times</button>
-        <button type="button" class="chip" id="wxUnits" title="Switch units">°F</button></span></div>
-      <div class="wx-times" id="wxTimesEdit" hidden></div>
-      <div id="wxBody"></div>
+    <section class="tile tracker-card" id="trackerCard" data-card="tracker" aria-label="Tracker">
+      <div class="tile-head">
+        <span>Tracker <span class="small muted" id="trackerCount"></span></span>
+        <a class="chip" href="../tracker/">Open Tracker</a>
+      </div>
+      <div id="trackerBody"><p class="empty">Loading Tracker…</p></div>
     </section>
 
-    <section class="tile next" data-card="next" aria-label="Next deadline">
-      <div class="tile-head"><span>Next deadline</span><span class="small" id="nextSource"></span></div>
-      <div id="nextBody" aria-live="off"></div>
-    </section>
-
-    <section class="tile capture-card" data-card="capture" aria-label="Capture">
-      <div class="tile-head"><span>Capture <span class="small muted" id="captureCount"></span></span><a class="chip" href="../capture/" title="Open the full capture page">Open</a></div>
-      <div id="dashCapture"></div>
-    </section>
-
-    <section class="usage-cc" data-card="usage" aria-label="AI usage">
-      <div class="tile-head"><span>AI usage</span><span class="cc-right"><span class="small" id="feedAge" role="status"></span><button class="chip" id="refreshUsage" type="button">Refresh</button></span></div>
+    <section class="tile usage-cc" data-card="usage-chart" aria-label="AI usage chart">
+      <div class="tile-head">
+        <span>AI usage</span>
+        <span class="cc-right">
+          <span class="small" id="feedAge" role="status"></span>
+          <button class="chip" id="refreshUsage" type="button">Refresh</button>
+        </span>
+      </div>
       <div id="resetNotice" role="status"></div>
       <p class="verdict" id="usageVerdict">Loading usage…</p>
       <div class="cc-bar">
@@ -98,33 +95,104 @@
       </div>
       <div class="runway-wrap" id="runwayWrap"><div id="runway"></div><div class="tip" id="runwayTip" hidden></div></div>
       <div class="legend" id="runwayLegend"></div>
-      <div class="prov-grid" id="usageTiles"></div>
+    </section>
+
+    <section class="tile weather" data-card="weather" aria-label="Weather" id="weather">
+      <div class="tile-head">
+        <span id="wxPlace">Weather</span>
+        <span class="wx-head-actions">
+          <button type="button" class="chip" id="wxTimes" aria-expanded="false" title="Choose the hourly check-in times">Times</button>
+          <button type="button" class="chip" id="wxUnits" title="Switch units">°F</button>
+        </span>
+      </div>
+      <div class="wx-times" id="wxTimesEdit" hidden></div>
+      <div id="wxBody"></div>
+    </section>
+
+    <section class="tile usage-prov" data-card="usage-codex" aria-label="Codex usage">
+      <div class="tile-head">
+        <span class="prov-head"><i style="--pc:var(--codex)"></i>Codex</span>
+        <span class="small muted">Weekly</span>
+      </div>
+      <div class="usage-prov-body" id="usageProvCodex"><p class="empty">Loading Codex…</p></div>
+    </section>
+
+    <section class="tile usage-prov" data-card="usage-claude" aria-label="Claude usage">
+      <div class="tile-head">
+        <span class="prov-head"><i style="--pc:var(--claude)"></i>Claude</span>
+        <span class="small muted">Weekly &amp; 5h</span>
+      </div>
+      <div class="usage-prov-body" id="usageProvClaude"><p class="empty">Loading Claude…</p></div>
+    </section>
+
+    <section class="tile usage-prov" data-card="usage-antigravity" aria-label="Antigravity usage">
+      <div class="tile-head">
+        <span class="prov-head"><i style="--pc:#9eecc9"></i>Antigravity</span>
+        <span class="small muted">Shared Gemini</span>
+      </div>
+      <div class="usage-prov-body" id="usageProvAntigravity"><p class="empty">Loading Antigravity…</p></div>
+    </section>
+
+    <section class="tile usage-alerts" data-card="usage-alerts" aria-label="Usage alerts">
+      <div class="tile-head"><span>Usage alerts</span></div>
       <ul class="insights" id="usageInsights" aria-label="Usage insights"></ul>
-      <details class="more" id="usageDaily">
-        <summary>Quota spent per day</summary>
-        <div id="dailyChart"></div>
-        <p class="note">Percentage points of each provider's own weekly quota, from the stored samples, by local day. Dashed line: what you can spend per day from now until reset. Faded bars are partial days. Antigravity history builds on this device while the dashboard is open.</p>
-      </details>
-      <details class="more" id="usageLogs">
-        <summary>Local log activity (API-price estimates)</summary>
-        <div id="tokenChart"></div>
-        <p class="note">Tokens from Codex CLI and Claude Code logs on the Mac only. Claude web, desktop and phone chats are not in these logs but do count against Claude's quota. Dollar figures are list-price estimates, not bills. A dot means no log that day, not zero.</p>
-      </details>
+      <p class="empty" id="usageAlertsEmpty" hidden>No active usage alerts.</p>
+    </section>
+
+    <section class="tile usage-daily" data-card="usage-daily" aria-label="Quota per day">
+      <div class="tile-head">
+        <span>Quota per day</span>
+        <span class="small muted">Weekly pts</span>
+      </div>
+      <div id="dailyChart"></div>
+      <p class="note">Percentage points of each provider's own weekly quota, from the stored samples, by local day. Dashed line: what you can spend per day from now until reset. Faded bars are partial days. Antigravity history builds on this device while the dashboard is open.</p>
+    </section>
+
+    <section class="tile usage-logs" data-card="usage-logs" aria-label="Local log activity">
+      <div class="tile-head">
+        <span>Local log activity</span>
+        <span class="small muted">API-price estimates</span>
+      </div>
+      <div id="tokenChart"></div>
+      <p class="note">Tokens from Codex CLI and Claude Code logs on the Mac only. Claude web, desktop and phone chats are not in these logs but do count against Claude's quota. Dollar figures are list-price estimates, not bills. A dot means no log that day, not zero.</p>
+    </section>
+
+    <section class="tile cal" data-card="calendar" aria-label="Calendar">
+      <div class="tile-head"><span id="calMonth"></span></div>
+      <div class="cal-grid" id="calGrid"></div>
+    </section>
+
+    <section class="tile capture-card" data-card="capture" aria-label="Capture">
+      <div class="tile-head">
+        <span>Capture <span class="small muted" id="captureCount"></span></span>
+        <a class="chip" href="../capture/" title="Open the full capture page">Open</a>
+      </div>
+      <div id="dashCapture"></div>
+    </section>
+
+    <section class="tile next" data-card="next" aria-label="Next deadline">
+      <div class="tile-head">
+        <span>Next deadline</span>
+        <span class="small" id="nextSource"></span>
+      </div>
+      <div id="nextBody" aria-live="off"></div>
     </section>
   </main>
 
   <p class="foot muted small">Usage comes from CodexBar and the Antigravity CLI on the Mac. Weather: Open-Meteo.</p>
 </div>
-<script src="usage-widgets.js?v=20261211-agchart"></script>
+<script src="usage-widgets.js?v=20261218-dash2"></script>
+<script src="../sync/list-sync.js?v=20261109-tasks2"></script>
+<script src="tracker-card.js?v=20261218-dash2"></script>
 <script src="../capture/vault-sync.js?v=20261109-vault2"></script>
 <script src="../capture/vault-store.js?v=20261109-vault2"></script>
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="../capture/capture-ui.js?v=20261109-vault2"></script>
 <script src="next-task.js?v=20261109-vault2"></script>
-<script src="layout.js?v=20261112-clock1"></script>
+<script src="layout.js?v=20261218-dash2"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
-<script src="dashboard.js?v=20261211-agchart"></script>
-<script src="up-next.js?v=20261203-upnext2"></script>
+<script src="dashboard.js?v=20261218-dash2"></script>
+<script src="up-next.js?v=20261218-dash2"></script>
 <script src="../sync/owner-board.js"></script>
 </body>
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-18 | Dashboard rebuild (Scatta's S2G list items 12–13) | Cold Read (Gemini 4 Neon Medium via agy)
+
+`s2g/nav-cleanup-1218` (local only, not deployed).
+
+- **Split AI usage into 7 movable, resizable cards (`dash/index.html`, `dash/dashboard.js`, `dash/dashboard.css`):** Broke up the monolithic AI usage block into independent layout cards: (1) AI usage chart + provider filter (`usage-chart`), (2) Codex (`usage-codex`), (3) Claude (`usage-claude`), (4) Antigravity (`usage-antigravity`), (5) Usage alerts (`usage-alerts`), (6) Quota per day (`usage-daily`), and (7) Local log activity (`usage-logs`). Kept all existing data and forecast logic in `dash/usage-widgets.js`.
+- **Movable, compact Up Next (`dash/index.html`, `dash/up-next.js`, `dash/dashboard.css`):** Unfroze the Up Next panel and moved it into `main.grid` as a normal `data-card="up-next"` tile that can be reordered, resized, and hidden in Edit layout mode, while staying compact when empty and hidden on `?layout=` wall screens.
+- **Read-only Tracker card (`dash/tracker-card.js`, `dash/dashboard.js`):** Added a `Tracker` card (`data-card="tracker"`) that reads open items read-only from the existing Tracker sync store (`planners/the-grind-scattabrain-2026/trackerSync/accounts/<uid>` via `ListSync`, with read-only local cache fallback `grind.tracker.v2` — no new sync rules needed). Shows the top 5 open items with title, due date/lane hint, and profile pill (`Life`, `Studio`, `ALL CAPS`, `Work`), plus an **Open Tracker** link. Hidden on `?layout=` wall screens.
+- **Balanced non-stretching grid & consistent card headers (`dash/dashboard.css`, `dash/layout.js`):** Switched `.grid` to `align-items: start; grid-auto-flow: dense;` so tall cards no longer stretch their neighbours into empty space. Made Clock compact at the top, let Weather and Calendar shrink to their content, unified `.tile-head` styling across all cards, and tuned default spans for 1920 (6 cols), 1440 (4 cols), 1024 (3 cols), and 390 (1 col). Added legacy layout fallback (`legacyIds: ["usage"]`) in `dash/layout.js` so old saved layouts fall back cleanly to the new defaults. Kept the shared app bar on `dash/`.
+- **Rounded floats, legend & end-label fixes (`dash/usage-widgets.js`):** Rounded 6h speed-up points, daily points, and used percentages to 1 decimal place (eliminating raw floats like `6.66999999999995` and `46.35999999999999`). Grouped the runway chart legend into two balanced rows (series/pace + resets) and increased minimum vertical separation between end labels to prevent collisions.
+- **Cache & versioning:** Bumped `?v=20261218-dash2` on updated `dash/` assets, added `./dash/tracker-card.js?v=20261218-dash2` to `service-worker.js` `APP_SHELL`, and refreshed the offline shell (`scattabrain-unified-shell-v5-4360706c363e`).
+
+Verified (before → after):
+- `node --test tests/usage-widgets.test.cjs`: 21/21 → 22/22 (added float rounding & legend row test)
+- `node tests/dashboard-layout.test.cjs`: 7/7 → 8/8 (added legacy layout fallback test)
+- `node tests/dashboard-hourly.test.cjs`: 6/6 → 6/6
+- `node tests/dashboard-weather.test.cjs`: 3/3 → 3/3
+- `node tests/next-task.test.cjs`: 10/10 → 10/10
+- `node tests/dashboard-rebuild.browser.test.cjs` (new, Chrome via Playwright): 7/7 (split cards, float rounding, read-only Tracker card, movable/resizable Up Next, legacy fallback, 1920/1440/1024/390px layout & compact Clock, `?layout=wall` privacy)
+- `python3 tests/dashboard-up-next.browser.py`: PASS (app shell precache, 1440px, 390px, edges)
+- `node tests/appbar.test.cjs`: 10/10; `node tests/unified-pwa.test.cjs`: PASS. Local only, not deployed.
+
 ## 2026-12-18 | Nav cleanup (Scatta's S2G list items 4, 6–10) | Cold Read (Gemini 4 Neon Medium via agy)
 
 `s2g/nav-cleanup-1218` (local only, not deployed).

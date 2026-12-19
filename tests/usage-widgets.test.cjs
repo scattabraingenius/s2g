@@ -125,3 +125,27 @@ test('Gemini history excludes other resets and supplies the 24h rate',()=>{
  assert.match(w.runway(m,360,'antigravity').svg,/polygon/);
  assert.doesNotMatch(w.runway(model({antigravity:antigravitySample},now,true)).svg,/circle/);
 });
+test('floats in insights, daily points, and charts are rounded to 1 decimal place',()=>{
+ // Reproduce binary float drift: 46.36 - 0 = 46.36, 45.94 - 39.27 = 6.669999999999995
+ const reset=antigravitySample.windows.weekly.resetsAt;
+ const agNow={observedAt:new Date(now).toISOString(),windows:{
+  weekly:{remainingPercent:54.06,resetsAt:reset},
+  fiveHour:{remainingPercent:100,resetsAt:'2026-11-06T18:00:00Z'}
+ }};
+ const hist=[
+  {t:new Date(now-24*H).toISOString(),u:{antigravity:{weekly:34.64}},r:{antigravity:{weekly:reset}}},
+  {t:new Date(now-6*H).toISOString(),u:{antigravity:{weekly:39.27}},r:{antigravity:{weekly:reset}}},
+  {t:new Date(now-3*H).toISOString(),u:{antigravity:{weekly:42.61}},r:{antigravity:{weekly:reset}}}
+ ];
+ const m=model({antigravity:agNow,history:hist},now);
+ const ins=w.insights(m).map(i=>i.text).join(' ');
+ assert.match(ins,/6\.7 points in the last 6h/);
+ assert.doesNotMatch(ins,/\d+\.\d{2,}/);
+ const daily=w.dailyChart(m,480);
+ assert.doesNotMatch(daily,/\d+\.\d{2,}\s*(?:points|<\/text>)/);
+ const tileHtml=w.tile(m,'antigravity');
+ assert.match(tileHtml,/used 45\.9%/);
+ // Legend groups series and resets into separate rows
+ const leg=w.runwayLegend(m);
+ assert.equal((leg.match(/class="legend-row"/g)||[]).length,2);
+});
