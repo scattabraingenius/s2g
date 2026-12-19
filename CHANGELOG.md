@@ -10,6 +10,8 @@
 
 Verified (Mac, Chrome for Testing 1243 via Playwright): `tests/dashboard-layout.test.cjs` 11/11 (3 new: fine grid, corner snap, heights); `tests/dashboard-rebuild.browser.test.cjs` 8/8 six runs in a row (new: real mouse drag of the handle and corner, clock fills ≥85% of its box with no date and its font grows >1.5× after a corner drag); usage-widgets 22/22, hourly 6/6, weather 3/3, next-task 10/10, appbar 10/10, unified-pwa pass, dashboard-up-next.browser.py pass. Screenshot checked at 1920: clock fills the card width, no clipping. The 390px check initially failed intermittently (layout settled after ~200ms with the new sub-columns); fixed by a resize listener and a full-width phone rule, and the test now waits for the layout rather than a fixed 80ms. Not yet checked on Scatta's 4K screen.
 
+Deployed 2026-12-18 | Switchboard: PR #48 merged (00fc996); GitHub Pages built 00fc996; live layout.js, dashboard.js, dashboard.css, dash/index.html and service-worker.js match main byte for byte. Open: Scatta's check on his screen (reload the dashboard once so the new service worker takes over).
+
 ## 2026-12-18 | Dashboard rebuild (Scatta's S2G list items 12–13) | Cold Read (Gemini 4 Neon Medium via agy)
 
 `s2g/nav-cleanup-1218` (local only, not deployed).
