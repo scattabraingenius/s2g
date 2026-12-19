@@ -9,11 +9,11 @@
   "use strict";
 
   const BASELINE_DATE = "2026-12-19";
-  const BASELINE_NOTE = "Active models match live Hermes configs as of Dec 19, 2026, 1:00 PM. Changes here don't change Hermes.";
+  const BASELINE_NOTE = "Active models match live Hermes configs as of Dec 19, 2026, 1:05 PM (quota plan). Changes here don't change Hermes.";
   /* Each saved seat record is stamped with the baseline it was written against. Records from an older baseline
      (including On Dash toggles, which snapshot the model) don't override activeModel, so a live-config refresh
      wins. Change this tag with each refresh. */
-  const MODEL_BASELINE = "live-2026-12-19";
+  const MODEL_BASELINE = "live-2026-12-19b";
   const MIND_ORDER = ["A", "O", "G", "Custom"];
 
   const MIND_META = {
@@ -115,12 +115,12 @@
     },
     {
       id: "switchboard", num: 2, name: "Switchboard", aka: "sb",
-      activeModel: "Opus 5.5", level: 5, minds: ["A", "O", "G"],
+      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
       modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
       room: "The Lab", role: "Operations lead",
       job: "Assigns work across rooms, settles priorities, brings verified results to Scatta.",
       status: "Active", hermesId: "default", formerly: "Orch",
-      notes: "Swaps between Claude and GPT by usage. ID stays default (Hermes can't rename it).",
+      notes: "Swaps between Claude and GPT by usage. Dec 19, 1 PM: moved to Astra 6.3 because it was ~95% of Claude burn and Claude was on pace to run out Wed (resets Fri 9 AM). ID stays default (Hermes can't rename it).",
       onDash: true
     },
     {
@@ -256,6 +256,7 @@
   ];
 
   const BASELINE_HISTORY = [
+    { date: "2026-12-19", seat: "Switchboard", change: "Quota plan: Opus 5.5 → GPT Astra 6.3. Claude 79% left but burning 18–19%/d against a 13.5%/d budget (out Wed, resets Fri); Codex 78% left, 6–12%/d against 15.2%/d. Other seats unchanged." },
     { date: "2026-12-19", seat: "Switchboard, Talkback, Tripwire, Jig", change: "Active model refreshed from live Hermes configs: GPT Astra 6.3 → Opus 5.5. Cold Read's role updated to default runner (Neon via agy since Dec 13)." },
     { date: "2026-12-19", seat: "All", change: "Baseline imported from Dec 19 Roster spreadsheet with Mind fix (Cue = A, MisChief = O) and Level 1-5 ranking (Artificial Analysis v5.1, Dec 18)." },
     { date: "2026-12-17", seat: "Needle", change: "Listening model settled on GPT Astra 6.3. Blind qualification stays pending while listening hold is active." },

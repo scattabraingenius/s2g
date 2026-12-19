@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-19 | Roster: Switchboard on Astra 6.3 (quota plan) | Switchboard (Opus 5.5)
+
+Scatta: "look at roster, quota, and set each agent to the model you think they should be set at for today."
+
+- **Fresh meters, 12:52 EST:**
+  - Claude Pro weekly: 79% left, resets Fri 9 AM. Burning 18–19%/d against a 13.5%/d budget, on pace to run out Wed.
+  - Codex Plus weekly: 78% left, resets Thu 3:40 PM. Burning 6–12%/d against 15.2%/d.
+  - Antigravity Gemini weekly: 36% left, resets today 4:51 PM.
+- **Profile tokens, last 48h:** `default` (Switchboard) was ~97M of ~102M Claude tokens. Next were Jig 2.8M, Ledger 1.2M and Talkback 1.1M.
+- **Live change (outside the repo):** `~/.hermes/config.yaml` changed from `claude-opus-5-5[1m]` to `gpt-6.3-astra` / `openai-codex`, the same block as MisChief. A test call ran as `gpt-6.3-astra` / `openai-codex` in `state.db`. Other profiles are unchanged.
+- **Roster:** Switchboard `activeModel` is now GPT Astra 6.3, `MODEL_BASELINE` is `live-2026-12-19b` (so records saved for the earlier Opus baseline no longer override it), and a history row was added. Tests flipped to match. Assets bumped to `?v=20261219-roster4`; cache `scattabrain-unified-shell-v5-b81fab7a9b4c`.
+
+Verified: unit tests 80/80; `roster-browser` 12/12; `appbar` 11/11; `dashboard-rebuild` 8/8; `tracker-spaces`, `tracker-sync`, `desk-sync` 9/9 each; `unified-pwa` PASS; `dashboard-up-next` PASS; diff check clean.
+
 ## 2026-12-19 | Roster: active models match live Hermes configs | Switchboard (Opus 5.5)
 
 Scatta: "update data to match current data including active models."
