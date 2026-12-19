@@ -1,4 +1,4 @@
-const CACHE_NAME = "scattabrain-unified-shell-v5-4342cdc27cb0";
+const CACHE_NAME = "scattabrain-unified-shell-v5-26cd7ba0923f";
 // Cache Storage is per-origin, not per service-worker scope: /the-grind/ and /s2g/ share one
 // origin (scattabraingenius.github.io), so an unqualified CACHE_NAME could let one site's
 // activate cleanup delete the other site's live cache once their content hashes diverge.
@@ -35,11 +35,16 @@ const APP_SHELL = [
   "./audio/album/planner-status.js",
   "./audio/album/planner.css?v=20261209-triage1",
   "./shared/appbar.css?v=20261218-nav1",
-  "./shared/appbar.js?v=20261218-nav1",
+  "./shared/appbar.js?v=20261219-roster1",
   "./sync/owner-board.js",
   "./tracker/tracker.js",
   "./tracker/",
   "./tracker/index.html",
+  "./roster/",
+  "./roster/index.html",
+  "./roster/roster.css?v=20261219-roster1",
+  "./roster/roster-model.js?v=20261219-roster1",
+  "./roster/roster.js?v=20261219-roster1",
   "./studio/desk/",
   "./studio/desk/index.html",
   "./studio/desk/catalog-bridge.js",
@@ -59,11 +64,12 @@ const APP_SHELL = [
   "./studio/app.js?v=20261210-triage2",
   "./dash/",
   "./dash/index.html",
-  "./dash/dashboard.js?v=20261218-dash3",
-  "./dash/dashboard.css?v=20261218-dash3",
+  "./dash/dashboard.js?v=20261219-roster1",
+  "./dash/dashboard.css?v=20261219-roster1",
   "./dash/up-next.js?v=20261218-dash2",
   "./dash/usage-widgets.js?v=20261218-dash2",
   "./dash/tracker-card.js?v=20261218-dash2",
+  "./dash/roster-card.js?v=20261219-roster1",
   "./dash/layout.js?v=20261218-dash3",
   "./dash/hourly.js?v=20261109-vault2",
   "./dash/next-task.js?v=20261109-vault2",
@@ -142,7 +148,7 @@ self.addEventListener("fetch", event => {
         return response;
       }).catch(() =>
         caches.match(request).then(response => response ||
-          (url.pathname.includes("/tracker/") ? caches.match("./tracker/index.html") : url.pathname.includes("/studio/desk/") ? caches.match("./studio/desk/index.html") : url.pathname.includes("/audio/") ? caches.match("./audio/index.html") : url.pathname.includes("/lyrics/") ? caches.match("./lyrics/index.html") : url.pathname.includes("/mm/") ? caches.match("./mm/index.html") : url.pathname.includes("/dash/") ? caches.match("./dash/index.html") : url.pathname.includes("/studio/") ? caches.match("./studio/index.html") : url.pathname.includes("/capture/") ? caches.match("./capture/index.html") : caches.match("./index.html")))
+          (url.pathname.includes("/roster/") ? caches.match("./roster/index.html") : url.pathname.includes("/tracker/") ? caches.match("./tracker/index.html") : url.pathname.includes("/studio/desk/") ? caches.match("./studio/desk/index.html") : url.pathname.includes("/audio/") ? caches.match("./audio/index.html") : url.pathname.includes("/lyrics/") ? caches.match("./lyrics/index.html") : url.pathname.includes("/mm/") ? caches.match("./mm/index.html") : url.pathname.includes("/dash/") ? caches.match("./dash/index.html") : url.pathname.includes("/studio/") ? caches.match("./studio/index.html") : url.pathname.includes("/capture/") ? caches.match("./capture/index.html") : caches.match("./index.html")))
       )
     );
     return;

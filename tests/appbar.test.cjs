@@ -41,7 +41,10 @@ async function checkAppBarOnPage(page, label, { expectProfiles, expectCurrent })
   const topNavLabels = await page.$$eval(".rw-nav > a, .rw-nav > details > summary", els =>
     els.map(e => e.textContent.trim())
   );
-  assert.deepEqual(topNavLabels, ["Home", "Studio", "Dash", "Tracker", "Life", "All apps"], `${label}: unexpected top nav labels`);
+  assert.deepEqual(topNavLabels, ["Home", "Studio", "Dash", "Tracker", "Roster", "Life", "All apps"], `${label}: unexpected top nav labels`);
+
+  const rosterUrl = await page.locator('.rw-nav a[data-nav="roster"]').evaluate(a => new URL(a.href).pathname);
+  assert.ok(rosterUrl.endsWith("/roster/"), `${label}: Roster should link to /roster/, got ${rosterUrl}`);
 
   // Item 6: no Time button anywhere in nav
   assert.equal(await page.locator('.rw-nav a[href*="#time"]').count(), 0, `${label}: Time link must be removed`);
@@ -181,7 +184,14 @@ async function checkAppBarOnPage(page, label, { expectProfiles, expectCurrent })
     await checkAppBarOnPage(studioPage, "Studio Classic", { expectProfiles: false, expectCurrent: "studio" });
     ok("Studio Classic renders shared app bar cleanly at 390, 768, 1440");
 
-    for (const [name, p] of [["Tracker A", A], ["Tracker B", B], ["Dash", dashPage], ["Studio Desk", deskPage], ["Studio Classic", studioPage]]) {
+    // 9. Shared app bar on Roster
+    const { page: rosterPage } = await newAuthedPage(browser, fb);
+    await rosterPage.goto(server.url + "roster/");
+    await rosterPage.waitForSelector("html.owner-open", { state: "attached" });
+    await checkAppBarOnPage(rosterPage, "Roster", { expectProfiles: false, expectCurrent: "roster" });
+    ok("Roster renders shared app bar cleanly at 390, 768, 1440");
+
+    for (const [name, p] of [["Tracker A", A], ["Tracker B", B], ["Dash", dashPage], ["Studio Desk", deskPage], ["Studio Classic", studioPage], ["Roster", rosterPage]]) {
       assert.deepEqual(p.__errors, [], `${name} page errors: ${p.__errors.join(" | ")}`);
     }
     ok("zero page errors across all S2G pages");

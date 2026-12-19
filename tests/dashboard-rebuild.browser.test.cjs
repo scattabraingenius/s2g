@@ -228,7 +228,8 @@ function makeUsageFixture() {
     await wall.waitForSelector("#runway svg");
     assert.equal(await wall.locator("#upNext").isVisible(), false, "Up Next must stay hidden on ?layout=wall");
     assert.equal(await wall.locator("#trackerCard").isVisible(), false, "Tracker must stay hidden on ?layout=wall");
-    ok("Wall layout (?layout=wall) keeps Up Next and Tracker hidden");
+    assert.equal(await wall.locator("#rosterCard").isVisible(), false, "Roster On deck must stay hidden on ?layout=wall");
+    ok("Wall layout (?layout=wall) keeps Up Next, Tracker and Roster hidden");
 
     assert.deepEqual(errors, [], `Page errors: ${errors.join("; ")}`);
     await ctx.close();

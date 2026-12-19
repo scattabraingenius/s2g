@@ -30,7 +30,11 @@
   let serial = 0, active = false, auth;
   const fail = () => {hide(); show('Cannot verify sign-in. Check your connection and retry.', 'Retry');};
   async function load(user, id) {
-    const files = kind === 'desk' ? ['../../lyrics/songs.js','../../audio/tracks.js','../catalog.js','../model.js','../../lyrics/review-tools.js','../stores.js','catalog-bridge.js','sessions.js','desk.js'] : ['tracker.js'];
+    const files = kind === 'desk'
+      ? ['../../lyrics/songs.js','../../audio/tracks.js','../catalog.js','../model.js','../../lyrics/review-tools.js','../stores.js','catalog-bridge.js','sessions.js','desk.js']
+      : kind === 'roster'
+        ? ['roster-model.js?v=20261219-roster1','roster.js?v=20261219-roster1']
+        : ['tracker.js'];
     const ok = () => serial===id && auth.currentUser?.uid===user.uid;
     active = true;
     window.s2gOwner = Object.freeze({uid:user.uid, scope:allow, ok});
@@ -44,7 +48,8 @@
     }
     if (!ok()) return;
     if (!window.s2gBoardReady) throw Error('Board unavailable');
-    document.title=(kind==='tracker'?'Tracker':'Studio Desk')+' | S2G · Signed in';
+    const boardTitle = kind === 'tracker' ? 'Tracker' : kind === 'roster' ? 'Roster' : 'Studio Desk';
+    document.title = boardTitle + ' | S2G · Signed in';
     root.classList.add('owner-open');
     window.dispatchEvent(new Event('resize'));
   }
