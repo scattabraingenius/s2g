@@ -82,7 +82,7 @@ function findByDataKey(key){
   for(let i=0;i<els.length;i++)if(els[i].dataset.k===key)return els[i];
   return null;
 }
-function autoGrow(el){if(!el||!el.scrollHeight)return;el.style.height='auto';el.style.height=el.scrollHeight+'px';}
+function autoGrow(el){if(!el||!el.scrollHeight)return;el.style.height='auto';const extra=Math.max(0,el.offsetHeight-el.clientHeight);el.style.height=(el.scrollHeight+extra)+'px';}
 /* A drawer drawn while the board is still hidden (deep link before the owner gate opens) measures 0;
    grow it once it gets a real size. Width changes (docked panel, resize) re-fit it too. */
 const growObs=typeof ResizeObserver==='function'?new ResizeObserver(es=>{for(const e of es){const el=e.target,w=Math.round(e.contentRect.width);if(el.isConnected&&w&&el.__gw!==w){el.__gw=w;autoGrow(el);}}}):null;
@@ -853,10 +853,10 @@ function commitField(el){
     else{v=t;}
   }
   else if(f==='state'){if(!VALID_STATES.includes(v))return false;}
-  else if(f==='next'||f==='why'){v=v.trim().slice(0,300);}
+  else if(f==='next'||f==='why'){v=v.replace(/\s*\r?\n\s*/g,' ').trim().slice(0,300);}
   else if(f==='notes'){v=v.trim().slice(0,2000);}
   else if(f==='comments'){v=v.trim().slice(0,4000);}
-  else if(f==='blocker'){v=v.trim().slice(0,200);}
+  else if(f==='blocker'){v=v.replace(/\s*\r?\n\s*/g,' ').trim().slice(0,200);}
   else if(f==='owner'){v=v.trim().slice(0,80);}
   else if(f==='project'){v=v.trim().slice(0,60);}
   else if(f==='source'){v=v.trim().slice(0,2048);}
@@ -895,7 +895,7 @@ function clearFilters(){
 /* ---------- navigation / deep links ---------- */
 function setHash(h){try{history.replaceState(null,'',h?'#'+h:location.pathname+location.search);}catch(e){}}
 function openDrawer(id,el){S.drawerId=id;S.drawerReturn=el&&el.dataset.k?el.dataset.k:null;setHash('item-'+encodeURIComponent(id));S._focusAfter=['#dr-h'];}
-function closeDrawer(){const r=S.drawerReturn;S.drawerId=null;S.drawerReturn=null;setHash('');S._focusAfter=r?[{dataKey:r},'#res-h']:['#res-h'];}
+function closeDrawer(){const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#drawer')&&ae.dataset&&ae.dataset.field)commitField(ae);const r=S.drawerReturn;S.drawerId=null;S.drawerReturn=null;setHash('');S._focusAfter=r?[{dataKey:r},'#res-h']:['#res-h'];}
 function stepDrawer(d){const L=navList(),i=L.indexOf(S.drawerId),j=i+d;if(i<0||j<0||j>=L.length)return;S.drawerId=L[j];setHash('item-'+encodeURIComponent(L[j]));}
 function applyHash(){
   if(RESTRICTED_STARTUP){render();return;}
@@ -1146,57 +1146,71 @@ function drawerHTML(it){
   const L=navList(),idx=L.indexOf(it.id),l=lane(it),doneState=isDone(it),pl=projLabel(it.project);
   const posTxt=idx>=0?(idx+1)+' of '+L.length:(doneState?'Completed':'Item');
   const focusHere=S.focus&&S.focus.id===it.id;
-  let actions='';
+  let heroActions='',belowHero='';
   if(doneState){
-    actions='<div class="dr-actions"><button type="button" class="btn primary" data-act="reopen" data-id="'+esc(it.id)+'" data-k="dr-reopen">↺ Re-open item</button></div>';
+    heroActions='<div class="dr-actions"><button type="button" class="btn primary" data-act="reopen" data-id="'+esc(it.id)+'" data-k="dr-reopen">↺ Re-open item</button></div>';
   }else if(l==='waiting'||l==='blocked'){
-    actions='<div class="waitbox'+(l==='blocked'?' blocked':'')+'"><p><b>'+(l==='blocked'?'Blocked:':'Waiting on:')+'</b> '+esc(it.blocker||'Not specified')+'</p>'+
+    belowHero='<div class="waitbox'+(l==='blocked'?' blocked':'')+'"><p><b>'+(l==='blocked'?'Blocked:':'Waiting on:')+'</b> '+esc(it.blocker||'Not specified')+'</p>'+
       '<div class="row-gap"><button type="button" class="btn primary sm" data-act="ready" data-id="'+esc(it.id)+'" data-k="dr-ready">Mark Ready</button><button type="button" class="btn sm" data-act="done" data-id="'+esc(it.id)+'" data-k="dr-done">✓ Done</button></div></div>';
   }else{
-    actions='<div class="dr-actions">'+(focusHere?'<button type="button" class="btn primary" data-act="pause-just" data-k="dr-pause">❙❙ Pause focus</button>':'<button type="button" class="btn primary" data-act="start" data-id="'+esc(it.id)+'" data-k="dr-start">▸ '+(l==='active'?'Resume':'Start')+' focus</button>')+
+    heroActions='<div class="dr-actions">'+(focusHere?'<button type="button" class="btn primary" data-act="pause-just" data-k="dr-pause">❙❙ Pause focus</button>':'<button type="button" class="btn primary" data-act="start" data-id="'+esc(it.id)+'" data-k="dr-start">▸ '+(l==='active'?'Resume':'Start')+' focus</button>')+
       '<button type="button" class="btn" data-act="done" data-id="'+esc(it.id)+'" data-k="dr-done">✓ Done</button>'+
       '<button type="button" class="btn" data-act="pick" data-id="'+esc(it.id)+'" data-k="dr-pick" aria-pressed="'+(S.pinned===it.id)+'">'+(S.pinned===it.id?'★ Pinned next':'☆ Pin next')+'</button></div>';
   }
-  actions=(it.answer?'<p class="crumb"><span>Answer</span>'+esc(it.answer)+'</p>':'')+answersHTML(it,'da')+actions;
+  const extraTop=(it.answer?'<p class="crumb"><span>Answer</span>'+esc(it.answer)+'</p>':'')+answersHTML(it,'da')+belowHero;
   const logs=(it.log||[]).slice(-6).reverse();
   const encId=encodeURIComponent(it.id);
   return '<div class="dr-head">'+
-      '<button type="button" class="btn icon" data-act="prev" data-k="dr-prev" aria-label="Previous item ( [ )"'+(idx<=0?' disabled':'')+'>‹</button>'+
-      '<span class="dr-pos">'+esc(posTxt)+'</span>'+
-      '<button type="button" class="btn icon" data-act="next" data-k="dr-next" aria-label="Next item ( ] )"'+(idx<0||idx>=L.length-1?' disabled':'')+'>›</button>'+
-      '<span class="grow"></span><button type="button" class="btn icon" data-act="close" data-k="dr-close" aria-label="Close details (Escape)">✕</button></div>'+
-    '<div class="dr-body">'+
       '<h2 class="dr-eye" id="dr-h" tabindex="-1">'+pdot(it.project)+esc(pl)+' · <span class="lw '+l+'">'+esc(LANE_LABEL[l])+'</span>'+dueBadgeHTML(it.due)+'<span class="sr"> — details</span></h2>'+
-      '<div class="dr-summary">'+
-        '<div class="dr-sum-title">'+esc(it.title)+'</div>'+
-        '<div class="dr-sum-next'+(it.next?'':' empty-next')+'">'+(it.next?'→ '+esc(it.next):'No first action set')+'</div>'+
+      '<div class="dr-nav">'+
+        '<button type="button" class="btn icon" data-act="prev" data-k="dr-prev" aria-label="Previous item ( [ )"'+(idx<=0?' disabled':'')+'>‹</button>'+
+        '<span class="dr-pos">'+esc(posTxt)+'</span>'+
+        '<button type="button" class="btn icon" data-act="next" data-k="dr-next" aria-label="Next item ( ] )"'+(idx<0||idx>=L.length-1?' disabled':'')+'>›</button>'+
+        '<span class="dr-sep" aria-hidden="true"></span>'+
+        '<button type="button" class="btn icon" data-act="close" data-k="dr-close" aria-label="Close details (Escape)">✕</button>'+
+      '</div></div>'+
+    '<div class="dr-body">'+
+      '<div class="dr-top">'+
+        '<div class="dr-hero-row">'+
+          '<div class="dr-summary">'+
+            '<div class="dr-sum-title">'+esc(it.title)+'</div>'+
+            '<div class="dr-sum-next'+(it.next?'':' empty-next')+'">'+(it.next?'→ '+esc(it.next):'No first action set')+'</div>'+
+          '</div>'+
+          heroActions+
+        '</div>'+
+        extraTop+
       '</div>'+
-      actions+
-      '<label class="fl">Title<input class="fi" data-field="title" data-id="'+esc(it.id)+'" data-k="fld-title" value="'+esc(it.title)+'" maxlength="200" autocomplete="off"></label>'+
-      '<label class="fl">First action / Next step<input class="fi" data-field="next" data-id="'+esc(it.id)+'" data-k="fld-next" value="'+esc(it.next)+'" maxlength="300" placeholder="Smallest concrete next step" autocomplete="off"></label>'+
-      '<label class="fl">Why<input class="fi" data-field="why" data-id="'+esc(it.id)+'" data-k="fld-why" value="'+esc(it.why)+'" maxlength="300" placeholder="Why this matters (optional)" autocomplete="off"></label>'+
-      '<div class="two">'+
-        '<label class="fl">Readiness<select class="fi" data-field="state" data-id="'+esc(it.id)+'" data-k="fld-state">'+VALID_STATES.map(st=>'<option value="'+st+'"'+(it.state===st?' selected':'')+'>'+LANE_LABEL[st]+'</option>').join('')+'</select></label>'+
-        '<label class="fl">Project<input class="fi" list="project-list" data-field="project" data-id="'+esc(it.id)+'" data-k="fld-project" value="'+esc(it.project)+'" maxlength="60" placeholder="Optional project" autocomplete="off"></label>'+
+      '<div class="dr-grid">'+
+        '<div class="dr-main">'+
+          '<label class="fl">Title<input class="fi" data-field="title" data-id="'+esc(it.id)+'" data-k="fld-title" value="'+esc(it.title)+'" maxlength="200" autocomplete="off"></label>'+
+          '<label class="fl">First action / Next step<textarea class="fi" data-field="next" data-id="'+esc(it.id)+'" data-k="fld-next" data-autogrow data-singleline rows="1" maxlength="300" placeholder="Smallest concrete next step">'+esc(it.next)+'</textarea></label>'+
+          '<label class="fl">Why<textarea class="fi" data-field="why" data-id="'+esc(it.id)+'" data-k="fld-why" data-autogrow data-singleline rows="1" maxlength="300" placeholder="Why this matters (optional)">'+esc(it.why)+'</textarea></label>'+
+          '<label class="fl">Notes<textarea class="fi" data-field="notes" data-id="'+esc(it.id)+'" data-k="fld-notes" data-autogrow rows="3" maxlength="2000" placeholder="Notes, links, or where you left off">'+esc(it.notes)+'</textarea></label>'+
+          '<label class="fl scatta">Scatta Comments<textarea class="fi" data-field="comments" data-id="'+esc(it.id)+'" data-k="fld-comments" data-autogrow rows="3" maxlength="4000" placeholder="Scatta\'s comments for Hermes and agents">'+esc(it.comments||'')+'</textarea></label>'+
+        '</div>'+
+        '<div class="dr-side">'+
+          '<div class="two">'+
+            '<label class="fl">Readiness<select class="fi" data-field="state" data-id="'+esc(it.id)+'" data-k="fld-state">'+VALID_STATES.map(st=>'<option value="'+st+'"'+(it.state===st?' selected':'')+'>'+LANE_LABEL[st]+'</option>').join('')+'</select></label>'+
+            '<label class="fl">Profile<select class="fi" data-field="space" data-id="'+esc(it.id)+'" data-k="fld-space">'+PROFILES.map(([v,l])=>'<option value="'+v+'"'+(profileOf(it)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+          '</div>'+
+          '<div class="two">'+
+            '<label class="fl">Project<input class="fi" list="project-list" data-field="project" data-id="'+esc(it.id)+'" data-k="fld-project" value="'+esc(it.project)+'" maxlength="60" placeholder="Optional project" autocomplete="off"></label>'+
+            '<label class="fl">Owner<input class="fi" data-field="owner" data-id="'+esc(it.id)+'" data-k="fld-owner" value="'+esc(it.owner)+'" maxlength="80" placeholder="Optional owner" autocomplete="off"></label>'+
+          '</div>'+
+          '<div class="two">'+
+            '<label class="fl">Minutes (estimate)<input class="fi" type="number" min="0" max="10000" step="1" data-field="minutes" data-id="'+esc(it.id)+'" data-k="fld-minutes" value="'+(it.minutes==null?'':esc(it.minutes))+'" placeholder="Blank = none"></label>'+
+            '<label class="fl">Value (optional)<input class="fi" type="number" step="1" data-field="value" data-id="'+esc(it.id)+'" data-k="fld-value" value="'+(it.value==null?'':esc(it.value))+'" placeholder="Blank = none"></label>'+
+          '</div>'+
+          '<label class="fl">Important date<input class="fi" type="date" data-field="due" data-id="'+esc(it.id)+'" data-k="fld-due" value="'+esc(it.due)+'"></label>'+
+          '<label class="fl">Blocker / Waiting on<textarea class="fi" data-field="blocker" data-id="'+esc(it.id)+'" data-k="fld-blocker" data-autogrow data-singleline rows="1" maxlength="200" placeholder="What is blocking or being waited on">'+esc(it.blocker)+'</textarea></label>'+
+          '<div class="meta-box">'+
+            '<div><b>Source:</b><span>'+esc(it.source||'Manual (local)')+'</span></div>'+
+            '<div><b>ID:</b><code>'+esc(it.id)+'</code>'+(it.editedLocally?' · <span class="dim">locally edited</span>':'')+'</div>'+
+          '</div>'+
+          '<div class="activity"><h3>History</h3><ol>'+(logs.length?logs.map(e=>'<li>'+esc(e.m)+'<span>'+esc(rel(e.t))+'</span></li>').join(''):'<li>No activity logged yet.</li>')+'</ol></div>'+
+          '<p class="deeplink">Deep link: <a href="#item-'+esc(encId)+'">#item-'+esc(encId)+'</a></p>'+
+        '</div>'+
       '</div>'+
-      '<div class="two">'+
-        '<label class="fl">Minutes (estimate)<input class="fi" type="number" min="0" max="10000" step="1" data-field="minutes" data-id="'+esc(it.id)+'" data-k="fld-minutes" value="'+(it.minutes==null?'':esc(it.minutes))+'" placeholder="Blank = none"></label>'+
-        '<label class="fl">Owner<input class="fi" data-field="owner" data-id="'+esc(it.id)+'" data-k="fld-owner" value="'+esc(it.owner)+'" maxlength="80" placeholder="Optional owner" autocomplete="off"></label>'+
-      '</div>'+
-      '<label class="fl">Profile<select class="fi" data-field="space" data-id="'+esc(it.id)+'" data-k="fld-space">'+PROFILES.map(([v,l])=>'<option value="'+v+'"'+(profileOf(it)===v?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
-      '<div class="two">'+
-        '<label class="fl">Important date<input class="fi" type="date" data-field="due" data-id="'+esc(it.id)+'" data-k="fld-due" value="'+esc(it.due)+'"></label>'+
-        '<label class="fl">Value (optional)<input class="fi" type="number" step="1" data-field="value" data-id="'+esc(it.id)+'" data-k="fld-value" value="'+(it.value==null?'':esc(it.value))+'" placeholder="Blank = none"></label>'+
-      '</div>'+
-      '<label class="fl">Blocker / Waiting on<input class="fi" data-field="blocker" data-id="'+esc(it.id)+'" data-k="fld-blocker" value="'+esc(it.blocker)+'" maxlength="200" placeholder="What is blocking or being waited on" autocomplete="off"></label>'+
-      '<label class="fl">Notes<textarea class="fi" data-field="notes" data-id="'+esc(it.id)+'" data-k="fld-notes" data-autogrow rows="3" maxlength="2000" placeholder="Notes, links, or where you left off">'+esc(it.notes)+'</textarea></label>'+
-      '<label class="fl scatta">Scatta Comments<textarea class="fi" data-field="comments" data-id="'+esc(it.id)+'" data-k="fld-comments" data-autogrow rows="3" maxlength="4000" placeholder="Scatta\'s comments for Hermes and agents">'+esc(it.comments||'')+'</textarea></label>'+
-      '<div class="meta-box">'+
-        '<div><b>Source:</b><span>'+esc(it.source||'Manual (local)')+'</span></div>'+
-        '<div><b>ID:</b><code>'+esc(it.id)+'</code>'+(it.editedLocally?' · <span class="dim">locally edited</span>':'')+'</div>'+
-      '</div>'+
-      '<div class="activity"><h3>History</h3><ol>'+(logs.length?logs.map(e=>'<li>'+esc(e.m)+'<span>'+esc(rel(e.t))+'</span></li>').join(''):'<li>No activity logged yet.</li>')+'</ol></div>'+
-      '<p class="deeplink">Deep link: <a href="#item-'+esc(encId)+'">#item-'+esc(encId)+'</a></p>'+
     '</div>';
 }
 
@@ -1447,7 +1461,7 @@ document.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&!e.isComposing){
       if(t.dataset.capture!==undefined){e.preventDefault();if(capture(t.value)){t.value='';S.flash='';render();}}
       else if(t.id==='crumb-in'){e.preventDefault();pauseFocus(t.value);S._focusAfter=[{dataKey:'hero-start'},'#hero-step'];render();}
-      else if(t.dataset.field&&t.tagName==='INPUT'){e.preventDefault();if(commitField(t))render();}
+      else if(t.dataset.field&&(t.tagName==='INPUT'||t.dataset.singleline!==undefined)){e.preventDefault();if(commitField(t))render();}
     }
     return;
   }

@@ -61,23 +61,66 @@ const rect = (page, sel) => page.$eval(sel, el => { const r = el.getBoundingClie
     const A = await device(browser, fb, server.url, { local: board([item("t1", "Listening session", { notes: "short" }), item("t2", "Second"), item("t3", "Third")]) });
     await open(A.page, "t1");
 
-    /* Docked: the drawer is flush to the right edge and top, and the app bar and board end where it starts. */
-    const dr = await rect(A.page, "#drawer"), top = await rect(A.page, "header.top"), main = await rect(A.page, "main#board");
-    const vw = A.page.viewportSize().width;
-    assert.equal(Math.round(dr.right), vw, "drawer flush to the right edge");
-    assert.equal(Math.round(dr.top), 0, "drawer flush to the top");
-    assert.ok(top.right <= dr.left + 1, `app bar ends before the drawer (${top.right} <= ${dr.left})`);
-    assert.ok(main.right <= dr.left + 1, `board ends before the drawer (${main.right} <= ${dr.left})`);
-    const radius = await A.page.$eval("#drawer", el => getComputedStyle(el).borderTopLeftRadius);
-    assert.equal(radius, "0px");
-    ok("desktop drawer docks as a side panel; app bar and board shrink so nothing is covered");
-
+    /* Centered modal on desktop: spacious, rounded, sits below .rw-bar, does not squeeze the board. */
+    const closedMain = await rect(A.page, "main#board");
     await A.page.click("[data-k=dr-close]");
     await A.page.waitForSelector("#drawer", { state: "hidden" });
     assert.equal(await A.page.evaluate(() => document.body.classList.contains("drawer-open")), false);
-    const mainClosed = await rect(A.page, "main#board");
-    assert.ok(mainClosed.right > main.right + 100, "board widens again after closing");
-    ok("closing the drawer gives the board its full width back");
+    const mainAfterClose = await rect(A.page, "main#board");
+    assert.equal(Math.round(mainAfterClose.left), Math.round(closedMain.left), "board left unchanged");
+    assert.equal(Math.round(mainAfterClose.right), Math.round(closedMain.right), "board right unchanged");
+
+    await open(A.page, "t1");
+    for (const vwCheck of [1280, 2560]) {
+      await A.page.setViewportSize({ width: vwCheck, height: vwCheck === 2560 ? 1030 : 900 });
+      await A.page.waitForTimeout(220);
+      const dr = await rect(A.page, "#drawer"), main = await rect(A.page, "main#board");
+      const drMain = await rect(A.page, ".dr-main"), drSide = await rect(A.page, ".dr-side");
+      const metrics = await A.page.evaluate(() => ({
+        cw: document.body.clientWidth,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        scrimZ: Number(getComputedStyle(document.querySelector("#scrim")).zIndex),
+        rwZ: Number(getComputedStyle(document.querySelector("#rw-bar")).zIndex),
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      }));
+      const drWidth = dr.right - dr.left;
+      const drMid = (dr.left + dr.right) / 2;
+      const mnMid = (main.left + main.right) / 2;
+      assert.ok(Math.abs(drMid - metrics.cw / 2) <= 2, `modal centered in content area at ${vwCheck}px (${drMid} vs ${metrics.cw / 2})`);
+      assert.ok(Math.abs(drMid - mnMid) <= 2, `modal centered over board at ${vwCheck}px (${drMid} vs ${mnMid})`);
+      assert.ok(drWidth >= 900, `modal spacious at ${vwCheck}px (${drWidth})`);
+      assert.ok(dr.top >= 20 && dr.bottom <= metrics.vh - 20, `modal keeps vertical margins at ${vwCheck}px (${dr.top}, ${dr.bottom})`);
+      assert.ok(dr.left > 16 && dr.right < metrics.vw - 16, `modal keeps horizontal margins at ${vwCheck}px`);
+      assert.ok(metrics.scrimZ > metrics.rwZ, `scrim sits above rw-bar (${metrics.scrimZ} > ${metrics.rwZ})`);
+      assert.equal(await A.page.evaluate(() => getComputedStyle(document.body).paddingRight), "0px", "no body right padding");
+      const radius = await A.page.$eval("#drawer", el => getComputedStyle(el).borderTopLeftRadius);
+      assert.notEqual(radius, "0px", "rounded modal corners");
+      assert.ok(drMain.right <= drSide.left + 1, `two-column modal grid at ${vwCheck}px (${drMain.right} <= ${drSide.left})`);
+      assert.equal(metrics.overflow, false, `no horizontal overflow at ${vwCheck}px`);
+    }
+    await A.page.setViewportSize({ width: 1280, height: 900 });
+    await A.page.waitForTimeout(80);
+    assert.notEqual(await A.page.$eval("#scrim", el => getComputedStyle(el).display), "none", "scrim visible on desktop");
+    await A.page.mouse.click(24, 240);
+    await A.page.waitForSelector("#drawer", { state: "hidden" });
+    assert.equal(await A.page.evaluate(() => document.body.classList.contains("drawer-open")), false);
+    ok("desktop modal centers with 2 columns, backdrop scrim covers app bar and closes on click, board never squeezes (1280 & 2560)");
+
+    /* Long First action / Next step wraps, auto-grows with no inner scrollbar, and Enter saves without newline. */
+    await open(A.page, "t2");
+    const longNext = "Hermes: PR #42 (Desk cloud sync) merged Dec 14; confirm the signed-in Synced pill, then confirm agents can refresh the catalog (sunox runs on the i7).";
+    const n0 = (await rect(A.page, "[data-field=next]")).height;
+    await A.page.fill("[data-field=next]", longNext);
+    const n1 = (await rect(A.page, "[data-field=next]")).height;
+    assert.ok(n1 > n0, `next step wrapped and grew (${n0} -> ${n1})`);
+    assert.ok(await A.page.$eval("[data-field=next]", el => el.scrollHeight <= el.clientHeight + 2), "no hidden overflow in next");
+    await A.page.press("[data-field=next]", "Enter");
+    await waitFor(async () => (await field(A.page, "t2", "next")) === longNext, 6000, "next saved on Enter");
+    assert.equal((await field(A.page, "t2", "next")).includes("\n"), false, "no newline stored in next");
+    ok("long First action / Next step wraps, auto-grows, and Enter saves without newline");
+    await A.page.click("[data-k=dr-close]");
+    await A.page.waitForSelector("#drawer", { state: "hidden" });
 
     /* Notes grows with its text, no inner scrollbar. */
     await open(A.page, "t1");
@@ -267,31 +310,42 @@ const rect = (page, sel) => page.$eval(sel, el => { const r = el.getBoundingClie
     ok("a tab that lost its comments cache while offline does not bring back a cleared comment");
     await F.ctx.close();
 
-    /* Docked at 1280px: nothing on the page is wider than the space left beside the panel. */
-    const L = await device(browser, fb, server.url, { width: 1280 });
-    await open(L.page, "t1");
-    const over = await L.page.evaluate(() => { const lim = document.querySelector("#drawer").getBoundingClientRect().left + 1;
-      return [...document.querySelectorAll("header *, main *")].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > lim && !e.closest("#drawer"); }).map(e => e.className || e.tagName).slice(0, 5); });
-    assert.deepEqual(over, [], "elements run under the docked panel at 1280px");
-    assert.ok(await L.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
-    ok("1280px docked: page content fits beside the panel");
-    await L.ctx.close();
-
-    /* Tablet width: flush overlay panel, page not squeezed. */
+    /* 900px tablet width: centered modal, board not squeezed, no overflow. */
     const M = await device(browser, fb, server.url, { width: 900 });
     await open(M.page, "t1");
+    await M.page.waitForTimeout(220);
     const mr = await rect(M.page, "#drawer");
-    assert.equal(Math.round(mr.right), 900); assert.equal(Math.round(mr.top), 0);
+    const mCw = await M.page.evaluate(() => document.body.clientWidth);
+    assert.ok(Math.abs((mr.left + mr.right) / 2 - mCw / 2) <= 2, `modal centered at 900px (${(mr.left + mr.right) / 2} vs ${mCw / 2})`);
+    assert.ok(mr.right - mr.left >= 820, `modal wide enough at 900px (${mr.right - mr.left})`);
     assert.equal(await M.page.evaluate(() => getComputedStyle(document.body).paddingRight), "0px");
-    ok("900px width: drawer is a flush right panel over the page; the board is not squeezed");
+    assert.ok(await M.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll at 900px");
+    ok("900px width: centered modal; the board is not squeezed");
+
+    /* 780px width: centered modal collapses cleanly to 1 column. */
+    await M.page.setViewportSize({ width: 780, height: 900 });
+    await M.page.waitForTimeout(100);
+    const dr780 = await rect(M.page, "#drawer");
+    const cw780 = await M.page.evaluate(() => document.body.clientWidth);
+    const m780 = await rect(M.page, ".dr-main"), s780 = await rect(M.page, ".dr-side");
+    assert.ok(Math.abs((dr780.left + dr780.right) / 2 - cw780 / 2) <= 2, `modal centered at 780px (${(dr780.left + dr780.right) / 2} vs ${cw780 / 2})`);
+    assert.ok(m780.bottom <= s780.top + 1, `single-column collapse at 780px (${m780.bottom} <= ${s780.top})`);
+    assert.ok(await M.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll at 780px");
+    ok("780px width: centered modal collapses cleanly to 1 column");
 
     /* Phone width keeps the bottom sheet and scrim, no side padding. */
     const P = await device(browser, fb, server.url, { width: 390 });
     await open(P.page, "t1");
+    await waitFor(async () => Math.round((await rect(P.page, "#drawer")).bottom) === 900, 1500, "phone bottom sheet settled");
     const pr = await rect(P.page, "#drawer");
+    const pCw = await P.page.evaluate(() => document.body.clientWidth);
     assert.ok(pr.top > 50, "bottom sheet, not full height");
+    assert.equal(Math.round(pr.left), 0, "bottom sheet full width left");
+    assert.equal(Math.round(pr.right), pCw, "bottom sheet full width right");
+    assert.equal(Math.round(pr.bottom), 900, "bottom sheet aligned to bottom");
     assert.equal(await P.page.evaluate(() => getComputedStyle(document.body).paddingRight), "0px");
-    assert.equal(await P.page.$eval("#scrim", el => getComputedStyle(el).display), "block");
+    assert.notEqual(await P.page.$eval("#scrim", el => getComputedStyle(el).display), "none");
+    assert.ok(await P.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll at 390px");
     ok("phone width keeps the bottom sheet with scrim");
 
     for (const d of [A, B, C, P, M]) assert.deepEqual(d.page.__errors, []);
