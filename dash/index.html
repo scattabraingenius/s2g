@@ -11,7 +11,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261218-nav1">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261218-dash2">
+<link rel="stylesheet" href="dashboard.css?v=20261218-dash3">
 </head>
 <body>
 <header class="rw-bar" id="rw-bar" data-root="../" data-current="dash"></header>
@@ -33,13 +33,9 @@
 
   <main class="grid">
     <section class="tile clock" data-card="clock" aria-label="Clock">
-      <div class="tile-head">
-        <span>Clock</span>
-        <button type="button" class="chip" id="clockPeriod" aria-pressed="false" title="Show or hide AM/PM">AM/PM</button>
-      </div>
-      <div class="clock-body">
+      <button type="button" class="chip clock-period" id="clockPeriod" aria-pressed="false" title="Show or hide AM/PM">AM/PM</button>
+      <div class="clock-body" id="clockBody">
         <div class="clock-time" id="clockTime">--:--</div>
-        <div class="clock-date small muted" id="clockDate"></div>
       </div>
     </section>
 
@@ -189,9 +185,9 @@
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="../capture/capture-ui.js?v=20261109-vault2"></script>
 <script src="next-task.js?v=20261109-vault2"></script>
-<script src="layout.js?v=20261218-dash2"></script>
+<script src="layout.js?v=20261218-dash3"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
-<script src="dashboard.js?v=20261218-dash2"></script>
+<script src="dashboard.js?v=20261218-dash3"></script>
 <script src="up-next.js?v=20261218-dash2"></script>
 <script src="../sync/owner-board.js"></script>
 </body>

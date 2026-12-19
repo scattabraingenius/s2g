@@ -67,3 +67,26 @@ test('legacy saved layouts referencing old card ids fall back to new defaults',(
  assert.equal(r2.frac.clock,.33);
  assert.deepEqual(r2.hidden,['usage-antigravity']);
 });
+test('fine grid: four sub-columns per column, phones stay one column',()=>{
+ assert.deepEqual([1,2,4,6,8].map(L.fineFor),[1,8,16,24,32]);
+ // frac .17 on a 1920 grid (24 sub-columns) is 4 sub-columns, two-thirds of an old column step
+ assert.equal(L.spanFor(.17,L.fineFor(6)),4);
+});
+test('corner drag: pointer width snaps to the nearest sub-column, height sticks to neighbour edges',()=>{
+ // 1888px grid, 24 sub-columns, gap 14: one sub-column is (1888-23*14)/24 = 65.25px
+ assert.equal(L.spanFromWidth(65,1888,24),1);
+ assert.equal(L.spanFromWidth(1888,1888,24),24);
+ assert.equal(L.spanFromWidth(5000,1888,24),24);
+ assert.equal(L.spanFromWidth(-50,1888,24),1);
+ assert.equal(L.spanFromWidth(470,1888,24),6);
+ assert.equal(L.snapHeight(305,[300,500]),300);
+ assert.equal(L.snapHeight(320,[300,500]),320);
+ assert.equal(L.snapHeight(10,[]),60);
+ assert.equal(L.snapHeight(9999,[]),2400);
+});
+test('any card can keep a height; null clears it; saved heights survive resolve',()=>{
+ let l=L.resolve(null,REG);
+ l=L.setHeight(l,'weather',333.4);assert.equal(l.height.weather,333);
+ l=L.setHeight(l,'weather',null);assert.deepEqual(l.height,{});
+ assert.deepEqual(L.resolve({height:{usage:700,clock:'x',weather:5}},REG).height,{usage:700,weather:60});
+});

@@ -47,11 +47,22 @@ $("clockPeriod")?.addEventListener?.("click", () => {
 function tickClock(){
   const now = new Date();
   $("clockTime").innerHTML = clockHtml(now);
-  const dateEl = $("clockDate");
-  if(dateEl) dateEl.textContent = now.toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
+  fitClock();
   const day = now.toDateString();
   if(day !== calDay){ calDay = day; renderCalendar(now); }
 }
+/* Scale the time to fill the clock card's inner box (width or height, whichever runs out first).
+   Measured at 100px and scaled, so it stays exact for any font, digit count or AM/PM setting. */
+function fitClock(){
+  const box = $("clockBody"), el = $("clockTime");
+  if(!box || !el || !box.clientWidth) return;
+  el.style.fontSize = "100px";
+  const r = el.getBoundingClientRect();
+  if(!r.width || !r.height) return;
+  const size = Math.max(12, Math.floor(Math.min(box.clientWidth / r.width, box.clientHeight / r.height) * 100 * 0.96));
+  el.style.fontSize = size + "px";
+}
+if(typeof ResizeObserver === "function" && $("clockBody")) new ResizeObserver(() => fitClock()).observe($("clockBody"));
 /* Re-armed just after each whole second, so the display never visibly skips a second the way a
    drifting setInterval(1000) can. */
 function runClock(){
