@@ -47,3 +47,23 @@ test('a card stretches only when the next one wraps, so no width leaves a hole a
  assert.deepEqual(L.packSpans(L.resize(l,'usage',-1,8),8),{clock:2,calendar:2,weather:4,usage:7});
  assert.deepEqual(L.packSpans(l,1),{clock:1,calendar:1,weather:1,usage:1});
 });
+test('legacy saved layouts referencing old card ids fall back to new defaults',()=>{
+ const NEW_REG=[
+  {id:'clock',frac:.17},{id:'up-next',frac:.33},{id:'tracker',frac:.5},
+  {id:'usage-chart',frac:.67},{id:'weather',frac:.33},
+  {id:'usage-codex',frac:.33},{id:'usage-claude',frac:.33},{id:'usage-antigravity',frac:.33}
+ ];
+ const oldSaved={order:['clock','usage','weather'],frac:{clock:.25,usage:1,weather:.5},hidden:['weather'],height:{clock:500}};
+ const r=L.resolve(oldSaved,NEW_REG,{legacyIds:['usage']});
+ assert.deepEqual(r.order,NEW_REG.map(c=>c.id));
+ assert.equal(r.frac.clock,.17);
+ assert.deepEqual(r.hidden,[]);
+ assert.deepEqual(r.height,{});
+ // A saved layout using only new card ids is preserved
+ const newSaved={order:['up-next','clock'],frac:{clock:.33},hidden:['usage-antigravity']};
+ const r2=L.resolve(newSaved,NEW_REG,{legacyIds:['usage']});
+ assert.equal(r2.order[0],'up-next');
+ assert.equal(r2.order[1],'clock');
+ assert.equal(r2.frac.clock,.33);
+ assert.deepEqual(r2.hidden,['usage-antigravity']);
+});

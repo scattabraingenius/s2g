@@ -28,10 +28,20 @@
   const clampFrac = f => Number.isFinite(f) ? Math.min(1, Math.max(0.01, f)) : null;
 
   /* Saved layout + card registry -> a complete layout. Unknown ids are dropped, cards added to the
-     registry later are appended at the end with their default width, and bad widths fall back. */
-  function resolve(saved, registry) {
+     registry later are appended at the end with their default width, and bad widths fall back.
+     If a saved layout references any id in opts.legacyIds (e.g. an old pre-split card), fall back
+     cleanly to the new defaults so old saved layouts never produce a broken grid. */
+  function hasLegacyIds(saved, legacyIds) {
+    if (!saved || typeof saved !== "object" || !Array.isArray(legacyIds) || !legacyIds.length) return false;
+    const old = new Set(legacyIds);
+    if (Array.isArray(saved.order) && saved.order.some(id => old.has(id))) return true;
+    if (Array.isArray(saved.hidden) && saved.hidden.some(id => old.has(id))) return true;
+    if (saved.frac && typeof saved.frac === "object" && Object.keys(saved.frac).some(id => old.has(id))) return true;
+    return false;
+  }
+  function resolve(saved, registry, opts) {
     const ids = registry.map(c => c.id);
-    const s = saved && typeof saved === "object" ? saved : {};
+    const s = saved && typeof saved === "object" && !hasLegacyIds(saved, opts && opts.legacyIds) ? saved : {};
     const order = (Array.isArray(s.order) ? s.order : []).filter((id, i, a) => ids.includes(id) && a.indexOf(id) === i);
     for (const id of ids) if (!order.includes(id)) order.push(id);
     const frac = {};
@@ -40,7 +50,7 @@
     const height = {};
     for (const c of registry) {
       const h = s.height && s.height[c.id];
-      if (["clock", "calendar"].includes(c.id) && Number.isFinite(h)) height[c.id] = Math.max(170, Math.min(1200, h));
+      if (["clock", "calendar"].includes(c.id) && Number.isFinite(h)) height[c.id] = Math.max(120, Math.min(1200, h));
     }
     return {order, frac, hidden, height};
   }
@@ -92,10 +102,12 @@
 
   /* ---------------- DOM ---------------- */
   function mount(opts) {
-    const {grid, registry, prefs, save, search, onResize, bar, toggle} = opts;
+    const {grid, registry, prefs, save, search, onResize, bar, toggle, legacyIds} = opts;
     const name = layoutName(search);
     const store = () => { prefs.layouts = prefs.layouts && typeof prefs.layouts === "object" ? prefs.layouts : {}; return prefs.layouts; };
-    let layout = resolve(store()[name], registry), cols = 4, editing = false;
+    const saved = store()[name];
+    let layout = resolve(saved, registry, {legacyIds}), cols = 4, editing = false;
+    if (hasLegacyIds(saved, legacyIds)) { delete store()[name]; save(); }
     const cards = new Map(registry.map(c => [c.id, grid.querySelector(`[data-card="${c.id}"]`)]).filter(([, el]) => el));
     const title = id => (registry.find(c => c.id === id) || {}).title || id;
 
@@ -107,8 +119,10 @@
       const spans = packSpans(layout, cols);
       for (const id of layout.order) {
         const el = cards.get(id); if (!el) continue;
-        el.hidden = layout.hidden.includes(id);
-        el.style.gridColumn = el.hidden ? "" : `span ${spans[id]}`;
+        const isHidden = layout.hidden.includes(id);
+        el.hidden = isHidden;
+        el.dataset.layoutHidden = isHidden ? "1" : "";
+        el.style.gridColumn = isHidden ? "" : `span ${spans[id]}`;
         if (id === "clock" || id === "calendar") el.style.minHeight = layout.height[id] ? `${layout.height[id]}px` : "";
       }
       if (editing) paintBar();
@@ -135,7 +149,7 @@
         if (act === "narrow" || act === "wide") layout = resize(layout, id, act === "wide" ? 1 : -1, cols);
         if (act === "shorter" || act === "taller") {
           const current = layout.height[id] || Math.round(cards.get(id).getBoundingClientRect().height);
-          layout.height[id] = Math.max(170, Math.min(1200, current + (act === "taller" ? 80 : -80)));
+          layout.height[id] = Math.max(120, Math.min(1200, current + (act === "taller" ? 80 : -80)));
         }
         if (act === "hide") layout = setHidden(layout, id, true);
         persist(); apply();

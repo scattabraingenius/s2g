@@ -186,7 +186,7 @@ function insights(model){
   const m=model.P[id].weekly;if(!ok(m)||!m.forecastOk)continue;const n=NAMES[id];
   if(m.recent.out&&m.L>0)out.push({sev:m.status==='bad'?0:1,kind:m.status,text:`${n} runs out about ${span$(m.end-m.recent.out)} before its reset at your ${m.recentKind==='24h'?'last-24h':'week-average'} rate. Staying under ${f1(m.safe*24)}%/day gets it to ${fmtWhen(m.end)}.`,ev:`${m.recentKind==='24h'?'24h':'week avg'} ${f1(m.recent.r*24)}%/day · ${Math.round(m.L)}% left · ${span$(m.end-m.M)} to reset`});
   if(m.r24&&m.avg>m.safe*1.15&&m.r24.r<=m.safe*1.1)out.push({sev:2,kind:'good',text:`${n} has slowed. The last 24h is close to what it can sustain, after a heavier start to the week.`,ev:`24h ${f1(m.r24.r*24)}%/day · week avg ${f1(m.avg*24)}%/day · budget ${f1(m.safe*24)}%/day`});
-  if(m.r6&&m.r24&&m.r24.r>0&&m.r6.r>=1.5*m.r24.r&&m.r6.d>=4)out.push({sev:1.7,kind:'warn',text:`${n} sped up: ${m.r6.d} points in the last 6h, ${f1(m.r6.r/m.r24.r)}× your 24h rate.`,ev:`6h ${f1(m.r6.r*24)}%/day pace · 24h ${f1(m.r24.r*24)}%/day · budget ${f1(m.safe*24)}%/day`});
+  if(m.r6&&m.r24&&m.r24.r>0&&m.r6.r>=1.5*m.r24.r&&m.r6.d>=4)out.push({sev:1.7,kind:'warn',text:`${n} sped up: ${rounded(m.r6.d)} points in the last 6h, ${f1(m.r6.r/m.r24.r)}× your 24h rate.`,ev:`6h ${f1(m.r6.r*24)}%/day pace · 24h ${f1(m.r24.r*24)}%/day · budget ${f1(m.safe*24)}%/day`});
   const rc=currentCredits(m.p,model.now,model.failed);
   if(rc?.available>0&&(m.recent.out||m.week.out))out.push({sev:1.5,kind:'info',text:`${rc.available} free ${n} reset${rc.available>1?'s are':' is'} available if you hit the limit before ${fmtWeekday(m.end)}.`,ev:`CodexBar "Full reset" credit${rc.available>1?'s':''} · next expires ${fmtDate(when(rc.nextExpiresAt))}`});
  }
@@ -232,10 +232,16 @@ function runway(model,W=600,show='both'){
   marks+=`<path d="${solid}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/><path d="M${X(m.end)-6} ${pad.t-1} h12 l-6 8 z" fill="${c}"/><line x1="${X(m.end)}" x2="${X(m.end)}" y1="${pad.t+7}" y2="${H-pad.b}" stroke="${c}" opacity=".5"/><circle cx="${X(m.M)}" cy="${Y(m.L)}" r="4.5" fill="${m.stale?'var(--card)':c}" stroke="${m.stale?c:'var(--card)'}" stroke-width="2"/>`;
   labels.push({m,y:Math.max(pad.t+13,Y(m.L))});
  }
- labels.sort((a,b)=>a.y-b.y);for(let i=1;i<labels.length;i++)if(labels[i].y-labels[i-1].y<15)labels[i].y=labels[i-1].y+15;
- for(let i=labels.length-1;i>=0;i--)labels[i].y=Math.min(labels[i].y,H-pad.b-5-(labels.length-1-i)*15);
+ const minGap=18,topY=pad.t+12,botY=H-pad.b-6;
+ labels.sort((a,b)=>a.y-b.y);
+ for(let i=0;i<labels.length;i++)labels[i].y=Math.max(topY,Math.min(botY,labels[i].y));
+ for(let i=1;i<labels.length;i++)if(labels[i].y-labels[i-1].y<minGap)labels[i].y=labels[i-1].y+minGap;
+ if(labels.length&&labels.at(-1).y>botY){
+  labels.at(-1).y=botY;
+  for(let i=labels.length-2;i>=0;i--)labels[i].y=Math.min(labels[i].y,labels[i+1].y-minGap);
+ }
  for(const {m,y} of labels){
-  const right=X(m.M)-pad.l<115;
+  const right=X(m.M)-pad.l<130;
   marks+=`<text x="${X(m.M)+(right?9:-9)}" y="${y+4}" text-anchor="${right?'start':'end'}" font-size="12" font-weight="600" fill="var(--ink)" stroke="var(--card)" stroke-width="3" paint-order="stroke">${NAMES[m.id]} ${rounded(m.L)}%</text>`;
  }
  const nx=X(Math.min(t1,Math.max(t0,model.now)));
@@ -258,16 +264,17 @@ function runwayTip(model,t,show='both'){
 function runwayLegend(model,show='both'){
  const vis=model.ids.map(id=>model.P[id].weekly).filter(m=>ok(m)&&(show==='both'||show===m.id));
  if(!vis.length)return '';
- return vis.map(m=>`<span><i class="sw" style="border-color:${colors[m.id]}"></i>${NAMES[m.id]} measured${m.series.length===1?' (first point)':''}</span>`).join('')
-  +'<span><i class="sw dash"></i>even pace</span><span><i class="sw band"></i>forecast: 24h rate ↔ week avg</span>'
-  +vis.map(m=>`<span><span style="color:${colors[m.id]}">▼</span>${NAMES[m.id]} resets ${esc(fmtWhen(m.end))}</span>`).join('');
+ const series=vis.map(m=>`<span><i class="sw" style="border-color:${colors[m.id]}"></i>${NAMES[m.id]} measured${m.series.length===1?' (first point)':''}</span>`).join('')
+  +'<span><i class="sw dash"></i>even pace</span><span><i class="sw band"></i>forecast: 24h rate ↔ week avg</span>';
+ const resets=vis.map(m=>`<span><span style="color:${colors[m.id]}">▼</span>${NAMES[m.id]} resets ${esc(fmtWhen(m.end))}</span>`).join('');
+ return `<div class="legend-row">${series}</div><div class="legend-row">${resets}</div>`;
 }
 
 /* Provider tile: the numbers behind the verdict. */
 const STATUS={empty:['bad','Used up'],bad:['bad','Runs out early'],warn:['warn','Tight'],good:['good','Has room'],pace:['','On pace'],early:['','Too early to judge'],stale:['warn','Data is old']};
 function paceBar(m,cls=''){
  const exp=Math.min(100,Math.max(0,100-m.ideal));
- return `<div class="pbar ${cls}" role="img" aria-label="${m.used}% used; even pace expects ${Math.round(exp)}% by now"><div class="fill" style="width:${m.used}%"></div><div class="tick" style="left:calc(${exp}% - 1px)"></div></div>`;
+ return `<div class="pbar ${cls}" role="img" aria-label="${rounded(m.used)}% used; even pace expects ${Math.round(exp)}% by now"><div class="fill" style="width:${m.used}%"></div><div class="tick" style="left:calc(${exp}% - 1px)"></div></div>`;
 }
 function forecastLine(m){
  if(m.stale)return `<p class="fc k">Forecast paused: reading is ${esc(span$(m.age))} old.</p>`;
@@ -288,13 +295,13 @@ function tile(model,id){
  h+=`<span class="tag ${cls}">${label}</span></div>
   <div class="big">${rounded(m.L)}%<small> left${gapTxt?' · '+gapTxt:''}</small></div>
   <div class="reset">Resets ${esc(fmtWhen(m.end))} · in ${span$(m.end-model.now)} · ${Math.round(m.E*100)}% of week gone</div>
-  ${paceBar(m)}<div class="pbar-cap"><span>used ${m.used}%</span><span>tick = even pace</span></div>
+  ${paceBar(m)}<div class="pbar-cap"><span>used ${rounded(m.used)}%</span><span>tick = even pace</span></div>
   <div class="rates"><div class="rate key"><div class="k">Budget</div><div class="v">${f1(m.safe*24)}<small>%/d</small></div></div><div class="rate"><div class="k">Last 24h</div><div class="v">${m.r24?f1(m.r24.r*24)+'<small>%/d</small>':'—'}</div></div><div class="rate"><div class="k">Week avg</div><div class="v">${m.avg==null?'—':f1(m.avg*24)+'<small>%/d</small>'}</div></div></div>
   ${forecastLine(m)}`;
  if(s){
   if(!ok(s))h+=`<div class="mini"><div class="mini-row"><span><b>Session</b> ${esc(s.reason)}</span></div></div>`;
   else{const sr=s.forecastOk&&s.avg!=null?Math.max(0,s.L-s.avg*s.hr):null;
-   h+=`<div class="mini"><div class="mini-row"><span><b>Session</b> ${s.used}% used · ${Math.round(s.E*100)}% of 5h gone</span><span>resets ${esc(fmtClock(s.end))}</span></div>${paceBar(s,'thin')}<div class="mini-row"><span>${s.L<=0?'Used up until reset':s.stale?'Reading is old':sr==null?'Too early to forecast':sr>0?`At this session's pace: ${Math.round(sr)}% left at reset`:'At this session\'s pace it runs out before reset'}</span></div></div>`;}
+   h+=`<div class="mini"><div class="mini-row"><span><b>Session</b> ${rounded(s.used)}% used · ${Math.round(s.E*100)}% of 5h gone</span><span>resets ${esc(fmtClock(s.end))}</span></div>${paceBar(s,'thin')}<div class="mini-row"><span>${s.L<=0?'Used up until reset':s.stale?'Reading is old':sr==null?'Too early to forecast':sr>0?`At this session's pace: ${Math.round(sr)}% left at reset`:'At this session\'s pace it runs out before reset'}</span></div></div>`;}
  }
  if(id==='antigravity')h+='<div class="reset">Shared Gemini pool · pace based on weekly and 5h resets</div>';
  const rc=currentCredits(p,model.now,model.failed);
@@ -310,7 +317,7 @@ function dailyPoints(history,id,key){
  const days=new Map();if(rows.length)days.set(dk(rows[0][0]),0);
  for(let i=1;i<rows.length;i++){const [t,u]=rows[i],prev=rows[i-1][1],k=dk(t);if(!days.has(k))days.set(k,0);
   if(u>prev)days.set(k,days.get(k)+u-prev);else if(u<prev-1)days.set(k,days.get(k)+u);}
- const list=[...days].map(([date,pts])=>({date,pts}));
+ const list=[...days].map(([date,pts])=>({date,pts:rounded(pts)}));
  if(list.length)list[0].partial=true;
  if(list.length&&list.at(-1).date===dk(Date.now()))list.at(-1).partial=true;
  return list;
@@ -323,10 +330,10 @@ function dailyChart(model,W=600){
  const Y=v=>4+(1-v/max)*(H-4);
  for(const {id,m,days} of rows){
   const n=days.length,step=(W-8)/n,bw=Math.max(6,Math.min(48,step-6)),top=Math.max(...days.map(d=>d.pts)),bud=m.forecastOk?m.safe*24:null;
-  html+=`<div class="sm-title"><span><span style="color:${colors[id]}">●</span> <b>${NAMES[id]}</b> · points of weekly quota per day</span><span>${bud==null?'':`budget now ${f1(bud)}/day`}</span></div><svg viewBox="0 0 ${W} ${H+18}" width="${W}" height="${H+18}" role="img" aria-label="${NAMES[id]} quota points per day: ${esc(days.map(d=>`${d.date} ${d.pts}`).join(', '))}"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/>`;
-  days.forEach((d,i)=>{const x=4+i*step+(step-bw)/2,lab=new Date(d.date+'T12:00:00');
-   html+=`<rect x="${x}" y="${Y(d.pts)}" width="${bw}" height="${Math.max(d.pts?2:0,Y(0)-Y(d.pts))}" rx="3" fill="${colors[id]}" opacity="${d.partial?.5:1}"><title>${esc(d.date)}: ${d.pts} points${d.partial?' (partial day)':''}</title></rect>`;
-   if(d.pts===top||i===n-1)html+=`<text x="${x+bw/2}" y="${Y(d.pts)-4}" text-anchor="middle" font-size="10" fill="var(--muted)">${d.pts}</text>`;
+  html+=`<div class="sm-title"><span><span style="color:${colors[id]}">●</span> <b>${NAMES[id]}</b> · points of weekly quota per day</span><span>${bud==null?'':`budget now ${f1(bud)}/day`}</span></div><svg viewBox="0 0 ${W} ${H+18}" width="${W}" height="${H+18}" role="img" aria-label="${NAMES[id]} quota points per day: ${esc(days.map(d=>`${d.date} ${rounded(d.pts)}`).join(', '))}"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/>`;
+  days.forEach((d,i)=>{const x=4+i*step+(step-bw)/2,lab=new Date(d.date+'T12:00:00'),pts=rounded(d.pts);
+   html+=`<rect x="${x}" y="${Y(d.pts)}" width="${bw}" height="${Math.max(d.pts?2:0,Y(0)-Y(d.pts))}" rx="3" fill="${colors[id]}" opacity="${d.partial?.5:1}"><title>${esc(d.date)}: ${pts} points${d.partial?' (partial day)':''}</title></rect>`;
+   if(d.pts===top||i===n-1)html+=`<text x="${x+bw/2}" y="${Y(d.pts)-4}" text-anchor="middle" font-size="10" fill="var(--muted)">${pts}</text>`;
    html+=`<text x="${x+bw/2}" y="${H+14}" text-anchor="middle" font-size="10" fill="var(--muted-2)">${esc(lab.toLocaleDateString([],{weekday:'narrow'}))}${lab.getDate()}</text>`;});
   if(bud!=null)html+=`<line x1="0" x2="${W}" y1="${Y(bud)}" y2="${Y(bud)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".55"/>`;
   html+='</svg>';
@@ -362,7 +369,7 @@ function antigravityWindow(w,now,unavailable){
  return {end,left,used:Number((100-left).toFixed(2))};
 }
 function quotaBar(used,cls=''){
- return `<div class="pbar ${cls}" role="img" aria-label="${used}% used"><div class="fill" style="width:${used}%"></div></div>`;
+ return `<div class="pbar ${cls}" role="img" aria-label="${rounded(used)}% used"><div class="fill" style="width:${used}%"></div></div>`;
 }
 function antigravityTile(data,now=Date.now(),failed=false){
  return tile(usageModel({antigravity:data||{}},now,failed),'antigravity');
@@ -375,12 +382,12 @@ function antigravityFallback(data,now,failed){
  const session=antigravityWindow(data?.windows?.fiveHour,now,unavailable);
  const weeklyQuota=weekly.reason
   ? `<div class="empty">Weekly quota unavailable · ${weekly.reason}</div>`
-  : `<div class="big">${weekly.left}%<small> left</small></div>
+  : `<div class="big">${rounded(weekly.left)}%<small> left</small></div>
      <div class="reset">${weekly.end?`Resets ${esc(fmtWhen(weekly.end))} · in ${span$(weekly.end-now)}`:'Reset unavailable'}</div>
-     ${quotaBar(weekly.used)}<div class="pbar-cap"><span>used ${weekly.used}%</span></div>`;
+     ${quotaBar(weekly.used)}<div class="pbar-cap"><span>used ${rounded(weekly.used)}%</span></div>`;
  const sessionQuota=session.reason
   ? `<div class="mini-row"><span><b>Five-hour</b> quota unavailable · ${session.reason}</span></div>`
-  : `<div class="mini-row"><span><b>Five-hour</b> ${session.used}% used</span><span>${session.end?`resets ${esc(fmtClock(session.end))}`:'reset unavailable'}</span></div>
+  : `<div class="mini-row"><span><b>Five-hour</b> ${rounded(session.used)}% used</span><span>${session.end?`resets ${esc(fmtClock(session.end))}`:'reset unavailable'}</span></div>
      ${quotaBar(session.used,'thin')}`;
  return `<article class="rw-prov" data-provider="antigravity" style="--pc:#9eecc9"><div class="prov-top"><span class="pname"><i></i>Antigravity <span>weekly</span></span><span class="reset">shared Gemini pool</span></div>
   ${weeklyQuota}<div class="mini">${sessionQuota}</div></article>`;

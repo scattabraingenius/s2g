@@ -48,7 +48,11 @@ async function assertNoHorizontalOverflow(page, label) {
     };
 
     await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
-    assert(await page.title() === "ScattaBrain to Genius", "Unexpected ScattaBrain page title");
+    await page.waitForURL("**/tracker/");
+    assert(await page.title() === "S2G Tracker — Runway", "Root / should redirect to Tracker");
+
+    await page.goto(`${BASE}/index-legacy.html`, { waitUntil: "domcontentloaded" });
+    assert(await page.title() === "ScattaBrain to Genius", "Unexpected ScattaBrain legacy page title");
     await checkSharedBar("ScattaBrain", ["Dash"]);
     assert(await page.locator('#sb2gLink[aria-current="page"]').count() === 1, "SB2G current-page state is missing");
     assert(await page.getByText("Personal command center").count() === 0, "Old SB2G subtitle is still rendered");
@@ -61,9 +65,7 @@ async function assertNoHorizontalOverflow(page, label) {
 
     assert(await page.locator('#appNav a[data-page="time"]').count()===0,"Time button should be gone from the menu");
     await page.evaluate(()=>{location.hash="#time";});
-    await page.locator("#timeView").waitFor({state:"visible"});
-    assert((await page.url()).endsWith("/#time") && await page.locator("#timeView").isVisible(), "SB2G Time view did not open");
-    assert(await page.locator(".og-eyebrow").textContent() === "The Grind", "The Grind label is wrong");
+    assert(await page.locator("#timeView").isHidden(), "SB2G #time route should stay hidden");
 
     /* Life Admin: click toggles, Escape closes and returns focus, keyboard opens and reaches links. */
     const trigger = page.locator("#lifeAdminTrigger");
@@ -98,8 +100,8 @@ async function assertNoHorizontalOverflow(page, label) {
     assert(await page.locator("#lifeAdminTrigger.is-current").count() === 1, "Life Admin active state is missing on Bank");
 
     await page.locator('#sb2gLink[href="../"]').click();
-    await page.waitForURL(url => url.pathname.endsWith("/"));
-    assert(await page.title() === "ScattaBrain to Genius", "Return to ScattaBrain failed");
+    await page.waitForURL(url => url.pathname.endsWith("/tracker/"));
+    assert(await page.title() === "S2G Tracker — Runway", "Return from MM..HOME to SB2G should land on Tracker");
 
     const registration = await page.evaluate(async () => {
       const ready = await Promise.race([
@@ -114,8 +116,8 @@ async function assertNoHorizontalOverflow(page, label) {
     await context.setOffline(true);
     await page.goto(`${BASE}/mm/`, { waitUntil: "domcontentloaded" });
     assert(await page.title() === "MM..HOME", "MM..HOME did not open from the offline cache");
-    await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
-    assert(await page.title() === "ScattaBrain to Genius", "ScattaBrain did not open from the offline cache");
+    await page.goto(`${BASE}/tracker/`, { waitUntil: "domcontentloaded" });
+    assert(await page.title() === "S2G Tracker — Runway", "Tracker did not open from the offline cache");
     await context.setOffline(false);
 
     await page.setViewportSize({ width: 1280, height: 900 });

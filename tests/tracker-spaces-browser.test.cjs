@@ -57,10 +57,11 @@ async function key(p, k) { await p.keyboard.press("Escape"); await p.evaluate(()
   let pass = 0; const ok = m => { pass++; console.log("ok -", m); };
   try {
     const A = await device(browser, fb, server.url), B = await device(browser, fb, server.url);
-    assert.match(await A.textContent("#rw-clock"), /^\d\d:\d\d:\d\d$/);
+    assert.match(await A.textContent("#rw-clock"), /^(1[0-2]|[1-9]):[0-5]\d:[0-5]\d$/);
     const hrefs = await A.$$eval(".rw-nav a", a => a.map(x => x.getAttribute("href")));
-    for (const h of ["../mm/", "../mm/#calendar", "../mm/#agenda", "../studio/", "../dash/", "./", "../#time", "../mm/#ehah", "../../"]) assert.ok(hrefs.includes(h), h);
-    ok("app bar shows live clock and every app link");
+    for (const h of ["../mm/", "../mm/#calendar", "../mm/#agenda", "../studio/desk/", "../dash/", "../tracker/", "../mm/#ehah", "../../"]) assert.ok(hrefs.includes(h), h);
+    assert.ok(!hrefs.includes("../#time"), "Time link should be removed");
+    ok("app bar shows 12h live clock and every app link (no Time, Studio->Desk)");
 
     await A.evaluate(s => s2gImportOpen(s), SEED);
     await waitFor(async () => (await stored(B)).length === 10, 6000, "seed synced");
@@ -78,10 +79,12 @@ async function key(p, k) { await p.keyboard.press("Escape"); await p.evaluate(()
     await key(A, "4"); assert.equal(await view(A), "home");
     ok("keys 1-4 show one profile each; the same key again returns to Home");
 
-    await key(A, "h"); assert.equal(await view(A), "work");
-    await key(A, "2"); await key(A, "h"); assert.equal(await view(A), "work");
-    await key(A, "h"); assert.equal(await view(A), "home");
-    ok("H switches Home and Work, and from a single profile goes to Work");
+    await key(A, "h");
+    assert.equal(await view(A), "home");
+    assert.ok(await A.locator('#profiles [data-view="work"]').isHidden(), "H hides Work pill");
+    await key(A, "h");
+    assert.ok(await A.locator('#profiles [data-view="work"]').isVisible(), "H again shows Work pill");
+    ok("H toggles Work pill visibility without leaving Home");
 
     await A.click('#profiles [data-view="studio"]');
     assert.equal(await view(A), "studio");

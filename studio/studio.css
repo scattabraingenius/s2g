@@ -1,7 +1,7 @@
 /* Studio Board: layered on lyrics/board.css (tokens) and lyrics/review.css (highlight colours). */
 html, body { height:100%; }
-body { overflow:hidden; }
-.studio { height:100vh; height:100dvh; display:grid; grid-template-columns:150px minmax(260px, 320px) minmax(0, 1fr); grid-template-rows:auto auto minmax(0, 1fr) auto;
+body { overflow:hidden; display:flex; flex-direction:column; }
+.studio { flex:1; min-height:0; display:grid; grid-template-columns:150px minmax(260px, 320px) minmax(0, 1fr); grid-template-rows:auto auto minmax(0, 1fr) auto;
   grid-template-areas:"top top top" "notice notice notice" "rail list page" "dock dock dock"; }
 body:not([data-view="songs"]) .studio { grid-template-columns:150px minmax(0, 1fr); grid-template-areas:"top top" "notice notice" "rail page" "dock dock"; }
 body:not([data-view="songs"]) .songs-col { display:none; }

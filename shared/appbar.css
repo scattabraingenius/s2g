@@ -1,0 +1,191 @@
+/* Shared S2G App Bar (2026-12-18): SB2G brand, 12h clock, date, optional profile pills, and nav row.
+   Self-contained Runway dark-purple palette so it renders identically on every S2G page. */
+.rw-bar{
+  --rw-panel:#150f22;
+  --rw-panel2:#1b1430;
+  --rw-line:#2b2142;
+  --rw-line2:#3a2d58;
+  --rw-text:#efeafd;
+  --rw-muted:#b3aacd;
+  --rw-dim:#8f85ad;
+  --rw-violet:#9333ea;
+  --rw-vhi:#c084fc;
+  --rw-pink:#f0abfc;
+  --rw-later:#818cf8;
+  --rw-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --rw-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  position:relative;
+  z-index:30;
+  flex:none;
+  width:100%;
+  box-sizing:border-box;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:8px 22px;
+  background:linear-gradient(180deg,#140d22,#0f0a1a);
+  border-bottom:1px solid var(--rw-line);
+  color:var(--rw-text);
+  font:14.5px/1.45 var(--rw-sans);
+}
+.rw-bar *,.rw-bar *::before,.rw-bar *::after{box-sizing:border-box}
+.rw-bar [hidden]{display:none!important}
+.rw-bar a:focus-visible,.rw-bar button:focus-visible,.rw-bar summary:focus-visible{
+  outline:2px solid var(--rw-pink);
+  outline-offset:2px;
+}
+
+.rw-sb2g{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  min-height:46px;
+  padding:5px 12px 5px 6px;
+  border:1px solid var(--rw-line2);
+  border-radius:12px;
+  background:var(--rw-panel2);
+  color:var(--rw-text);
+  font-weight:800;
+  font-size:14px;
+  line-height:1.1;
+  text-decoration:none;
+  white-space:nowrap;
+}
+.rw-sb2g img{width:34px;height:34px;border-radius:9px;display:block;flex:none}
+.rw-sb2g:hover,.rw-btn:hover{border-color:var(--rw-vhi);color:var(--rw-text)}
+
+.rw-time{display:flex;align-items:center;gap:10px}
+.rw-clock{
+  font:800 36px/1 var(--rw-mono);
+  letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  color:var(--rw-text);
+}
+.rw-clock .sec{
+  color:var(--rw-vhi);
+  font-size:.52em;
+  font-weight:700;
+  letter-spacing:0;
+}
+.rw-dt{display:flex;flex-direction:column;line-height:1.15}
+.rw-day{font-size:15px;font-weight:800;color:var(--rw-text)}
+.rw-date{
+  font:11.5px var(--rw-mono);
+  color:var(--rw-muted);
+  letter-spacing:.02em;
+  white-space:nowrap;
+}
+
+.rw-profiles{display:flex;gap:5px;flex-wrap:wrap}
+.rw-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:40px;
+  padding:5px 11px 5px 6px;
+  border-radius:999px;
+  border:1px solid var(--rw-line2);
+  background:var(--rw-panel);
+  color:var(--rw-muted);
+  font:700 13px/1.1 var(--rw-sans);
+  cursor:pointer;
+  white-space:nowrap;
+}
+.rw-chip kbd{
+  display:inline-block;
+  font:700 10.5px/1.2 var(--rw-mono);
+  min-width:18px;
+  text-align:center;
+  padding:1px 5px;
+  border-radius:6px;
+  border:0;
+  background:#2a1d46;
+  color:var(--rw-muted);
+}
+.rw-chip small{font:600 11.5px var(--rw-mono);color:var(--rw-dim)}
+.rw-chip:hover{border-color:var(--rw-vhi);background:var(--rw-panel);color:var(--rw-text)}
+.rw-chip[aria-pressed=true]{background:var(--rw-violet);border-color:var(--rw-vhi);color:#fff}
+.rw-chip[aria-pressed=true] kbd{background:#fff;color:var(--rw-violet)}
+.rw-chip[aria-pressed=true] small{color:#f3e8ff}
+.rw-chip.in-home{border-color:var(--rw-violet);color:var(--rw-text)}
+.rw-chip.pf-work[aria-pressed=true]{background:#3730a3;border-color:var(--rw-later)}
+.rw-chip.pf-work[aria-pressed=true] kbd{color:#3730a3}
+html[data-space=work] .rw-bar{border-bottom-color:var(--rw-later)}
+
+.rw-nav{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  margin-left:auto;
+}
+.rw-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  min-height:44px;
+  padding:6px 12px 6px 7px;
+  border:1px solid var(--rw-line);
+  border-radius:11px;
+  background:var(--rw-panel);
+  color:var(--rw-text);
+  font:700 14px/1.1 var(--rw-sans);
+  text-decoration:none;
+  white-space:nowrap;
+  cursor:pointer;
+  list-style:none;
+}
+.rw-btn::-webkit-details-marker{display:none}
+.rw-btn[aria-current=page]{background:var(--rw-violet);border-color:var(--rw-vhi);color:#fff}
+.rw-ico{
+  width:30px;
+  height:30px;
+  border-radius:8px;
+  flex:none;
+  background:url(../icons/nav/runway-atlas.png) no-repeat;
+  background-size:300% 300%;
+  background-position:calc(var(--x)*50%) calc(var(--y)*50%);
+}
+.rw-chev{width:10px!important;height:10px!important;flex:none}
+.rw-life{position:relative}
+.rw-menu{
+  position:absolute;
+  right:0;
+  top:calc(100% + 6px);
+  z-index:60;
+  display:grid;
+  min-width:160px;
+  padding:6px;
+  border:1px solid var(--rw-line2);
+  border-radius:12px;
+  background:var(--rw-panel2);
+  box-shadow:0 12px 30px rgba(0,0,0,.45);
+}
+.rw-menu a{
+  padding:9px 12px;
+  border-radius:8px;
+  color:var(--rw-text);
+  text-decoration:none;
+  font:600 14px/1.25 var(--rw-sans);
+  white-space:nowrap;
+}
+.rw-menu a:hover,.rw-menu a:focus{background:#2a1d46;color:#fff}
+
+@media (max-width:900px){
+  .rw-bar{padding:8px 12px;gap:8px}
+  .rw-profiles{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none}
+  .rw-profiles::-webkit-scrollbar{display:none}
+  .rw-chip{min-height:38px}
+  .rw-clock{font-size:28px}
+  .rw-nav{margin-left:0;flex-wrap:nowrap;overflow-x:auto;width:100%;padding-bottom:2px;scrollbar-width:none}
+  .rw-nav::-webkit-scrollbar{display:none}
+  .rw-life{position:static}
+  .rw-menu{right:12px}
+}
+@media (max-width:480px){
+  .rw-sb2g span{display:none}
+  .rw-sb2g{padding:5px}
+  .rw-date{display:none}
+}
