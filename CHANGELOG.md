@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-19 | Desk direct Suno pages | Switchboard (GPT-6.3-astra)
+
+- Removed desktop embed and retry popup. Song list, Workbench and A/B now open the selected song in Suno in a separate tab, keeping mobile app routing. No data changes. Updated loader and shell cache.
+- Local checks: Desk browser 13 passed including five links across four user agents, Studio build 9 passed, combined Node suite 54 passed and 1 skipped. Legacy Python browser expectations updated but not run. Pending live verification and real-device handoff.
+
 ## 2026-12-19 | Tracker details modal (replaces skinny right-edge drawer) | Antigravity
 
 - Replaced the `460px` far-right docked drawer (`--drw: min(460px, 40vw)`) in `tracker/index.html` and `tracker/tracker.js` with a centered two-column modal dialog (`min(960px, calc(100vw - 48px))`, `max-height: min(calc(100dvh - 48px), 880px)`, `aria-modal="true"`) over a full-viewport blurred backdrop scrim (`z-index: 35`, covering `.rw-bar` cleanly on desktop/tablet and closing on backdrop click). Removed `body.drawer-open` board-squeezing padding/reflow rules; added `scrollbar-gutter: stable` on `html` and `overflow: hidden` when open; kept the phone bottom sheet below `760px` and single-column modal collapse below `820px`.
