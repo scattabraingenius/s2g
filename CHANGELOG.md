@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 | Suno Naming Convention v2 titles on the boards | Switchboard (Claude Opus 5.5)
+
+- New `scripts/apply-suno-titles.py`: applies a register of live Suno titles (`[clip_id, title]` JSONL) by exact clip ID to `audio/tracks.js`, `studio/catalog.js` and the `"id","title"` pairs in `lyrics/songs.js`. Title strings only; dry run unless `--write`; rerun is a no-op.
+- Applied the Dec 19 v2 rename register (432 verified titles): 372 takes retitled, e.g. `For What_C2A v2_cue` -> `For What [c.2.1]`. IDs, rating keys, order, lyrics and every other field unchanged (masked-diff check), Desk probe: same 299 songs / 533 take IDs before and after.
+- `studio/desk/catalog-bridge.js`: writer credit also reads v2 codes (`[m.x.y]` -> MisChief, `[r.x.y]` -> Cold Read) for Unknown-writer takes. Net: 3 takes Unknown -> MisChief; 3 Get Out of My Head takes now show the Suno version (v4/v5).
+- `tests/studio-active-parity.test.cjs` expectations moved to the new titles. Node suite: same results as origin/main except that test, which now passes; desk-sync-browser 13 passed. Remaining failures also fail on origin/main (missing fixtures/harness). Offline cache refreshed.
+
 ## 2026-12-19 | Desk direct Suno pages | Switchboard (GPT-6.3-astra)
 
 - Removed desktop embed and retry popup. Song list, Workbench and A/B now open the selected song in Suno in a separate tab, keeping mobile app routing. No data changes. Updated loader and shell cache.

@@ -29,11 +29,11 @@ assert.equal(newest.length, 6);
 const titles = new Map([['For What', 'forwhat'], ['Get Off Your High Horse', 'getoffyourhighhorse'], ['Love is Blind', 'loveisblind']]);
 for (const [title, key] of titles) {
   const takes = newest.filter(t => studio.takeSong[t.slug] === key);
-  assert.deepEqual(Array.from(takes, t => t.title).sort(), [`${title}_C2A v2_cue`, `${title}_C2B v2_cue`]);
+  assert.deepEqual(Array.from(takes, t => t.title).sort(), [`${title} [c.2.1]`, `${title} [c.2.2]`]);
   assert(takes.every(t => !t.versions[0].lyricStem && t.versions[0].suno.lyrics && t.versions[0].suno.style));
 }
-const horns = audio.ALBUM_SONGS.filter(t => /^i_Ep1 Horns_[AB] v3_cue$/.test(t.title));
-assert.deepEqual(Array.from(horns, t => t.title).sort(), ['i_Ep1 Horns_A v3_cue', 'i_Ep1 Horns_B v3_cue']);
+const horns = audio.ALBUM_SONGS.filter(t => /^Ep1 Horns \[i\.c\.3\.[12]\]$/.test(t.title));
+assert.deepEqual(Array.from(horns, t => t.title).sort(), ['Ep1 Horns [i.c.3.1]', 'Ep1 Horns [i.c.3.2]']);
 assert(horns.every(t => t.versions[0].type === 'Instrumental' && studio.takeSong[t.slug] === 'ep1horns'));
 
 const A = '11111111-1111-4111-8111-111111111111', R = '99999999-9999-4999-8999-999999999999';
