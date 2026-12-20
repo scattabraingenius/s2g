@@ -287,7 +287,7 @@ $('rows').onclick=e=>{const el=e.target,r=el.closest('.song');if(!r||el.matches(
  const update=inAlbum=>{if(inAlbum)set.add(s.id);else set.delete(s.id);refresh()};
  pushChange('Album pick · '+s.title,()=>update(was),[],()=>update(!was));
  if(picked(s))set.delete(s.id);else set.add(s.id);if(onlyPicks)renderRows();else{b.classList.toggle('in',picked(s));b.textContent=picked(s)?'✓ In':'+ Pick';b.title=(picked(s)?'Remove from ':'Add to ')+albums[album];b.setAttribute('aria-pressed',picked(s));albumOptions()}return}
- const t=b?.matches('.dot')?byTake.get(b.dataset.take):getTarget(s);select(s,t);if(b?.matches('.play'))openSuno(t,b);if(b?.matches('.titleBtn'))view('bench')};
+ const t=b?.matches('.dot')?byTake.get(b.dataset.take):getTarget(s);select(s,t);if(b?.matches('.play'))openSuno(t);if(b?.matches('.titleBtn'))view('bench')};
 $('rows').onmouseover=e=>{const b=e.target.closest('.dot');if(b){$('hover').textContent=b.title;$('detail').hidden=true}};
 $('rows').onmouseout=e=>{if(e.target.closest('.dot')){$('hover').textContent='';$('detail').hidden=false}};
 function locate(t,where='songs'){if(t?.unavailable)return say('No active Suno audio · see Lyrics only');if(t&&!inMode(t))setLibrary('all');if(!available(t))return say('Restore this item in History first');const s=owner.get(t.id);if(!results.includes(s)){resetFilters();renderRows()}select(s,t);view(where);reveal(s);$('history').hidden=true}
@@ -347,7 +347,7 @@ function benchPanel(){const t=focusTake(),ts=takes(current);$('benchCount').text
  for(const [id,d] of [['prevTake',-1],['nextTake',1]]){$(id).disabled=!queue().length;$(id).onclick=()=>{const x=step(queue(),t,d);if(!x)return;const s=owner.get(x.id);select(s,x);reveal(s)}}
  $('takeNote').value=t.note??'';$('takeNote').oninput=e=>{t.note=e.target.value;saveEdit(t)};
  $('songNote').textContent=current.note||'';
- $('directSuno').onclick=()=>{if(mobileSuno(t.stem))return;window.open('https://suno.com/song/'+encodeURIComponent(t.stem),'_blank','noopener,noreferrer')};$('audition').onclick=e=>openSuno(t,e.currentTarget);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
+ $('directSuno').onclick=$('audition').onclick=()=>openSuno(t);$('retireTake').onclick=()=>archive('take',[t]);$('readText').onclick=()=>{showVersion(ver(t));view('words')};for(const [i,k] of ['A','B'].entries())$('set'+k).onclick=()=>{pair[i]=t;duelPanel();say(k+' set to '+slotName(t))};syncBench();playerUI()}
 function syncBench(skip){const t=focusTake();if(!t||!$('meters'))return;$('rated').textContent=`${t.label} · ${runtime(t.duration)} · ${rate(t)} · ${source(t)} · ${t.createdAt?.slice(0,10)||"Undated"}`;
  all('.scaleRow',$('meters')).forEach((r,i)=>{const n=t[keys[i]],slider=r.querySelector('.meter'),num=r.querySelector('.num');r.classList.toggle('missing',n===null);if(num!==skip)num.value=n??'';if(slider!==skip)slider.value=n??0;slider.style.setProperty('--pct',(n??0)+'%');slider.style.setProperty('--rail',i?'var(--ice)':tone(n));num.style.setProperty('--c',tone(n));slider.setAttribute('aria-valuetext',n===null?'Blank':String(n))})}
 $('benchBody').addEventListener('focusin',e=>{if(e.target.matches('.num'))e.target.select()});
@@ -510,7 +510,7 @@ $('wordsBody').onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('.lyric')){con
 function duelPanel(){const [a,b]=pair;const valid=pair.every(available);$('duelCount').textContent=valid?(a.vid===b.vid?'Same text':'Different text'):'On hold';const diff=valid&&a.score!==null&&b.score!==null?a.score-b.score:null;
  $('duelBody').innerHTML=`<div class="row spread"><small class="cut">${diff===null?'Set A or B in Workbench':diff===0?'Level overall':(diff>0?'A':'B')+' leads by '+Math.abs(diff)}</small><button id="twin" title="Pair the inspected take with its strongest other take of the same lyrics">Pair twins</button></div><div class="row">${pair.map((t,i)=>`<div class="abslot" style="--ab:var(${i?'--warm':'--ice'})"><button class="selectAB" data-inspect="${i}" title="Inspect ${esc(slotName(t))} · ${runtimeLabel(t)} · ${source(t)}" ${available(t)?'':'disabled'}><span class="cut"><b>${'AB'[i]} · ${esc(t.label)}</b> / ${esc(ver(t).label)} · ${esc(runtime(t.duration))}</span><small class="cut" title="${source(t)}">${available(t)?esc(owner.get(t.id).title):'Retired'}</small></button><button class="playAB" data-switch="${i}" aria-label="Play ${'AB'[i]}" ${available(t)?'':'disabled'}></button></div>`).join('')}</div><div>${metrics.map((m,i)=>{const x=a[keys[i]],y=b[keys[i]],both=x!==null&&y!==null;return `<div class="duelrow"><span class="${both&&x>y?'ice':''}">${score(x)}</span><i style="--ab:var(--ice);--w:${x??0}%"></i><label>${m}</label><i style="--ab:var(--warm);--w:${y??0}%"></i><span class="${both&&y>x?'warm':''}">${score(y)}</span></div>`}).join('')}</div><div class="row spread rule"><small>Open A or B in Suno</small><button id="swap">⇄ Swap</button></div>`;
  $('swap').onclick=()=>{pair.reverse();duelPanel()};$('twin').onclick=()=>{const t=focusTake();if(!t)return say('Select an active take first');const other=takes(current).filter(x=>x!==t&&x.vid===t.vid).sort((a,b)=>(b.score??-1)-(a.score??-1))[0];if(!other)return say('No other active take uses '+ver(t).label);pair=[t,other];duelPanel();say('Same lyrics · '+t.label+' vs '+other.label)};playerUI()}
-$('duelBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.inspect!==undefined)locate(pair[+b.dataset.inspect],'bench');if(b.dataset.switch!==undefined)openSuno(pair[+b.dataset.switch],b)});
+$('duelBody').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.inspect!==undefined)locate(pair[+b.dataset.inspect],'bench');if(b.dataset.switch!==undefined)openSuno(pair[+b.dataset.switch])});
 function work(){benchPanel();mapPanel();wordsPanel();duelPanel()}
 function refresh(){for(const s of songs)ensure(s);if(!alive(current)||!takes(current).length)current=filtered()[0]||songs.find(s=>alive(s)&&takes(s).length);if(!lyric||owner.get(lyric.id)!==current||!takes(current).some(t=>t.vid===lyric.id)||(!alive(lyric)&&lyric!==ver(focusTake()))){lyric=versions(current).find(v=>v===ver(focusTake()))||versions(current)[0];compare=null;pending=[]}renderRows();work();historyPanel();playerUI()}
 const redos=[];
@@ -530,52 +530,19 @@ function historyPanel(){$('past').textContent='History '+retired.size;if($('hist
  $('history').innerHTML=`<div class="row spread"><h2>History</h2><button id="closeHistory">Close</button></div><p class="tag">Cleared & retired · ${retired.size}</p>${[...retired].reverse().map(([id,{kind,item}])=>`<div class="record row"><div class="grow"><b>${esc(kind==='song'?item.title:owner.get(id).title+' · '+item.label)}</b><div class="dim">${kind==='song'?'Song · '+(albums.filter((a,i)=>membership[i].has(id)).map(esc).join(', ')||'No album'):kind+(alive(owner.get(id))?'':' · song also cleared')}</div></div><button data-restore="${id}">Restore</button></div>`).join('')||'<small>Nothing off the board.</small>'}<p class="tag">Recent takes</p><div class="row wrap">${trail.filter(available).map(t=>`<button data-jump="${t.id}">${esc(slotName(t))}</button>`).join('')||'<small>Inspect or score a take to start a trail.</small>'}</div><p class="dim">Undo and recent takes last until reload.</p><p class="tag">Undo history</p><ol>${changes.slice(-20).reverse().map(c=>'<li>'+esc(c.label)+'</li>').join('')}</ol>`}
 $('past').onclick=()=>{$('history').hidden=!$('history').hidden;historyPanel()};$('history').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='closeHistory')$('history').hidden=true;if(b.dataset.restore)restore([b.dataset.restore]);if(b.dataset.jump)locate(byTake.get(b.dataset.jump))};
 // Only Suno knows whether playback started. Never mark a take heard on launch.
-let sunoWindow=null;
-window.addEventListener('pagehide',()=>{if(sunoWindow&&!sunoWindow.closed)sunoWindow.close()});
-// Launch during the tap: a popup or delayed redirect can lose app-link handling.
-function mobileSuno(stem){
+// Hand off during the tap. Keep Desk open in its own tab on desktop.
+function openSuno(t){
+ if(!available(t))return;
  const ua=navigator.userAgent,android=/Android/i.test(ua);
- if(!android&&!/iPhone|iPad|iPod/i.test(ua)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))return false;
- const id=encodeURIComponent(stem),song=`https://suno.com/song/${id}`;
+ const mobile=android||/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const id=encodeURIComponent(t.stem),song=`https://suno.com/song/${id}`;
  const link=document.createElement('a');
- link.href=android&&/Chrome\//.test(ua)&&!ua.includes('; wv)')
+ link.href=android&&ua.includes('Chrome/')&&!ua.includes('; wv)')
   ? `intent://suno.com/song/${id}#Intent;scheme=https;package=com.suno.android;S.browser_fallback_url=${encodeURIComponent(song)};end`
   : song;
+ if(!mobile)link.target='_blank';
  link.rel='noopener noreferrer';
  document.body.appendChild(link);link.click();link.remove();
- return true;
-}
-function openSuno(t,button){
- if(!available(t))return;
- if(mobileSuno(t.stem))return;
- const url='https://suno.com/embed/'+encodeURIComponent(t.stem);
- const r=button.getBoundingClientRect();
- const left=Math.round(window.screenX+r.left-35),top=Math.round(window.screenY+window.outerHeight-window.innerHeight+r.top-70);
- if(!sunoWindow||sunoWindow.closed){
-  sunoWindow=window.open('about:blank','_blank',`popup,width=460,height=232,left=${left},top=${top}`);
-  if(!sunoWindow){$('sunoFallback').href=url;$('sunoFallback').hidden=false;return say('Popup blocked. Use Open Suno in the header.')}
-  sunoWindow.opener=null;
- }
- $('sunoFallback').hidden=true;
- const doc=sunoWindow.document;
- doc.title=slotName(t)+' · Suno';
- doc.body.style.cssText='margin:0;background:#0c0814;overflow:hidden';
- const bar=doc.createElement('div'),hint=doc.createElement('span'),retry=doc.createElement('button'),link=doc.createElement('a');
- bar.style.cssText='display:flex;align-items:center;gap:10px;padding:0 10px;height:42px;background:#1b1430;color:#efeafd;font:13px system-ui';
- hint.style.flex='1';link.target='_blank';link.rel='noopener noreferrer';link.href='https://suno.com/song/'+encodeURIComponent(t.stem);
- link.textContent='Open song ↗';link.style.color='#e9c2ff';retry.textContent='Retry';retry.style.cssText='background:#7e22ce;color:white;border:1px solid #b26df8;border-radius:5px;padding:5px 9px;cursor:pointer';
- bar.append(hint,retry,link);
- function load(){
-  const frame=doc.createElement('iframe');frame.title=doc.title;frame.allow='autoplay; encrypted-media; fullscreen';
-  frame.style.cssText='display:block;width:100vw;height:calc(100vh - 42px);border:0';
-  hint.textContent='Loading '+t.label+'…';
-  frame.onload=()=>{if(!frame.isConnected)return;hint.textContent='Let Suno load…';sunoWindow.setTimeout(()=>{if(frame.isConnected){frame.style.pointerEvents='auto';hint.textContent='Press Play · Stuck at 0:00?'}},1700)};
-  // Let the player initialize. Cross-origin load is not proof of playable audio.
-  frame.style.pointerEvents='none';frame.src=url;doc.body.replaceChildren(frame,bar);
-  sunoWindow.setTimeout(()=>{if(frame.isConnected){frame.style.pointerEvents='auto';hint.textContent='Press Play · Stuck at 0:00?'}},6500);
- }
- retry.onclick=load;load();
- sunoWindow.focus();
 }
 function playerUI(){
  if($('audition')&&focusTake()){const t=focusTake();$('audition').innerHTML=ico('play')+`<span class="cut">Suno ${esc(t.label)}</span><span class="takeTime" data-test="bench-runtime" title="${esc(runtimeLabel(t))}">${esc(runtime(t.duration))}</span><span aria-hidden="true">↗</span>`}

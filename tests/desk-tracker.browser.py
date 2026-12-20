@@ -325,24 +325,11 @@ with sync_playwright() as pw:
         for _ in range(80):
             if len(calls)>seen:break
             p.wait_for_timeout(25)
-        assert len(calls)==seen+1 and calls[-1]=='https://suno.com/embed/'+E(expr+'.stem')
-    for _ in range(80):
-        if len(ctx.pages)==2 and ctx.pages[-1].locator('iframe').count()==1:break
-        p.wait_for_timeout(25)
-    print("Popup requests and windows",len(calls),len(ctx.pages))
-    assert len(calls)==4 and len(ctx.pages)==2
-    popup=ctx.pages[-1]
-    assert popup.locator('a').get_attribute('href')==calls[-1].replace('/embed/','/song/')
-    popup.get_by_text('Retry').click()
-    for _ in range(80):
-        if len(calls)==5:break
-        p.wait_for_timeout(25)
-    assert len(calls)==5 and calls[-1]==calls[-2]
-    popup.close()
-    p.bring_to_front()
-    E('window.open=()=>null')
-    L('#audition').click()
-    assert L('#sunoFallback').is_visible() and L('#sunoFallback').get_attribute('href')=='https://suno.com/embed/'+E('focusTake().stem')
+        assert len(calls)==seen+1 and calls[-1]=='https://suno.com/song/'+E(expr+'.stem')
+        song_tab=ctx.pages[-1]
+        assert song_tab!=p and song_tab.evaluate('window.opener===null')
+        song_tab.close()
+        p.bring_to_front()
     assert E("()=>{const d=JSON.parse(snapshot());delete d.albumNames;delete d.mode;delete d.sort;return validate(JSON.stringify(d)).mode==='all'}")
     for kind in ['inst','vocals']:
         L('[data-mode="'+kind+'"]').click()
