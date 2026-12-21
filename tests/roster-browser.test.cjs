@@ -68,7 +68,7 @@ async function openContext(browser, fb, user, width = 1440) {
 
     // 3. Mind filtering on Cue, MisChief, and Cold Read
     const cueOpts = await A.$$eval('select.model-select[data-seat="cue"] option', els => els.map(e => e.value));
-    assert.deepEqual(cueOpts, ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
+    assert.deepEqual(cueOpts, ["Opus 5.6", "Sonnet 5.6", "Haiku 5.5"]);
     const miscOpts = await A.$$eval('select.model-select[data-seat="mischief"] option', els => els.map(e => e.value));
     assert.deepEqual(miscOpts, ["GPT Astra 6.3", "GPT Sol 6.2", "GPT Terra 6.1", "GPT Luna 6"]);
     const coldOpts = await A.$$eval('select.model-select[data-seat="cold-read"] option', els => els.map(e => e.value));
@@ -77,41 +77,41 @@ async function openContext(browser, fb, user, width = 1440) {
 
     // 4. Switchboard Change -> Change Log -> Undo -> Change again
     assert.equal(await A.locator('#seat-switchboard button[data-act="change-model"]').isDisabled(), true);
-    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.5");
+    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.6");
     assert.equal(await A.locator('#seat-switchboard button[data-act="change-model"]').isDisabled(), false);
     await A.click('#seat-switchboard button[data-act="change-model"]');
-    assert.match(await A.textContent("#seat-switchboard .active-val"), /Opus 5\.5/);
+    assert.match(await A.textContent("#seat-switchboard .active-val"), /Opus 5\.6/);
     await A.click("#tab-changelog");
-    assert.match(await A.textContent("#panel-changelog"), /GPT Astra 6\.3 → Opus 5\.5/);
+    assert.match(await A.textContent("#panel-changelog"), /GPT Astra 6\.3 → Opus 5\.6/);
     await A.click("#toast-undo-btn");
     assert.match(await A.textContent("#seat-switchboard .active-val"), /GPT Astra 6\.3/);
-    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.5");
+    await A.selectOption('select.model-select[data-seat="switchboard"]', "Opus 5.6");
     await A.click('#seat-switchboard button[data-act="change-model"]');
     await waitFor(async () => /Synced/.test(await A.textContent("#sync-text")), 5000, "Switchboard change synced");
     ok("Model switching updates card, Change Log, Undo, and syncs to RTDB");
 
     // 5. Writer mid-round inline confirmation guard on Cue
-    await A.selectOption('select.model-select[data-seat="cue"]', "Sonnet 5.5");
+    await A.selectOption('select.model-select[data-seat="cue"]', "Sonnet 5.6");
     await A.click('#seat-cue button[data-act="change-model"]');
     assert.equal(await A.locator("#seat-cue .writer-confirm").isVisible(), true);
-    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.5/); // not changed yet
+    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.6/); // not changed yet
     await A.click('#seat-cue button[data-act="cancel-change"]');
     assert.equal(await A.locator("#seat-cue .writer-confirm").count(), 0);
-    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.5/);
+    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.6/);
     ok("Cue inline mid-round guard blocks accidental swaps until Confirm");
 
     // 6. On Dash toggles propagate live to Roster B and Dashboard On deck card
     const { ctx: ctxB, page: B } = await openContext(browser, fb, OWNER, 1440);
     await B.goto(server.url + "roster/");
     await B.waitForSelector("html.owner-open", { state: "attached" });
-    await waitFor(async () => /Opus 5\.5/.test(await B.textContent("#seat-switchboard .active-val")), 5000, "B sees Switchboard change");
+    await waitFor(async () => /Opus 5\.6/.test(await B.textContent("#seat-switchboard .active-val")), 5000, "B sees Switchboard change");
 
     const { ctx: dashCtx, page: D } = await openContext(browser, fb, OWNER, 1440);
     await D.goto(server.url + "dash/");
     await D.waitForSelector("#rosterBody .ro-row");
     const initialDash = await D.textContent("#rosterCard");
     assert.match(initialDash, /Switchboard/);
-    assert.match(initialDash, /Opus 5\.5/);
+    assert.match(initialDash, /Opus 5\.6/);
     assert.doesNotMatch(initialDash, /Radar/);
     assert.match(initialDash, /Customs/);
 
@@ -137,7 +137,7 @@ async function openContext(browser, fb, user, width = 1440) {
     await A.check('#seat-cold-read input[data-rule-mind="A"]');
     await waitFor(async () => {
       const opts = await A.$$eval('select.model-select[data-seat="cold-read"] option', els => els.map(e => e.value));
-      return opts.includes("Opus 5.5");
+      return opts.includes("Opus 5.6");
     }, 5000, "Cold Read gained Anthropic models after rule edit");
     await A.click("#edit-rules-btn");
     ok("Edit rules mode updates seat allowed Minds and refreshes dropdown live");
@@ -167,11 +167,11 @@ async function openContext(browser, fb, user, width = 1440) {
     // 10b. Import JSON keeps the seat's allowed Minds: a GPT model on Cue (Mind A) is refused, a valid one applies
     const badImport = { format: "s2g-roster-on-deck-v1", models: [], recentChanges: [], allSeats: [
       { id: "cue", activeModel: "GPT Astra 6.3", minds: ["A"], onDash: true, level: 5, status: "Active" },
-      { id: "receipts", activeModel: "Sonnet 5.5", minds: ["A"], onDash: true, level: 4, status: "Active" }
+      { id: "receipts", activeModel: "Sonnet 5.6", minds: ["A"], onDash: true, level: 4, status: "Active" }
     ] };
     await A.setInputFiles("#import-file", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(badImport)) });
-    await waitFor(async () => /Sonnet 5\.5/.test(await A.textContent("#seat-receipts .active-val")), 5000, "valid import applied");
-    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.5/, "import must not put a GPT model on Cue");
+    await waitFor(async () => /Sonnet 5\.6/.test(await A.textContent("#seat-receipts .active-val")), 5000, "valid import applied");
+    assert.match(await A.textContent("#seat-cue .active-val"), /Opus 5\.6/, "import must not put a GPT model on Cue");
     assert.match(await A.textContent("body"), /kept current model for Cue \(Mind not allowed\)/);
     ok("Import JSON refuses models outside a seat's allowed Minds and applies valid ones");
 

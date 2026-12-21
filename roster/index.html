@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261218-nav1">
-<link rel="stylesheet" href="roster.css?v=20261219-roster1">
+<link rel="stylesheet" href="roster.css?v=20261221-roster2">
 <style>
 html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
 html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
@@ -36,17 +36,18 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
   </div>
   <div id="sync-pill" class="save-pill" role="status" aria-live="polite"><span class="sdot" aria-hidden="true"></span><span id="sync-text">Cloud · starting</span></div>
   <button type="button" class="btn sm primary" id="copy-ondeck-btn" title="Copy a Markdown summary of all On Deck seats for any agent">Copy On-Deck</button>
+  <button type="button" class="btn sm" id="manage-models-btn" title="Jump to Model Catalog to add, edit, or delete LLM models">Models</button>
   <button type="button" class="btn sm" id="export-json-btn" title="Download s2g-roster-on-deck JSON">Export JSON</button>
-  <button type="button" class="btn sm" id="edit-rules-btn" aria-pressed="false" title="Edit seat Level, allowed Minds, Status, or add a model">Edit rules</button>
+  <button type="button" class="btn sm" id="edit-rules-btn" aria-pressed="false" title="Edit seat Level, allowed Minds, and Status">Edit rules</button>
   <details class="data-menu" id="data-menu">
     <summary>Data</summary>
     <div class="menu">
-      <p>Synced per field to your signed-in account (<code>rosterSync</code>) and cached in this browser. Live Hermes configs are updated separately.</p>
+      <p>Synced per field to your signed-in account (<code>rosterSync</code>) and cached in this browser. Card order is saved on this browser. Live Hermes configs are updated separately.</p>
       <label class="btn sm file-btn">Import backup JSON<input type="file" id="import-file" accept=".json,application/json"></label>
       <button type="button" class="btn sm" id="menu-export-btn">Download full JSON</button>
       <hr>
-      <p>Reset all seat overrides, custom models, and change logs back to the Dec 19, 2026 baseline.</p>
-      <button type="button" class="btn sm danger" id="reset-btn">Reset to Dec 19 defaults</button>
+      <p>Reset all seat overrides, model edits/deletions, custom models, and change logs back to the Dec 21, 2026 baseline.</p>
+      <button type="button" class="btn sm danger" id="reset-btn">Reset to Dec 21 defaults</button>
     </div>
   </details>
 </header>
@@ -59,6 +60,11 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
       <button type="button" class="f-pill" data-filter="benched" aria-pressed="false">Benched</button>
       <button type="button" class="f-pill" data-filter="all" aria-pressed="true">All</button>
     </div>
+    <div class="view-toggle" role="group" aria-label="Card layout">
+      <button type="button" class="f-pill" data-view="grid" aria-pressed="true">Grid</button>
+      <button type="button" class="f-pill" data-view="rooms" aria-pressed="false">Rooms</button>
+    </div>
+    <button type="button" class="btn xs" id="reset-order-btn" hidden title="Restore default card order">Reset order</button>
     <div class="search">
       <label for="roster-search" class="sr">Search seats or models</label>
       <input id="roster-search" type="search" placeholder="Search seats or models…" autocomplete="off" maxlength="80">
@@ -68,13 +74,13 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 
   <section id="scatta-slot" aria-label="Commander in Chief"></section>
 
-  <section id="rooms-grid" class="rooms-grid" aria-label="Rooms"></section>
+  <section id="rooms-grid" class="rooms-grid view-grid" aria-label="Agent cards"></section>
 
   <section id="roadies-slot" aria-label="Helpers"></section>
 
-  <section class="ref-section" aria-label="Roster reference">
+  <section class="ref-section" id="ref-section" aria-label="Roster reference">
     <div class="ref-tabs" role="tablist" aria-label="Reference tabs">
-      <button type="button" class="ref-tab" role="tab" data-tab="levels" aria-selected="true" id="tab-levels" aria-controls="panel-levels">Model Levels</button>
+      <button type="button" class="ref-tab" role="tab" data-tab="levels" aria-selected="true" id="tab-levels" aria-controls="panel-levels">Model Levels &amp; Catalog</button>
       <button type="button" class="ref-tab" role="tab" data-tab="rooms" aria-selected="false" id="tab-rooms" aria-controls="panel-rooms">Rooms</button>
       <button type="button" class="ref-tab" role="tab" data-tab="changelog" aria-selected="false" id="tab-changelog" aria-controls="panel-changelog">Change Log</button>
       <button type="button" class="ref-tab" role="tab" data-tab="open" aria-selected="false" id="tab-open" aria-controls="panel-open">Open Items</button>
@@ -88,7 +94,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 
 <div id="toast" class="toast" hidden></div>
 <div id="live" class="sr" aria-live="polite" aria-atomic="true"></div>
-<footer class="roster-foot">S2G Roster · Lower Education · Dec 19, 2026 baseline (Cue=A, MisChief=O) · Synced to your account · Model changes here do not alter local Hermes configs</footer>
+<footer class="roster-foot">S2G Roster · Lower Education · Dec 21, 2026 baseline (Opus 5.6 / Sonnet 5.6 · Cue=A, MisChief=O) · Synced to your account · Model changes here do not alter local Hermes configs</footer>
 
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>

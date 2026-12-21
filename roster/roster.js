@@ -11,6 +11,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  const LAYOUT_KEY = "s2g.roster.layout.v1";
   const store = LS.create({ list: "roster", label: "Roster" });
   const drafts = new Map();         // seatId -> pending selected model name
   const pendingConfirm = new Set(); // seatIds showing inline writer-guard confirmation
@@ -18,11 +19,47 @@
   let searchQuery = "";
   let editRules = false;
   let activeTab = "levels";
+  let editingModelId = null;        // model id currently open for inline edit
   let lastUndo = null;              // { kind, seatId, prevRecord, logId, label }
   let toastTimer = 0;
   let connected = false;
   let connRef = null;
   let hashHandled = false;
+
+  function loadLayout() {
+    try {
+      const raw = localStorage.getItem(LAYOUT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            view: parsed.view === "rooms" ? "rooms" : "grid",
+            order: Array.isArray(parsed.order) ? parsed.order.filter(x => typeof x === "string") : []
+          };
+        }
+      }
+    } catch {}
+    return { view: "grid", order: [] };
+  }
+  function saveLayout() {
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layoutPrefs)); } catch {}
+  }
+  const layoutPrefs = loadLayout();
+
+  function orderedSeats(seats) {
+    const base = seats.filter(s => !s.fixed && !s.helper);
+    if (!layoutPrefs.order.length) return base;
+    const rank = new Map(layoutPrefs.order.map((id, i) => [id, i]));
+    return base.slice().sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id) : 1000 + (a.num || 0);
+      const rb = rank.has(b.id) ? rank.get(b.id) : 1000 + (b.num || 0);
+      return ra - rb;
+    });
+  }
+
+  function roomMeta(roomName) {
+    return M.ROOMS.find(r => r.name === roomName) || { id: "all", name: roomName, color: "#9333ea", cls: "room-all" };
+  }
 
   const stateNow = () => M.mergeState(store.items());
 
@@ -264,9 +301,20 @@
     </div>`;
   }
 
+  function renderAvatar(seat, extraCls) {
+    const cls = extraCls ? ` ${extraCls}` : "";
+    if (seat.logo) {
+      return `<div class="seat-logo-wrap${cls}" aria-hidden="true"><img class="seat-logo" src="${esc(seat.logo)}" alt="" loading="lazy" decoding="async"></div>`;
+    }
+    const initials = seat.id === "customs" ? "Cu" : seat.name.split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase().slice(0, 2);
+    const rc = roomMeta(seat.room).color;
+    return `<div class="avatar-badge${cls}" style="--av:${esc(rc)}" aria-hidden="true">${esc(initials)}</div>`;
+  }
+
   function renderSeatCard(seat, models) {
     const mInfo = M.modelByName(seat.activeModel, models);
     const mMeta = mInfo && M.MIND_META[mInfo.mind] ? M.MIND_META[mInfo.mind] : M.MIND_META.Custom;
+    const rMeta = roomMeta(seat.room);
     const draft = drafts.has(seat.id) ? drafts.get(seat.id) : seat.activeModel;
     const dirty = draft !== seat.activeModel;
     const statusCls = seat.status === "Benched" ? "benched" : "active";
@@ -283,12 +331,13 @@
       </div>` : "";
 
     const notesParts = [];
-    if (seat.job) notesParts.push(`<p>${esc(seat.job)}</p>`);
-    if (seat.notes) notesParts.push(`<p>${esc(seat.notes)}</p>`);
+    if (seat.job) notesParts.push(`<p class="seat-job">${esc(seat.job)}</p>`);
+    if (seat.notes) notesParts.push(`<p class="seat-note-text">${esc(seat.notes)}</p>`);
     if (seat.audioGuard) notesParts.push(`<p class="small" style="color:#fde68a">Blind audio qualification pending.</p>`);
 
-    return `<article class="seat-card${seat.status === "Benched" ? " benched" : ""}" id="seat-${esc(seat.id)}" data-seat-id="${esc(seat.id)}">
+    return `<article class="seat-card${seat.status === "Benched" ? " benched" : ""}" id="seat-${esc(seat.id)}" data-seat-id="${esc(seat.id)}" data-room="${esc(seat.room)}" style="--rc:${esc(rMeta.color)}">
       <div class="seat-top">
+        ${renderAvatar(seat, "sm")}
         <div class="seat-id">
           <div class="seat-name-row">
             <h3 class="seat-name">${esc(seat.name)}</h3>
@@ -297,11 +346,15 @@
           </div>
           <div class="seat-role">${esc(seat.role)}</div>
         </div>
-        <button type="button" class="dash-switch" role="switch" aria-checked="${seat.onDash ? "true" : "false"}" data-act="toggle-dash" data-seat="${esc(seat.id)}" title="Show or hide ${esc(seat.name)} on the Dashboard On deck card">
-          <span class="sw-dot" aria-hidden="true"></span><span>On Dash</span>
-        </button>
+        <div class="seat-top-actions">
+          <button type="button" class="dash-switch" role="switch" aria-checked="${seat.onDash ? "true" : "false"}" data-act="toggle-dash" data-seat="${esc(seat.id)}" title="Show or hide ${esc(seat.name)} on the Dashboard On deck card">
+            <span class="sw-dot" aria-hidden="true"></span><span>On Dash</span>
+          </button>
+          <button type="button" class="card-drag" data-drag-seat="${esc(seat.id)}" aria-label="Drag to reorder ${esc(seat.name)}. Use arrow keys to move." title="Drag to move card">⠿</button>
+        </div>
       </div>
       <div class="seat-meta">
+        <span class="tag room-pill" style="--rc:${esc(rMeta.color)}">${esc(seat.room)}</span>
         ${seat.level != null ? `<span class="tag lvl">L${seat.level}</span>` : ""}
         ${renderMindBadges(seat.minds)}
       </div>
@@ -318,16 +371,15 @@
       </div>
       ${confirmHtml}
       ${renderRulesBox(seat)}
-      <details class="seat-notes">
-        <summary>Details</summary>
+      <div class="seat-notes" aria-label="Details for ${esc(seat.name)}">
         ${notesParts.join("")}
         <dl class="seat-kv">
-          <dt>Hermes ID</dt><dd>${esc(seat.hermesId)}</dd>
+          <dt>ID</dt><dd>${esc(seat.hermesId)}</dd>
           <dt>Aka</dt><dd>${esc(seat.aka || "—")}</dd>
-          <dt>Formerly</dt><dd>${esc(seat.formerly || "—")}</dd>
+          <dt>Was</dt><dd>${esc(seat.formerly || "—")}</dd>
           ${seat.changedAt ? `<dt>Updated</dt><dd>${esc(fmtTime(seat.changedAt))}</dd>` : ""}
         </dl>
-      </details>
+      </div>
     </article>`;
   }
 
@@ -339,7 +391,7 @@
         scattaSlot.hidden = false;
         scattaSlot.innerHTML = `<article class="hero-seat" id="seat-scatta" data-seat-id="scatta">
           <div class="hero-left">
-            <div class="avatar-badge" aria-hidden="true">S</div>
+            ${renderAvatar(scatta, "lg")}
             <div class="hero-meta">
               <h2>${esc(scatta.name)} <span class="tag active">Active</span></h2>
               <p>${esc(scatta.role)} · ${esc(scatta.job)}</p>
@@ -369,7 +421,7 @@
         roadiesSlot.hidden = false;
         roadiesSlot.innerHTML = `<article class="helper-seat" id="seat-roadies" data-seat-id="roadies">
           <div class="helper-left">
-            <div class="avatar-badge helper" aria-hidden="true">R</div>
+            ${renderAvatar(roadies, "lg helper")}
             <div class="helper-meta">
               <h2>${esc(roadies.name)} <span class="tag lvl">L${roadies.level}</span> ${renderMindBadges(roadies.minds)} <span class="tag">Helper setting</span></h2>
               <p>${esc(roadies.job)} · Active: <span class="mind-dot ${esc(mMeta.cls)}" aria-hidden="true"></span> <b>${esc(roadies.activeModel)}</b></p>
@@ -394,8 +446,21 @@
   function renderRooms(state) {
     const grid = $("rooms-grid");
     if (!grid) return;
+    const isGrid = layoutPrefs.view !== "rooms";
+    grid.classList.toggle("view-grid", isGrid);
+    grid.classList.toggle("view-rooms", !isGrid);
+    const ordered = orderedSeats(state.seats);
+
+    if (isGrid) {
+      const visible = ordered.filter(matchesFilter);
+      grid.innerHTML = visible.length
+        ? visible.map(s => renderSeatCard(s, state.models)).join("")
+        : `<p class="room-empty">No matching seats.</p>`;
+      return;
+    }
+
     grid.innerHTML = M.ROOMS.map(room => {
-      const members = state.seats.filter(s => s.room === room.name && matchesFilter(s));
+      const members = ordered.filter(s => s.room === room.name && matchesFilter(s));
       const cardsHtml = members.length
         ? members.map(s => renderSeatCard(s, state.models)).join("")
         : `<p class="room-empty">No matching seats.</p>`;
@@ -425,41 +490,69 @@
         <td class="muted">${esc(r.basis)}</td>
       </tr>`).join("");
 
-    const catalogRows = state.models.slice().sort((a, b) => {
+    const sortedModels = state.models.slice().sort((a, b) => {
       const la = Number.isFinite(a.level) ? a.level : -1;
       const lb = Number.isFinite(b.level) ? b.level : -1;
       if (lb !== la) return lb - la;
       const sa = Number.isFinite(a.score) ? a.score : -1;
       const sb = Number.isFinite(b.score) ? b.score : -1;
       return sb - sa || a.name.localeCompare(b.name);
-    }).map(m => {
+    });
+
+    const catalogRows = sortedModels.map(m => {
       const meta = M.MIND_META[m.mind] || M.MIND_META.Custom;
-      return `<tr>
-        <td><b>${esc(m.name)}</b>${m.custom ? ` <span class="tag">Custom</span>` : ""}</td>
+      if (editingModelId === m.id) {
+        const lvOpts = [5, 4, 3, 2, 1].map(lv => `<option value="${lv}"${m.level === lv ? " selected" : ""}>L${lv}</option>`).join("")
+          + `<option value=""${m.level == null ? " selected" : ""}>—</option>`;
+        return `<tr class="model-edit-row" data-model-id="${esc(m.id)}">
+          <td>
+            <input class="me-input" data-me="name" type="text" maxlength="60" value="${esc(m.name)}" placeholder="Model name" aria-label="Model name">
+            <input class="me-input me-sub" data-me="shortName" type="text" maxlength="40" value="${esc(m.shortName || m.name)}" placeholder="Short label" aria-label="Short name">
+          </td>
+          <td><select class="me-input" data-me="mind" aria-label="Mind">${M.MIND_ORDER.map(c => `<option value="${c}"${m.mind === c ? " selected" : ""}>${c}</option>`).join("")}</select></td>
+          <td><select class="me-input" data-me="level" aria-label="Level">${lvOpts}</select></td>
+          <td><input class="me-input me-num" data-me="score" type="number" min="0" max="100" step="1" value="${m.score != null ? esc(m.score) : ""}" placeholder="—" aria-label="Index score"></td>
+          <td><input class="me-input" data-me="where" type="text" maxlength="80" value="${esc(m.where || "")}" placeholder="Provider" aria-label="Where available"></td>
+          <td><input class="me-input" data-me="note" type="text" maxlength="180" value="${esc(m.note || "")}" placeholder="Notes" aria-label="Notes"></td>
+          <td class="model-actions">
+            <button type="button" class="btn xs primary" data-act="save-model" data-model-id="${esc(m.id)}">Save</button>
+            <button type="button" class="btn xs" data-act="cancel-model-edit" data-model-id="${esc(m.id)}">Cancel</button>
+          </td>
+        </tr>`;
+      }
+      const inUse = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === m.name.toLowerCase()).length;
+      return `<tr data-model-id="${esc(m.id)}">
+        <td><b>${esc(m.name)}</b>${m.custom ? ` <span class="tag">Edited/Custom</span>` : ""}${inUse ? ` <span class="tag active" title="${inUse} seat(s) running this model">${inUse} active</span>` : ""}</td>
         <td><span class="tag ${esc(meta.cls)}">${esc(meta.code)}</span></td>
         <td>${m.level != null ? `<span class="tag lvl">L${m.level}</span>` : "—"}</td>
         <td>${m.score != null ? m.score : "—"}</td>
         <td class="muted">${esc(m.where)}</td>
         <td class="muted">${esc(m.note)}</td>
+        <td class="model-actions">
+          <button type="button" class="btn xs" data-act="edit-model" data-model-id="${esc(m.id)}" aria-label="Edit ${esc(m.name)}">Edit</button>
+          <button type="button" class="btn xs danger" data-act="delete-model" data-model-id="${esc(m.id)}" aria-label="Delete ${esc(m.name)}">Delete</button>
+        </td>
       </tr>`;
     }).join("");
 
-    const addModelForm = editRules ? `
+    const addModelForm = `
       <form id="add-model-form" class="add-model-form">
-        <label>Model name<input id="nm-name" type="text" maxlength="60" placeholder="e.g. Gemini Helium 2" required></label>
+        <label>Model name<input id="nm-name" type="text" maxlength="60" placeholder="e.g. Opus 5.7" required></label>
+        <label>Short label (opt)<input id="nm-short" type="text" maxlength="40" placeholder="e.g. Opus 5.7"></label>
         <label>Mind<select id="nm-mind">${M.MIND_ORDER.map(c => `<option value="${c}">${c} · ${M.MIND_META[c].label}</option>`).join("")}</select></label>
         <label>Level<select id="nm-level"><option value="5">Level 5</option><option value="4" selected>Level 4</option><option value="3">Level 3</option><option value="2">Level 2</option><option value="1">Level 1</option><option value="">Unranked</option></select></label>
-        <label>Index score (opt)<input id="nm-score" type="number" min="0" max="100" step="1" placeholder="55"></label>
+        <label>Score (opt)<input id="nm-score" type="number" min="0" max="100" step="1" placeholder="55"></label>
         <label>Where available<input id="nm-where" type="text" maxlength="80" placeholder="Provider / plan"></label>
+        <label>Note (opt)<input id="nm-note" type="text" maxlength="160" placeholder="Added manually."></label>
         <button type="submit" class="btn sm primary">+ Add model</button>
-      </form>` : "";
+      </form>`;
 
     $("panel-levels").innerHTML = `${legend}
-      <h3 class="ref-subhead">Levels summary (Artificial Analysis v5.1, Dec 18, 2026)</h3>
-      <table class="ref-table"><thead><tr><th>Level</th><th>Models</th><th>Basis</th></tr></thead><tbody>${summaryRows}</tbody></table>
-      <h3 class="ref-subhead">Model catalog (${state.models.length} models)</h3>
-      <table class="ref-table"><thead><tr><th>Model</th><th>Mind</th><th>Level</th><th>Score</th><th>Access</th><th>Notes</th></tr></thead><tbody>${catalogRows}</tbody></table>
-      ${addModelForm}`;
+      <h3 class="ref-subhead">Model catalog (${state.models.length} models) — add, edit, or delete anytime</h3>
+      <table class="ref-table"><thead><tr><th>Model</th><th>Mind</th><th>Level</th><th>Score</th><th>Access</th><th>Notes</th><th>Actions</th></tr></thead><tbody>${catalogRows}</tbody></table>
+      ${addModelForm}
+      <h3 class="ref-subhead">Levels summary (Dec 21, 2026)</h3>
+      <table class="ref-table"><thead><tr><th>Level</th><th>Models</th><th>Basis</th></tr></thead><tbody>${summaryRows}</tbody></table>`;
 
     $("panel-rooms").innerHTML = `<div class="rooms-ref-grid">${M.ROOMS.map(r => `
       <div class="room-ref-card" style="--rc:${esc(r.color)}">
@@ -515,9 +608,14 @@
       const updated = state.lastChangedAt ? ` · Last change: ${fmtTime(state.lastChangedAt)}` : "";
       noteEl.textContent = `${sel.totalOnDash} on deck · ${sel.totalActive} active · ${sel.totalBenched} benched · ${M.BASELINE_NOTE}${updated}`;
     }
-    for (const p of document.querySelectorAll(".f-pill")) {
+    for (const p of document.querySelectorAll(".f-pill[data-filter]")) {
       p.setAttribute("aria-pressed", String(p.dataset.filter === filterMode));
     }
+    for (const p of document.querySelectorAll(".f-pill[data-view]")) {
+      p.setAttribute("aria-pressed", String(p.dataset.view === layoutPrefs.view));
+    }
+    const resetOrderBtn = $("reset-order-btn");
+    if (resetOrderBtn) resetOrderBtn.hidden = !layoutPrefs.order.length;
     renderHeroAndHelper(state);
     renderRooms(state);
     renderRefPanels(state);
@@ -690,11 +788,82 @@
     }
   });
 
+  function deleteModel(modelId) {
+    const state = stateNow();
+    const target = state.models.find(m => m.id === modelId);
+    if (!target) return;
+    const prevRec = store.items().find(it => it.id === `model:${modelId}`) || null;
+    const isBaseline = M.MODEL_CATALOG.some(m => m.id === modelId);
+    const inUseSeats = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === target.name.toLowerCase());
+    if (isBaseline) {
+      upsertRecord({ id: `model:${modelId}`, name: target.name, removed: true });
+    } else {
+      const nextItems = store.items().filter(it => it.id !== `model:${modelId}`);
+      store.commitList(nextItems);
+    }
+    if (editingModelId === modelId) editingModelId = null;
+    const warn = inUseSeats.length ? ` (${inUseSeats.length} seat${inUseSeats.length === 1 ? "" : "s"} still set to it)` : "";
+    showToast(`Deleted ${target.name}${warn}`, () => {
+      const cur = store.items().filter(it => it.id !== `model:${modelId}`);
+      if (prevRec) {
+        ensureAlive([prevRec.id]);
+        cur.push(prevRec);
+      }
+      store.commitList(cur);
+      showToast(`Restored ${target.name}`);
+    });
+  }
+
+  function saveModelEdit(modelId, row) {
+    const state = stateNow();
+    const existing = state.models.find(m => m.id === modelId);
+    if (!existing || !row) return;
+    const name = row.querySelector('[data-me="name"]').value.trim();
+    if (!name) { showToast("Model name cannot be empty."); return; }
+    const shortName = row.querySelector('[data-me="shortName"]').value.trim() || name;
+    const mind = row.querySelector('[data-me="mind"]').value;
+    const rawLv = row.querySelector('[data-me="level"]').value;
+    const rawScore = row.querySelector('[data-me="score"]').value;
+    const where = row.querySelector('[data-me="where"]').value.trim() || "Custom";
+    const note = row.querySelector('[data-me="note"]').value.trim();
+    const level = rawLv ? Number(rawLv) : null;
+    const score = rawScore !== "" ? Number(rawScore) : null;
+
+    const updates = [{
+      id: `model:${modelId}`,
+      name,
+      shortName,
+      mind,
+      level,
+      score,
+      where,
+      note,
+      removed: false
+    }];
+    // Keep any seats referencing the old model name pointed to the renamed model.
+    if (existing.name !== name) {
+      for (const s of state.seats) {
+        if (!s.fixed && s.activeModel.toLowerCase() === existing.name.toLowerCase()) {
+          updates.push(seatToRecord(s, { activeModel: name, changedAt: Date.now() }));
+        }
+      }
+    }
+    editingModelId = null;
+    upsertRecords(updates);
+    showToast(`Saved ${name}`);
+  }
+
   app.addEventListener("click", e => {
     const btn = e.target.closest("button");
     if (!btn) return;
-    if (btn.classList.contains("f-pill")) {
+    if (btn.classList.contains("f-pill") && btn.dataset.filter) {
       filterMode = btn.dataset.filter || "all";
+      render();
+      return;
+    }
+    if (btn.classList.contains("f-pill") && btn.dataset.view) {
+      layoutPrefs.view = btn.dataset.view === "rooms" ? "rooms" : "grid";
+      saveLayout();
       render();
       return;
     }
@@ -704,6 +873,27 @@
       return;
     }
     const act = btn.dataset.act;
+    const modelId = btn.dataset.modelId;
+    if (act === "edit-model" && modelId) {
+      editingModelId = modelId;
+      renderRefPanels(stateNow());
+      const inp = document.querySelector(`tr.model-edit-row[data-model-id="${modelId}"] input[data-me="name"]`);
+      if (inp) inp.focus();
+      return;
+    }
+    if (act === "cancel-model-edit") {
+      editingModelId = null;
+      renderRefPanels(stateNow());
+      return;
+    }
+    if (act === "save-model" && modelId) {
+      saveModelEdit(modelId, btn.closest("tr"));
+      return;
+    }
+    if (act === "delete-model" && modelId) {
+      deleteModel(modelId);
+      return;
+    }
     const seatId = btn.dataset.seat;
     if (!act || !seatId) return;
     const state = stateNow();
@@ -730,26 +920,102 @@
     }
   });
 
+  // Drag-and-drop card reordering (pointer events matching dash/layout.js)
+  function persistDomOrder() {
+    const grid = $("rooms-grid");
+    if (!grid) return;
+    const domIds = Array.from(grid.querySelectorAll(".seat-card[data-seat-id]")).map(el => el.dataset.seatId);
+    if (!domIds.length) return;
+    const allIds = stateNow().seats.filter(s => !s.fixed && !s.helper).map(s => s.id);
+    const seen = new Set(domIds);
+    const merged = domIds.concat(allIds.filter(id => !seen.has(id)));
+    layoutPrefs.order = merged;
+    saveLayout();
+    const resetBtn = $("reset-order-btn");
+    if (resetBtn) resetBtn.hidden = false;
+  }
+
+  function startCardDrag(e, seatId) {
+    const card = document.getElementById(`seat-${seatId}`);
+    if (!card) return;
+    e.preventDefault();
+    card.classList.add("dragging");
+    const sameContainerOnly = layoutPrefs.view === "rooms";
+    const container = card.parentElement;
+
+    const moveTo = ev => {
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".seat-card[data-seat-id]");
+      if (!hit || hit === card) return;
+      if (sameContainerOnly && hit.parentElement !== container) return;
+      const box = hit.getBoundingClientRect();
+      const after = sameContainerOnly
+        ? ev.clientY > box.top + box.height / 2
+        : (ev.clientY > box.top + box.height * 0.65 || (ev.clientY > box.top + box.height * 0.25 && ev.clientX > box.left + box.width / 2));
+      if (after) hit.after(card);
+      else hit.before(card);
+    };
+    const end = () => {
+      card.classList.remove("dragging");
+      window.removeEventListener("pointermove", moveTo);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      persistDomOrder();
+      announce(`Moved ${seatId}`);
+    };
+    window.addEventListener("pointermove", moveTo);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+
+  app.addEventListener("pointerdown", e => {
+    const handle = e.target.closest("[data-drag-seat]");
+    if (!handle || e.button !== 0) return;
+    startCardDrag(e, handle.dataset.dragSeat);
+  });
+
+  app.addEventListener("keydown", e => {
+    const handle = e.target.closest("[data-drag-seat]");
+    if (!handle) return;
+    const seatId = handle.dataset.dragSeat;
+    const delta = (e.key === "ArrowLeft" || e.key === "ArrowUp") ? -1
+      : (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : 0;
+    if (!delta) return;
+    const card = document.getElementById(`seat-${seatId}`);
+    if (!card || !card.parentElement) return;
+    e.preventDefault();
+    const sib = delta < 0 ? card.previousElementSibling : card.nextElementSibling;
+    if (sib && sib.classList.contains("seat-card")) {
+      if (delta < 0) sib.before(card);
+      else sib.after(card);
+      persistDomOrder();
+      const nextHandle = card.querySelector("[data-drag-seat]");
+      if (nextHandle) nextHandle.focus();
+    }
+  });
+
   app.addEventListener("submit", e => {
     if (e.target.id !== "add-model-form") return;
     e.preventDefault();
     const name = $("nm-name").value.trim();
     if (!name) return;
+    const shortName = ($("nm-short") && $("nm-short").value.trim()) || name;
     const mind = $("nm-mind").value;
     const rawLv = $("nm-level").value;
     const rawScore = $("nm-score").value;
     const where = $("nm-where").value.trim() || "Custom";
+    const note = ($("nm-note") && $("nm-note").value.trim()) || "Added manually.";
     const id = M.slugify(name);
     if (!id) return;
     upsertRecord({
       id: `model:${id}`,
       name,
-      shortName: name,
+      shortName,
       mind,
       level: rawLv ? Number(rawLv) : null,
       score: rawScore !== "" ? Number(rawScore) : null,
       where,
-      note: "Added manually."
+      note,
+      removed: false
     });
     showToast(`Added ${name} (${mind}${rawLv ? ` · L${rawLv}` : ""})`);
   });
@@ -758,6 +1024,27 @@
     searchQuery = e.target.value.trim();
     render();
   });
+
+  const resetOrderBtn = $("reset-order-btn");
+  if (resetOrderBtn) {
+    resetOrderBtn.addEventListener("click", () => {
+      layoutPrefs.order = [];
+      saveLayout();
+      render();
+      showToast("Restored default card order");
+    });
+  }
+  const manageModelsBtn = $("manage-models-btn");
+  if (manageModelsBtn) {
+    manageModelsBtn.addEventListener("click", () => {
+      activeTab = "levels";
+      renderRefPanels(stateNow());
+      const sec = $("ref-section");
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      const nm = $("nm-name");
+      if (nm) setTimeout(() => nm.focus(), 250);
+    });
+  }
 
   $("copy-ondeck-btn").addEventListener("click", () => {
     const md = M.formatOnDeckMarkdown(stateNow(), new Date());
@@ -784,13 +1071,14 @@
     const menu = $("data-menu");
     if (menu) menu.open = false;
     if (!prev.length) {
-      showToast("Already at Dec 19 defaults.");
+      showToast("Already at Dec 21 defaults.");
       return;
     }
     store.commitList([]);
     drafts.clear();
     pendingConfirm.clear();
-    showToast("Reset to Dec 19, 2026 defaults", () => {
+    editingModelId = null;
+    showToast("Reset to Dec 21, 2026 defaults", () => {
       ensureAlive(prev.map(it => it.id));
       store.commitList(prev);
       showToast("Restored previous roster settings");

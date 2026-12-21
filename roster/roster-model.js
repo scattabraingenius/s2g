@@ -8,12 +8,12 @@
 })(typeof window === "object" ? window : globalThis, function () {
   "use strict";
 
-  const BASELINE_DATE = "2026-12-19";
-  const BASELINE_NOTE = "Active models match live Hermes configs as of Dec 19, 2026, 1:05 PM (quota plan). Changes here don't change Hermes.";
+  const BASELINE_DATE = "2026-12-21";
+  const BASELINE_NOTE = "Opus 5.6 & Sonnet 5.6 baseline (Dec 21, 2026). Changes here don't change Hermes.";
   /* Each saved seat record is stamped with the baseline it was written against. Records from an older baseline
      (including On Dash toggles, which snapshot the model) don't override activeModel, so a live-config refresh
      wins. Change this tag with each refresh. */
-  const MODEL_BASELINE = "live-2026-12-19b";
+  const MODEL_BASELINE = "live-2026-12-21";
   const MIND_ORDER = ["A", "O", "G", "Custom"];
 
   const MIND_META = {
@@ -61,13 +61,13 @@
   const MODEL_LEVEL_SUMMARY = [
     {
       level: 5,
-      models: "GPT Astra 6.3, Opus 5.5, Gemini Neon",
-      basis: "Frontier. Astra (61) and Neon (59) lead current plans; Opus 5.5 (55) is kept here for long agentic coding and writing."
+      models: "GPT Astra 6.3, Opus 5.6, Gemini Neon",
+      basis: "Frontier. Astra (61) and Neon (59) lead scored plans; Opus 5.6 (released Dec 21) replaces Opus 5.5 for long agentic coding and writing."
     },
     {
       level: 4,
-      models: "Gemini Helium, Gemini Carbon, GPT Sol 6.2, Sonnet 5.5",
-      basis: "Strong, cheaper or faster. Artificial Analysis Index 52-55."
+      models: "Gemini Helium, Gemini Carbon, GPT Sol 6.2, Sonnet 5.6",
+      basis: "Strong, cheaper or faster. Index 52-55 (Sonnet 5.6 replaces Sonnet 5.5)."
     },
     {
       level: 3,
@@ -89,11 +89,11 @@
   const MODEL_CATALOG = [
     { id: "gpt-astra-6-3", name: "GPT Astra 6.3", shortName: "Astra 6.3", mind: "O", where: "ChatGPT / Codex", level: 5, score: 61, note: "OpenAI flagship, released Dec 11." },
     { id: "gemini-neon", name: "Gemini Neon", shortName: "Gemini Neon", mind: "G", where: "Google AI Pro: Gemini app, Antigravity (agy)", level: 5, score: 59, note: "Default in Antigravity. Released Nov 18." },
-    { id: "opus-5-5", name: "Opus 5.5", shortName: "Opus 5.5", mind: "A", where: "Claude", level: 5, score: 55, note: "Placed above its score for long agentic coding and writing." },
+    { id: "opus-5-6", name: "Opus 5.6", shortName: "Opus 5.6", mind: "A", where: "Claude", level: 5, score: null, note: "Released Dec 21, 2026; replaces Opus 5.5 for long agentic coding and writing." },
     { id: "gemini-helium", name: "Gemini Helium", shortName: "Gemini Helium", mind: "G", where: "Gemini app, Antigravity", level: 4, score: 55, note: "New Dec 18; replaces Hydrogen. Higher hallucination rate (18% at xhigh)." },
     { id: "gemini-carbon", name: "Gemini Carbon", shortName: "Gemini Carbon", mind: "G", where: "Antigravity, AI Mode (Pro); Gemini app is Ultra-only", level: 4, score: 55, note: "Neon matches it at lower cost and higher speed." },
     { id: "gpt-sol-6-2", name: "GPT Sol 6.2", shortName: "Sol 6.2", mind: "O", where: "ChatGPT / Codex", level: 4, score: 54, note: "OpenAI's everyday model." },
-    { id: "sonnet-5-5", name: "Sonnet 5.5", shortName: "Sonnet 5.5", mind: "A", where: "Claude", level: 4, score: 52, note: "Fast; strong at coding for its price." },
+    { id: "sonnet-5-6", name: "Sonnet 5.6", shortName: "Sonnet 5.6", mind: "A", where: "Claude", level: 4, score: null, note: "Replaces Sonnet 5.5 (Dec 21, 2026). Fast; strong at coding for its price." },
     { id: "gemini-hydrogen", name: "Gemini Hydrogen", shortName: "Gemini Hydrogen", mind: "G", where: "Gemini app, Antigravity", level: 3, score: 50, note: "Being replaced by Helium." },
     { id: "gpt-terra-6-1", name: "GPT Terra 6.1", shortName: "Terra 6.1", mind: "O", where: "OpenAI", level: 3, score: 47, note: "Visual reasoning and computer use." },
     { id: "deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash", shortName: "DeepSeek Flash", mind: "Custom", where: "OpenRouter", level: 2, score: 38, note: "Best open-weights pick here." },
@@ -106,6 +106,7 @@
   const DEFAULT_SEATS = [
     {
       id: "scatta", num: 1, name: "ScattaBrain Genius", aka: "Scatta",
+      logo: "logos/scatta.png",
       activeModel: "Brain", level: null, minds: [], modelOptions: [],
       room: "All", role: "Commander in Chief",
       job: "Plants every seed. Makes the final call on releases, spending and approvals.",
@@ -115,8 +116,9 @@
     },
     {
       id: "switchboard", num: 2, name: "Switchboard", aka: "sb",
+      logo: "logos/switchboard.png",
       activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "The Lab", role: "Operations lead",
       job: "Assigns work across rooms, settles priorities, brings verified results to Scatta.",
       status: "Active", hermesId: "default", formerly: "Orch",
@@ -125,8 +127,9 @@
     },
     {
       id: "talkback", num: 3, name: "Talkback", aka: "talk",
-      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      logo: "logos/talkback.png",
+      activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "The Booth", role: "Producer · Booth lead",
       job: "Sets the brief, directs revisions, decides what's ready for Scatta's listen.",
       status: "Active", hermesId: "talkback", formerly: "Studio / Studio Pro / prod-cue",
@@ -135,8 +138,9 @@
     },
     {
       id: "cue", num: 4, name: "Cue", aka: "cue",
-      activeModel: "Opus 5.5", level: 5, minds: ["A"],
-      modelOptions: ["Opus 5.5"],
+      logo: "logos/cue.png",
+      activeModel: "Opus 5.6", level: 5, minds: ["A"],
+      modelOptions: ["Opus 5.6"],
       room: "The Booth", role: "Writer · Claude voice",
       job: "Writes one independent take on the brief and owns its revisions.",
       status: "Active", hermesId: "cue", formerly: "—",
@@ -155,8 +159,9 @@
     },
     {
       id: "receipts", num: 6, name: "Receipts", aka: "rec",
-      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      logo: "logos/receipts.png",
+      activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "Research Desk", role: "Research Desk lead · Fact-checker",
       job: "Checks public evidence and verifies claims before approval.",
       status: "Active", hermesId: "receipts", formerly: "Footnote / Rese / researcher-misc",
@@ -165,8 +170,9 @@
     },
     {
       id: "tripwire", num: 7, name: "Tripwire", aka: "tw",
-      activeModel: "Opus 5.5", level: 5, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      logo: "logos/tripwire.png",
+      activeModel: "Opus 5.6", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "The Lab", role: "QA reviewer",
       job: "Reproduces failures in a build, or signs off that it passed. Never fixes what it reviews.",
       status: "Active", hermesId: "tripwire", formerly: "Check / Reviewer",
@@ -175,8 +181,8 @@
     },
     {
       id: "ledger", num: 8, name: "Ledger", aka: "led",
-      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["Opus 5.5", "Sonnet 5.5"],
+      activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["Opus 5.6", "Sonnet 5.6"],
       room: "Research Desk", role: "Records custodian",
       job: "Finds the authoritative version, checks where it came from, files notes and sheets.",
       status: "Active", hermesId: "1st-press", formerly: "1st Press / Lib / Librarian",
@@ -185,18 +191,19 @@
     },
     {
       id: "jig", num: 9, name: "Jig", aka: "jig",
-      activeModel: "Opus 5.5", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      logo: "logos/jig.png",
+      activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "The Lab", role: "Builder",
       job: "Builds code, tools and tests, and writes the handoff. Never signs off on its own fix.",
       status: "Active", hermesId: "jig", formerly: "Rivet / Breaksmith / Coder / Builder",
-      notes: "Running Opus 5.5 (live config, Dec 19). Astra 6.3 and Sol 6.2 are the other options.",
+      notes: "Upgraded to Opus 5.6 on Dec 21. Astra 6.3 and Sol 6.2 are the other options.",
       onDash: true
     },
     {
       id: "needle", num: 10, name: "Needle", aka: "need",
       activeModel: "GPT Astra 6.3", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.5"],
+      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
       room: "The Booth", role: "Listening judge",
       job: "Listens blind and reports what changed, where in the take, and whether it helps.",
       status: "Active", trial: true, hermesId: "needle", formerly: "The Ear",
@@ -245,6 +252,7 @@
     },
     {
       id: "roadies", num: 15, name: "Roadies", aka: "road",
+      logo: "logos/roadies.png",
       activeModel: "Haiku 5.5", level: 1, minds: ["A", "O", "G"],
       modelOptions: ["Haiku 5.5"],
       room: "All", role: "Context compression",
@@ -256,6 +264,7 @@
   ];
 
   const BASELINE_HISTORY = [
+    { date: "2026-12-21", seat: "Talkback, Cue, Receipts, Tripwire, Ledger, Jig", change: "Replaced Opus 5.5 → Opus 5.6 and Sonnet 5.5 → Sonnet 5.6 across catalog and active seats (Opus 5.6 released Dec 21)." },
     { date: "2026-12-19", seat: "Switchboard", change: "Quota plan: Opus 5.5 → GPT Astra 6.3. Claude 79% left but burning 18–19%/d against a 13.5%/d budget (out Wed, resets Fri); Codex 78% left, 6–12%/d against 15.2%/d. Other seats unchanged." },
     { date: "2026-12-19", seat: "Switchboard, Talkback, Tripwire, Jig", change: "Active model refreshed from live Hermes configs: GPT Astra 6.3 → Opus 5.5. Cold Read's role updated to default runner (Neon via agy since Dec 13)." },
     { date: "2026-12-19", seat: "All", change: "Baseline imported from Dec 19 Roster spreadsheet with Mind fix (Cue = A, MisChief = O) and Level 1-5 ranking (Artificial Analysis v5.1, Dec 18)." },
@@ -390,20 +399,29 @@
 
   function mergeState(records) {
     const items = Array.isArray(records) ? records : [];
-    const customModels = [];
+    const modelOverrides = [];
+    const deletedModelIds = new Set();
     const seatOverrides = new Map();
     const logs = [];
 
     for (const rec of items) {
       if (!rec || typeof rec.id !== "string") continue;
       if (rec.id.startsWith("model:")) {
+        const recId = rec.id.slice(6);
+        if (rec.removed === true || rec.removed === "true" || rec.deleted === true || rec.deleted === "true") {
+          if (recId) deletedModelIds.add(recId);
+          continue;
+        }
         const name = String(rec.name || "").trim();
         if (!name) continue;
         const mind = Object.prototype.hasOwnProperty.call(MIND_META, rec.mind) ? rec.mind : inferMind(name);
         const lv = rec.level === null || rec.level === "" || rec.level === undefined ? null : Number(rec.level);
         const sc = rec.score === null || rec.score === "" || rec.score === undefined ? null : Number(rec.score);
-        customModels.push({
-          id: rec.id.slice(6) || slugify(name),
+        if (typeof rec.replacesId === "string" && rec.replacesId.trim()) {
+          deletedModelIds.add(rec.replacesId.trim());
+        }
+        modelOverrides.push({
+          id: recId || slugify(name),
           name,
           shortName: String(rec.shortName || name).trim() || name,
           mind,
@@ -428,8 +446,9 @@
       }
     }
 
-    const models = clone(MODEL_CATALOG);
-    for (const cm of customModels) {
+    const models = clone(MODEL_CATALOG).filter(m => !deletedModelIds.has(m.id));
+    for (const cm of modelOverrides) {
+      if (deletedModelIds.has(cm.id)) continue;
       const idx = models.findIndex(m => m.id === cm.id || m.name.toLowerCase() === cm.name.toLowerCase());
       if (idx >= 0) models[idx] = cm;
       else models.push(cm);
