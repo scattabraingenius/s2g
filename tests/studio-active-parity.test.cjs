@@ -7,7 +7,22 @@ const read = file => { const c = {window:{}}; vm.runInNewContext(fs.readFileSync
 const byId = xs => new Set(xs.map(x => x.id));
 const audio = read('audio/tracks.js'), lyric = read('lyrics/songs.js'), studio = read('studio/catalog.js').STUDIO;
 const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
-assert.equal(active.size, 533);
+// Dec 21: 12 vocal takes, six lyrics. Additive board snapshot, not the private live library.
+assert.equal(active.size, 545);
+for(const title of ['Never Enough','Mouth Open']) {
+ const group=audio.ALBUM_SONGS.filter(t=>t.baseTitle===title);
+ assert.equal(group.length,6);
+ const stems=new Set();
+ for(const w of ['c','m','r']) {
+  const pair=[1,2].map(n=>group.find(t=>t.title===`${title} [${w}.1.${n}]`));
+  const stem=studio.takeLyrics[pair[0].slug];
+  assert(stem && studio.takeLyrics[pair[1].slug]===stem);
+  stems.add(stem);
+  const body=lyric.ALBUM_SONGS.flatMap(s=>s.versions).find(v=>v.stem===stem).lyrics;
+  for(const t of pair)assert(body.trim() && body===t.versions[0].lyrics);
+ }
+ assert.equal(stems.size,3);
+}
 assert.equal(audio.ALBUM_SONGS.length, active.size);
 assert.deepEqual(new Set(Object.keys(studio.takeSong)), active);
 assert.equal(studio.clips.filter(c => c.trashed && c.onBoard).length, 0);
@@ -17,7 +32,7 @@ assert.deepEqual(byId(studio.clips.filter(c => c.onBoard)), active);
 assert.deepEqual(byId(lyric.ALBUM_CLIPS), active);
 const counts = read('lyrics/audio-links.js').LYRIC_AUDIO_COUNTS;
 const lyricVersions = lyric.ALBUM_SONGS.flatMap(s => s.versions);
-assert.equal(lyricVersions.length, 298);
+assert.equal(lyricVersions.length, 304);
 for (const v of lyricVersions) {
   const links = lyric.LYRIC_REVIEW_TAKES[v.stem] || [];
   assert(links.every(t => active.has(t.id) && audio.ALBUM_SONGS.find(x => x.slug === t.id).versions[0].lyricStem === v.stem));
@@ -122,7 +137,7 @@ async function open(browser, synthetic = false) {
     assert(await p.evaluate(ids => SONGS.length === ids.length && SONGS.every(s => ids.includes(s.slug)), [...active]), 'Classic catalogue must match the active ID set');
     assert.equal(real.errors.length, 0, 'Real-data offline pages had a JS error');
     await real.context.close();
-    console.log('PASS: 533 active IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
+    console.log('PASS: 545 board IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
 
     const fake = await open(browser, true), q = fake.page;
     await q.goto(origin + '/studio/?song=fixture');

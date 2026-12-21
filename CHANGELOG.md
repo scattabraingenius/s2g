@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 05:48 EST | Switchboard (GPT-6.3-astra) + Cold Read (agy gemini-4-neon-medium) | Desk vocals
+
+Local only: desk/voices-1221 from 525b7d8. Added exactly 12 verified Never Enough and Mouth Open vocals, 6 matching lyric versions and two ordered sessions. 533 older take records kept. Updated cache and parity assertions. No ratings accessed. Both widths tested with synthetic owner: exact words/IDs, session selection and order, score and ink reload. Sync 13 passed; active parity passed. Legacy tracker harness timed out at owner-open also on base. Whole-inventory comparison requires private companion fixtures and removal approval, not used. Hold Pages release for explicit approval of these tracks and lyrics.
+
 ## 2026-12-20 | Suno Naming Convention v2 titles on the boards | Switchboard (Claude Opus 5.5)
 
 - New `scripts/apply-suno-titles.py`: applies a register of live Suno titles (`[clip_id, title]` JSONL) by exact clip ID to `audio/tracks.js`, `studio/catalog.js` and the `"id","title"` pairs in `lyrics/songs.js`. Title strings only; dry run unless `--write`; rerun is a no-op.
