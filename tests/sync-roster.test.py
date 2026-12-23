@@ -179,7 +179,63 @@ class SyncRosterTests(unittest.TestCase):
             self.assertIn("Mind mismatch: MisChief", res.stderr)
             self.assertNotIn("Mind mismatch: Cold Read", res.stderr)
             data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
-            self.assertEqual([s["activeModelMind"] for s in data["onDeck"]], ["Custom", "Custom", "G"])
+            self.assertEqual([(s["activeModel"], s["activeModelMind"]) for s in data["onDeck"]], [(None, None), (None, None), ("Gemini Neon", "G")])
+
+    def assert_writer_refused(self, args, out_dir, name, model, pin):
+        res = self.run_cli(*args, "--out-dir", str(out_dir), "--write")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(f"Mind mismatch: {name} (INVALID WRITER): pinned to Mind {pin}", res.stderr)
+        data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
+        for s in data["allSeats"] + data["onDeck"]:
+            self.assertEqual((s["activeModel"], s["activeModelMind"], s["minds"], s["writerGuard"]), (None, None, [pin], True))
+            self.assertEqual(s["invalidAssignment"]["model"], model)
+        md = (out_dir / "on-deck.md").read_text(encoding="utf-8")
+        self.assertIn("INVALID", md)
+        self.assertNotIn(f"| {model} |", md)
+
+    # A file that allows the wrong Mind for a writer, with every way of naming the writer.
+    WRITERS = {
+        "A": [("cue", "Cue", ""), ("seat-4", "CUE", ""), ("x", "Someone", " Cue "), ("Cue", "", "")],
+        "O": [("mischief", "MisChief", "misc"), ("x", "Mis-Chief", ""), ("x", "Someone", "MISC"), ("MISCHIEF", "", "")],
+        "G": [("cold-read-writer", "Cold Read", ""), ("x", "cold read / WRITER", ""), ("cold-read", "Cold Read", "Cold · R"), ("Cold_Read_Writer", "", "")],
+    }
+    BAD = {"A": [("Gemini Neon", "G"), ("Mystery 9", "Custom"), ("Mystery 9", "A"), ("Brain", "A")],
+           "O": [("Opus 5.6", "A"), ("Mystery 9", "Custom"), ("Mystery 9", "O"), ("Brain", "O")],
+           "G": [("GPT Astra 6.3", "O"), ("Mystery 9", "Custom"), ("Mystery 9", "G"), ("Brain", "G")]}
+
+    def test_export_cannot_widen_a_writers_minds(self):
+        for pin, names in self.WRITERS.items():
+            for sid, name, aka in names:
+                for model, mind in self.BAD[pin]:
+                    for with_deck in (True, False):
+                        with self.subTest(id=sid, name=name, aka=aka, model=model, mind=mind, onDeck=with_deck), tempfile.TemporaryDirectory() as td:
+                            seat = {"id": sid, "name": name, "aka": aka, "minds": [mind], "activeModel": model, "activeModelMind": mind, "onDash": True}
+                            export = Path(td) / "export.json"
+                            export.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": [seat], **({"onDeck": [seat]} if with_deck else {})}), encoding="utf-8")
+                            self.assert_writer_refused(["--from-export", str(export)], Path(td) / "out", name or sid, model, pin)
+
+    def test_ods_cannot_widen_a_writers_minds(self):
+        headers = ["#", "Name", "Aka", "Active Model", "Level", "Mind", "Model Options", "Role", "Job", "Room", "Status", "Hermes ID"]
+        for pin, names in {"A": [("Cue", "cue"), ("C u e", "x"), ("Someone", "CUE")], "O": [("MisChief", "misc"), ("Mis Chief", "x"), ("Someone", "Misc")],
+                           "G": [("Cold Read · writer", "cold · r"), ("Cold Read Writer", "x"), ("Cold Read", "cold r")]}.items():
+            for name, aka in names:
+                for model, mind in self.BAD[pin]:
+                    with self.subTest(name=name, aka=aka, model=model, mind=mind), tempfile.TemporaryDirectory() as td:
+                        ods = Path(td) / "roster.ods"
+                        build_ods_from_rows(ods, headers, [["4", name, aka, model, "5", mind, model, "Writer", "Writes", "Booth", "Core", "x"]])
+                        self.assert_writer_refused(["--ods", str(ods)], Path(td) / "out", name, model, pin)
+
+    def test_valid_writers_pass_and_the_challenger_is_not_a_writer(self):
+        with tempfile.TemporaryDirectory() as td:
+            export, out_dir = Path(td) / "export.json", Path(td) / "out"
+            seats = [("cue", "Cue", "cue", "A", "opus 5.6"), ("mischief", "MisChief", "misc", "O", "Sol 6.2"), ("cold-read-writer", "Cold Read · writer", "cold · r", "G", "Gemini Helium"),
+                     ("cold-read", "Cold Read", "cold", "O", "GPT Astra 6.3")]
+            export.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": [
+                {"id": i, "name": n, "aka": a, "minds": [m], "activeModel": model, "onDash": True} for i, n, a, m, model in seats]}), encoding="utf-8")
+            res = self.run_cli("--from-export", str(export), "--out-dir", str(out_dir), "--write")
+            self.assertEqual((res.returncode, res.stderr), (0, ""))
+            data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
+            self.assertEqual([s["activeModel"] for s in data["onDeck"]], ["Opus 5.6", "GPT Sol 6.2", "Gemini Helium", "GPT Astra 6.3"])
 
     def test_refuses_write_inside_repo(self):
         with tempfile.TemporaryDirectory() as td:

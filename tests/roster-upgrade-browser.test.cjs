@@ -2,6 +2,8 @@
    - a real upgrade: seats are saved by the version before Dream Team v02, then this version opens the same account
    - earlier edits survive unrelated edits, resets, a second device, offline use and an older client still writing
    - built-in models can't be replaced or relabelled by saved or imported records
+   - an older version's Reset, Undo and Restore can't destroy or replace any edit made in this one
+   - incomplete copies are repaired, the notice only says "saved" once they are, and backups carry earlier edits
    - the three writers never accept or offer a model that isn't built in
    Only simulated accounts. The old version comes from git history, so this needs a full clone.
    Run: node tests/roster-upgrade-browser.test.cjs */
@@ -35,10 +37,16 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
   const browser = await chromium.launch({ executablePath: browserPath(), headless: true });
 
   /* One simulated browser. old: serve the previous version's roster files. */
-  async function device(fb, { old = false, offline = false } = {}) {
+  async function device(fb, { old = false, offline = false, denied = false } = {}) {
     const ctx = await browser.newContext({ serviceWorkers: "block", acceptDownloads: true, viewport: { width: 1440, height: 900 } });
     await fb.install(ctx, { user: OWNER, offline });
     await ctx.addInitScript(o => { window.__initialUser = { ...o, reload: async () => {} }; }, OWNER);
+    /* window.__deny: the server refuses this browser's writes. */
+    await ctx.addInitScript(on => {
+      window.__deny = on;
+      let real = window.__backendCommit;
+      Object.defineProperty(window, "__backendCommit", { configurable: true, set(v) { real = v; }, get: () => (window.__deny ? async () => ({ denied: true }) : real) });
+    }, denied);
     await ctx.route("**/sync/owner-board.js", r => r.fulfill({ contentType: "application/javascript", body: gate }));
     const serveOld = r => {
       const [contentType, body] = OLD[new URL(r.request().url()).pathname.split("/").pop()];
@@ -53,7 +61,7 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
     const open = async () => {
       await page.goto(server.url + "roster/");
       await page.waitForSelector("#seat-jig");
-      if (!offline) await synced(page);
+      if (!offline && !denied) await synced(page);
     };
     await open();
     return {
@@ -65,6 +73,13 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
   const synced = page => waitFor(async () => /Synced/.test(await page.textContent("#sync-text")), 6000, "sync");
   const cloud = fb => Sync.items(Sync.recordsOf(fb.read(DB), "Roster"));
   const rec = (fb, id) => cloud(fb).find(it => it.id === id) || null;
+  const edited = (fb, seatId) => cloud(fb).find(it => it.id.startsWith(M.seatRecordId(seatId) + ":")) || null;
+  /* What a device that opens now, with nothing cached, would show. */
+  const board = fb => {
+    const records = Sync.recordsOf(fb.read(DB), "Roster");
+    return M.mergeState(M.boardRecords(Sync.items(records), Sync.deletedItems(records)));
+  };
+  const seatIn = (fb, id) => board(fb).seats.find(s => s.id === id);
   const kept = (fb, seatId) => M.listKept(cloud(fb)).filter(k => !seatId || k.seatId === seatId);
   async function importJson(page, data) {
     await page.setInputFiles("#import-file", { name: "backup.json", mimeType: "application/json",
@@ -82,6 +97,19 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
   const options = (page, id) => page.$$eval(`select.model-select[data-seat="${id}"] option`, els => els.map(e => e.value));
   const JIG_OLD = { id: "jig", activeModel: "GPT Sol 6.2", level: 2, minds: ["O"], status: "Benched", onDash: false };
   const CUSTOMS_OLD = { id: "customs", activeModel: "DeepSeek V4.1 Flash", level: 3, minds: ["Custom"], status: "Active", onDash: true };
+  async function changeModel(page, id, model) {
+    await page.selectOption(`select.model-select[data-seat="${id}"]`, model);
+    await page.click(`#seat-${id} button[data-act="change-model"]`);
+    await synced(page);
+  }
+  async function reset(page) {
+    await page.click("#data-menu > summary");
+    await page.click("#reset-btn");
+    await synced(page);
+  }
+  const undo = async page => { await page.click("#toast-undo-btn"); await synced(page); };
+  const activeOf = async (page, id) => (await page.textContent(`#seat-${id} .active-val`)).trim();
+  const shows = (page, id, model) => waitFor(async () => (await activeOf(page, id)) === model, 5000, `${id} on ${model}`);
   const saveOld = (page, seats) => importJson(page, { modelBaseline: OLD_BASELINE, allSeats: seats });
 
   try {
@@ -104,7 +132,7 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       assert.deepEqual([copy.values.activeModel, copy.values.level, JSON.parse(copy.values.minds), copy.values.status], ["GPT Sol 6.2", 2, ["O"], "Benched"]);
 
       await p.click('#seat-jig button[data-act="toggle-dash"]');
-      await waitFor(() => rec(fb, M.seatRecordId("jig")), 5000, "unrelated edit synced");
+      await waitFor(() => edited(fb, "jig"), 5000, "unrelated edit synced");
       assert.deepEqual(rec(fb, "seat:jig"), before, "the old record itself is untouched");
       assert.deepEqual(kept(fb, "jig"), [copy], "the preserved copy is untouched");
       await a.open();
@@ -185,7 +213,7 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       const later = rec(fb, "seat:jig");
       assert.notDeepEqual(later, before);
       await d.page.evaluate(() => window.__fake.setOnline(true));
-      await waitFor(() => rec(fb, M.seatRecordId("jig")) && kept(fb, "jig").length === 1, 6000, "reconnect");
+      await waitFor(() => edited(fb, "jig") && kept(fb, "jig").length === 1, 6000, "reconnect");
       assert.deepEqual(rec(fb, "seat:jig"), later, "the offline edit did not overwrite the old record");
       assert.equal(kept(fb, "jig")[0].values.level, 3);
       assert.equal(await d.page.locator("#kept-notice").isVisible(), true);
@@ -214,6 +242,216 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       await waitFor(() => kept(fb, "jig").length === 2, 5000, "copies restored after an old client's Reset");
       await now.close(); await old.close();
       ok("An older client still writing adds a second copy, never replaces one, and its Reset can't delete them");
+    }
+
+    /* ---------- an older version's bulk actions against edits made in this one ---------- */
+    {
+      const fb = createBackend();
+      const old = await device(fb, { old: true });
+      await saveOld(old.page, [JIG_OLD]);
+      const now = await device(fb);
+      await changeModel(now.page, "jig", "Sonnet 5.6");
+      const saved = edited(fb, "jig");
+      const oldShows = await activeOf(old.page, "jig");
+      await reset(old.page);
+      await waitFor(() => !rec(fb, "seat:jig"), 5000, "old Reset reached the account");
+      await synced(now.page);
+      const after = Sync.project(Sync.find(Sync.recordsOf(fb.read(DB), "Roster"), saved.id));
+      assert.deepEqual([after.activeModel, after.baseline, after.seq], ["Sonnet 5.6", M.MODEL_BASELINE, saved.seq], "the edit's own record still holds the edit");
+      assert.equal(seatIn(fb, "jig").activeModel, "Sonnet 5.6", "current record after the old Reset");
+      await shows(now.page, "jig", "Sonnet 5.6");
+      await now.open();
+      await shows(now.page, "jig", "Sonnet 5.6");
+      assert.equal((await exported(now.page, "jig")).activeModel, "Sonnet 5.6");
+      const fresh = await device(fb);
+      await shows(fresh.page, "jig", "Sonnet 5.6");
+
+      /* The old Undo writes back what that page had before its Reset; a newer edit made since must win. */
+      await changeModel(fresh.page, "jig", "Gemini Neon");
+      await undo(old.page);
+      assert.equal(await activeOf(old.page, "jig"), oldShows);
+      await synced(now.page);
+      assert.equal(seatIn(fb, "jig").activeModel, "Gemini Neon", "current record after the old Undo");
+      await shows(now.page, "jig", "Gemini Neon");
+      for (const d of [fresh, now, old]) await d.close();
+      ok("An older client's Reset, then Undo, leaves the current edit in place, live, reopened and on a fresh device");
+    }
+    {
+      const fb = createBackend();
+      const old = await device(fb, { old: true });
+      await importJson(old.page, { modelBaseline: OLD_BASELINE, allSeats: [JIG_OLD], models: [{ id: "house-model", name: "House Model", mind: "A", custom: true }] });
+      const now = await device(fb);
+      const p = now.page;
+      await changeModel(p, "jig", "House Model");         // a custom model only the old version's record holds
+      await changeModel(p, "switchboard", "Sonnet 5.6");
+      await changeModel(p, "ledger", "Sonnet 5.6");
+      await undo(p);                                      // undo:
+      const ledger = await activeOf(p, "ledger");
+      await p.click('#seat-tripwire button[data-act="toggle-dash"]');
+      await p.click("#edit-rules-btn");
+      await p.selectOption('[data-rule-level="talkback"]', "3");
+      await p.selectOption('[data-rule-status="talkback"]', "On call");
+      await p.uncheck('[data-rule-mind="G"][data-seat="talkback"]');
+      await importJson(p, { modelBaseline: M.MODEL_BASELINE, models: [{ id: "desk-model", name: "Desk Model", mind: "O", level: 3, custom: true }] });
+      await p.evaluate(() => document.querySelector('[data-act="delete-model"][data-model-id="gemini-carbon"]').click());
+      await synced(p);
+      const want = board(fb);
+      const pick = s => ({ seats: s.seats, logs: s.logs, models: s.models.map(({ savedByOlder, ...m }) => m) });
+      const jig = want.seats.find(s => s.id === "jig"), talk = want.seats.find(s => s.id === "talkback");
+      assert.deepEqual([jig.activeModel, want.models.find(m => m.name === "House Model").mind], ["House Model", "A"]);
+      assert.deepEqual([talk.level, talk.status, talk.minds], [3, "On call", ["A", "O"]]);
+      assert.equal(want.seats.find(s => s.id === "tripwire").onDash, false);
+      assert.ok(want.models.some(m => m.name === "Desk Model") && !want.models.some(m => m.id === "gemini-carbon"));
+      await now.close();                                  // this version is closed while the old one resets
+
+      const same = async label => {
+        assert.deepEqual(pick(board(fb)), pick(want), label);
+        const d = await device(fb);
+        await shows(d.page, "jig", "House Model");
+        await shows(d.page, "switchboard", "Sonnet 5.6");
+        await shows(d.page, "ledger", ledger);
+        assert.deepEqual(await (async () => { const s = await exported(d.page, "talkback"); return [s.level, s.status, s.minds]; })(), [3, "On call", ["A", "O"]], label);
+        assert.equal(kept(fb, "jig").length >= 1, true, `${label}: copies restored`);
+        await d.close();
+      };
+      await reset(old.page);
+      await waitFor(() => cloud(fb).length === 0, 5000, "every record in the shared list is marked deleted");
+      await same("fresh device after an old Reset with this version closed");
+      await old.open();
+      await reset(old.page);
+      await undo(old.page);
+      await same("after a second old Reset and its Undo");
+      await importJson(old.page, { modelBaseline: OLD_BASELINE, allSeats: M.DEFAULT_SEATS.filter(s => !s.fixed).map(s => ({ id: s.id, activeModel: "Haiku 5.5", level: 1, minds: ["A"], status: "Benched", onDash: false })) });
+      for (const id of ["jig", "switchboard", "talkback", "tripwire"]) {
+        assert.deepEqual(seatIn(fb, id), want.seats.find(s => s.id === id), `${id} after an old Restore of every seat`);
+      }
+      await old.close();
+      ok("With this version closed, an older Reset, Undo or Restore leaves every kind of edit intact for a fresh device");
+    }
+    {
+      const fb = createBackend();
+      const old = await device(fb, { old: true });
+      await importJson(old.page, { modelBaseline: OLD_BASELINE, allSeats: [JIG_OLD], models: [{ id: "house-model", name: "House Model", mind: "A", custom: true }] });
+      const [a, b] = [await device(fb), await device(fb)];
+      await changeModel(a.page, "jig", "Sonnet 5.6");
+      await shows(b.page, "jig", "Sonnet 5.6");
+      await undo(a.page);
+      await shows(b.page, "jig", "Opus 5.6");
+      await changeModel(a.page, "jig", "Sonnet 5.6");
+      await reset(a.page);
+      await shows(b.page, "jig", "Opus 5.6");
+      await undo(a.page);
+      await shows(b.page, "jig", "Sonnet 5.6");
+      await reset(b.page);
+      await shows(a.page, "jig", "Opus 5.6");
+      const defaults = M.mergeState([]);
+      const isDefault = label => {
+        const s = board(fb);
+        assert.deepEqual([s.seats, s.models, s.logs], [defaults.seats, defaults.models, []], label);
+      };
+      isDefault("reset in this version");
+      await reset(old.page);
+      await undo(old.page);
+      await synced(a.page); await synced(b.page);
+      isDefault("an old Reset and Undo can't bring back what this version reset");
+      await b.open();
+      await shows(b.page, "jig", "Opus 5.6");
+      const fresh = await device(fb);
+      await shows(fresh.page, "jig", "Opus 5.6");
+      await changeModel(fresh.page, "jig", "GPT Sol 6.2");
+      await shows(a.page, "jig", "GPT Sol 6.2");
+      for (const d of [fresh, a, b, old]) await d.close();
+      ok("Undo and Reset in this version sync to other devices, aren't resurrected, and later edits still count");
+    }
+
+    /* ---------- incomplete copies ---------- */
+    {
+      const source = { ...JIG_OLD, id: "seat:jig", baseline: OLD_BASELINE, minds: '["O"]', changedAt: 50 };
+      const other = { ...source, id: "edit:older:jig", baseline: "older", level: 1 };
+      const [full, whole] = M.keepStale([source, other]);
+      const seed = async (records, deletedIds, check) => {
+        const fb = createBackend();
+        let data = Sync.importLegacy({}, records);
+        for (const id of deletedIds) data = Sync.merge(data, { [Sync.keyOf(id)]: Sync.remove(Sync.find(data, id), "old", 99) });
+        fb.set(DB, Sync.envelope(data));
+        const d = await device(fb);
+        await waitFor(() => { const r = rec(fb, full.id); return r && r.record === full.record; }, 5000, "copy repaired");
+        await synced(d.page);
+        check(fb);
+        await d.close();
+      };
+      for (const partial of [{ id: full.id, seatId: "jig" }, { id: full.id }, { ...full, record: "{" }, { ...full, record: '{"level":4}' }]) {
+        await seed([source, other, partial, { ...whole, savedAt: 7 }], [], fb => {
+          assert.deepEqual(kept(fb, "jig").map(k => k.values.level).sort(), [1, 2]);
+          assert.equal(rec(fb, whole.id).savedAt, 7, "a complete copy is not replaced");
+        });
+      }
+      await seed([source, { id: full.id, seatId: "jig" }], ["seat:jig"], fb => assert.equal(kept(fb, "jig").length, 1));
+      ok("An incomplete copy is filled in from its source, even a deleted one; complete copies aren't touched");
+    }
+
+    /* ---------- the notice says "saved" only when it is ---------- */
+    {
+      const fb = createBackend();
+      const old = await device(fb, { old: true });
+      await saveOld(old.page, [JIG_OLD]);
+      await old.close();
+      const d = await device(fb, { denied: true });
+      const text = () => d.page.textContent("#kept-notice p");
+      await waitFor(async () => /could not be saved to your account/.test(await text()), 5000, "failure is reported");
+      assert.doesNotMatch(await text(), /are saved in your account/);
+      assert.equal(kept(fb).length, 0);
+      await d.page.evaluate(() => { window.__deny = false; window.__fake.setOnline(false); });
+      await d.page.click('#seat-ledger button[data-act="toggle-dash"]');
+      await waitFor(async () => /not saved in your account yet/.test(await text()), 5000, "pending is reported");
+      await d.page.evaluate(() => window.__fake.setOnline(true));
+      await waitFor(async () => /are saved in your account/.test(await text()), 6000, "confirmed");
+      assert.equal(kept(fb, "jig").length, 1);
+      await d.close();
+      ok("The notice tells failed, pending and confirmed saves of earlier edits apart");
+    }
+
+    /* ---------- backups and earlier edits ---------- */
+    {
+      const fb = createBackend();
+      const old = await device(fb, { old: true });
+      await saveOld(old.page, [JIG_OLD, CUSTOMS_OLD]);
+      const oldBackup = await download(old.page, "#export-json-btn");
+      await old.close();
+      const d = await device(fb);
+      await waitFor(() => kept(fb).length === 2, 5000, "copies");
+      const backup = await download(d.page, "#export-json-btn");
+      assert.deepEqual(backup.earlierEdits.map(e => e.id).sort(), kept(fb).map(k => k.id).sort(), "a normal backup lists the earlier edits");
+      await importJson(d.page, backup);
+      await importJson(d.page, oldBackup);
+      assert.equal(kept(fb).length, 2, "restoring where they already are adds nothing");
+      await d.close();
+
+      const clean = createBackend(), c = await device(clean);
+      await importJson(c.page, backup);
+      await importJson(c.page, backup);
+      assert.deepEqual(kept(clean), kept(fb), "restored once, unchanged");
+      const rules = seats => seats.map(s => [s.id, s.activeModel, s.level, s.minds, s.status]);
+      assert.deepEqual(rules(board(clean).seats), rules(M.DEFAULT_SEATS), "earlier edits are listed, not applied");
+      assert.equal(seatIn(clean, "jig").onDash, false, "the hide that was in effect is restored");
+      const forged = { seatId: "cue", savedAt: null, values: { baseline: "older", activeModel: "Gemini Neon", minds: '["G"]' } };
+      await importJson(c.page, { modelBaseline: M.MODEL_BASELINE, earlierEdits: [forged, null, { seatId: "jig" }, { seatId: "a:b", values: { level: 1 } }] });
+      assert.equal(kept(clean).length, 3, "malformed entries are ignored");
+      await c.page.evaluate(() => { document.querySelector("#kept-notice").hidden && document.querySelector("#kept-btn").click(); });
+      if (!(await c.page.locator(".kept-item").count())) await c.page.click('[data-kept-act="view"]');
+      assert.equal(await c.page.locator(".kept-item", { hasText: "Cue" }).locator("button").count(), 0, "a restored edit can't move a writer off its pin");
+      assert.equal(await c.page.locator(".kept-item", { hasText: "Customs" }).locator("button").count(), 0, "nor unbench a seat");
+      assert.equal(await c.page.locator(".kept-item", { hasText: "Jig" }).locator("button").count(), 1);
+      await c.close();
+
+      const empty = createBackend(), e = await device(empty);
+      assert.match(await importJson(e.page, oldBackup), /2 added to Earlier edits/);
+      await importJson(e.page, oldBackup);
+      assert.deepEqual(kept(empty).map(k => [k.seatId, k.values.activeModel, k.values.level, k.values.status]).sort(),
+        [["customs", "DeepSeek V4.1 Flash", 3, "Active"], ["jig", "GPT Sol 6.2", 2, "Benched"]]);
+      assert.deepEqual(board(empty).seats, M.mergeState([]).seats, "an old backup changes no seat");
+      await e.close();
+      ok("Backups carry earlier edits both ways, an old backup's seat edits are set aside, with no duplicates or bypassed guards");
     }
 
     /* ---------- built-in models: imports and already polluted accounts ---------- */
@@ -274,7 +512,7 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       const unknown = { id: "model:brand-new", name: "Brand New 9", mind };
       fb.set(DB, Sync.envelope(Sync.importLegacy({}, [
         { id: "model:deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash", mind }, unknown,
-        seatRec(`seat:${id}`), seatRec(M.seatRecordId(id))
+        seatRec(`seat:${id}`), seatRec(M.seatRecordId(id)), { ...seatRec(`${M.seatRecordId(id)}:x`), seq: 2 }
       ])));
       const d = await device(fb);
       const def = M.DEFAULT_SEATS.find(s => s.id === id).activeModel;

@@ -20,7 +20,6 @@
   let editRules = false;
   let activeTab = "levels";
   let editingModelId = null;        // model id currently open for inline edit
-  let lastUndo = null;              // { kind, seatId, prevRecord, logId, label }
   let toastTimer = 0;
   let connected = false;
   let connRef = null;
@@ -61,7 +60,8 @@
     return M.ROOMS.find(r => r.name === roomName) || { id: "all", name: roomName, color: "#9333ea", cls: "room-all" };
   }
 
-  const stateNow = () => M.mergeState(store.items());
+  const records = () => M.boardRecords(store.items(), store.deleted());
+  const stateNow = () => M.mergeState(records());
 
   function fmtTime(ms) {
     if (!ms) return "";
@@ -130,31 +130,31 @@
     }
   }
 
-  function upsertRecord(record) {
-    ensureAlive([record.id]);
-    const items = store.items().slice();
-    const idx = items.findIndex(it => it.id === record.id);
-    if (idx >= 0) items[idx] = record;
-    else items.push(record);
-    return store.commitList(items);
+  /* The only ways this page writes. Records are added, never changed or deleted (see "saved records" in
+     roster-model.js), so an older version of this page can't destroy them. Returns the new ids. */
+  const token = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  function addRecords(recs) {
+    if (!recs.length) return [];
+    const now = records();
+    const seq = M.nextSeq(now, Date.now());
+    store.commitList(store.items().concat(modelCopies(recs, now).concat(recs).map(r => ({ ...r, seq }))));
+    return recs.map(r => r.id);
   }
-
-  function upsertRecords(updates, removeIds) {
-    ensureAlive((updates || []).map(r => r.id));
-    const rm = new Set(removeIds || []);
-    const map = new Map();
-    for (const it of store.items()) {
-      if (!rm.has(it.id)) map.set(it.id, it);
-    }
-    for (const rec of updates || []) {
-      map.set(rec.id, rec);
-    }
-    return store.commitList(Array.from(map.values()));
+  /* A custom model that only an older version's record holds would go with that version's Reset, so an edit that
+     uses one brings its own copy. */
+  function modelCopies(recs, now) {
+    const used = new Set(recs.map(r => r.activeModel).filter(Boolean));
+    return used.size ? M.mergeState(now).models.filter(m => m.savedByOlder && used.has(m.name)).map(m => ({
+      id: `model-edit:${token()}`, modelId: m.id, name: m.name, shortName: m.shortName, mind: m.mind, level: m.level, score: m.score, where: m.where, note: m.note
+    })) : [];
+  }
+  function undoRecords(ids) {
+    return addRecords(ids.map(id => ({ id: `undo:${id}`, at: Date.now() })));
   }
 
   /* ---------- edits saved before this baseline ----------
-     Copied to their own records on open and whenever synced data arrives, before anything else is written.
-     Nothing in this version edits or deletes them; if an older version's Reset did, they are restored. */
+     Copied to their own records on open and whenever synced data arrives, before anything else is written, and
+     incomplete copies are filled in. If an older version's Reset deleted the copies, they are restored. */
   const KEPT_SEEN_KEY = "s2g.roster.keptSeen.v1";
   let keeping = false, keptOpen = false;
   let keptSeen = new Set();
@@ -165,14 +165,28 @@
     keeping = true;
     try {
       for (const it of store.deleted()) if (it.id.startsWith("kept:")) store.restore(it.id);
-      const items = store.items();
-      const add = M.keepStale(items, items.map(it => it.id));
-      if (add.length) store.commitList(items.concat(add));
+      saveKept(M.keepStale(records(), [], store.deleted()));
     } finally { keeping = false; }
+  }
+  function saveKept(copies) {
+    if (!copies.length) return;
+    ensureAlive(copies.map(k => k.id));
+    const ids = new Set(copies.map(k => k.id));
+    store.commitList(store.items().filter(it => !ids.has(it.id)).concat(copies));
+  }
+  /* Whether the account has every copy: only once the server confirmed it, never from the local save alone. */
+  function keptSavedText(ids) {
+    const waiting = ids.filter(id => store.isPending(id)).length;
+    if (!waiting) return "The earlier settings are saved in your account.";
+    const st = store.status();
+    const where = st.storageFailed ? "They are only in this open page, so keep it open or use Download." : "They are on this device for now.";
+    return st.cloud === "error"
+      ? `The earlier settings could not be saved to your account. ${where}`
+      : `The earlier settings are not saved in your account yet. ${where}`;
   }
 
   function keptEntries(state) {
-    return M.listKept(store.items()).map(k => {
+    return state.kept.map(k => {
       const seat = state.seats.find(s => s.id === k.seatId) || null;
       const plan = M.reapplyPlan(seat, k.values, state.models);
       return { ...k, seat, name: seat ? seat.name : k.seatId, plan, differs: !seat || plan.changes.length > 0 };
@@ -204,7 +218,7 @@
     box.innerHTML = `<div class="kept-top">
         <div class="kept-text"><h2>Earlier edits were set aside</h2>
           <p>${names.length
-            ? `The Dec 23 baseline replaced settings saved before it for ${esc(names.join(", "))}. The earlier settings are saved in your account.`
+            ? `The Dec 23 baseline replaced settings saved before it for ${esc(names.join(", "))}. ${esc(keptSavedText(all.map(k => k.id)))}`
             : "Settings saved before the Dec 23 baseline match the roster now."}</p></div>
         <div class="kept-btns">
           <button type="button" class="btn sm" data-kept-act="view" aria-expanded="${keptOpen}">${keptOpen ? "Hide edits" : "View edits"}</button>
@@ -224,17 +238,17 @@
     if (writerModel) delete patch.activeModel;
     if (Object.keys(patch).length) {
       const now = Date.now();
-      const updates = [seatToRecord(k.seat, { ...patch, changedAt: now })];
+      const updates = [seatEdit(k.seat, { ...patch, changedAt: now })];
       if (patch.activeModel) {
         updates.push({
-          id: `log:${now}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `change:${token()}`,
           seatId: k.seat.id, seatName: k.seat.name, fromModel: k.seat.activeModel, toModel: patch.activeModel,
           note: "Reapplied earlier edit", at: now
         });
       }
       drafts.delete(k.seat.id);
       pendingConfirm.delete(k.seat.id);
-      upsertRecords(updates);
+      addRecords(updates);
     }
     const left = k.plan.changes.filter(c => !c.allowed).map(c => c.label);
     if (writerModel) {
@@ -268,26 +282,20 @@
       format: "s2g-roster-earlier-edits-v1",
       exportedAt: now,
       currentBaseline: M.MODEL_BASELINE,
-      edits: M.listKept(store.items()).map(k => ({
-        id: k.id, seatId: k.seatId, savedAt: k.savedAt ? new Date(k.savedAt).toISOString() : null, values: k.values
-      }))
+      edits: M.exportKept(stateNow().kept)
     }, file);
     showToast(`Downloaded ${file}`);
   }
 
-  function seatToRecord(seat, patch) {
-    const base = {
-      id: M.seatRecordId(seat.id),
-      /* Build from the merged seat, never from a potentially stale stored record. */
-      activeModel: seat.activeModel,
-      onDash: !!seat.onDash,
-      level: seat.level ?? null,
-      minds: JSON.stringify(Array.isArray(seat.minds) ? seat.minds : []),
-      status: seat.status,
-      changedAt: seat.changedAt || 0,
-      baseline: M.MODEL_BASELINE
+  /* One edit: only the fields it changes, so edits to different fields on two devices both count. A seat hidden by
+     an older version's record says so, and stays hidden if that record is deleted. */
+  function seatEdit(seat, patch) {
+    return {
+      id: `${M.seatRecordId(seat.id)}:${token()}`,
+      baseline: M.MODEL_BASELINE,
+      ...(seat.hiddenBefore && patch.onDash === undefined ? { hiddenBefore: true } : {}),
+      ...patch
     };
-    return Object.assign(base, patch);
   }
 
   function applyModelChange(seat, nextModel) {
@@ -299,13 +307,9 @@
       showToast(`${nextModel} isn't allowed on ${seat.name}.`);
       return;
     }
-    const recId = M.seatRecordId(seat.id);
-    const prevItem = store.items().find(it => it.id === recId) || null;
     const now = Date.now();
-    const logId = `log:${now}-${Math.random().toString(36).slice(2, 6)}`;
-    const seatRec = seatToRecord(seat, { activeModel: nextModel, changedAt: now });
     const logRec = {
-      id: logId,
+      id: `change:${token()}`,
       seatId: seat.id,
       seatName: seat.name,
       fromModel: seat.activeModel,
@@ -315,46 +319,26 @@
     };
     drafts.delete(seat.id);
     pendingConfirm.delete(seat.id);
-    upsertRecords([seatRec, logRec]);
-
-    const prevModel = seat.activeModel;
-    lastUndo = {
-      label: `Switched ${seat.name} to ${nextModel}`,
-      run() {
-        const curItems = store.items().filter(it => it.id !== logId);
-        if (prevItem) {
-          const i = curItems.findIndex(it => it.id === prevItem.id);
-          if (i >= 0) curItems[i] = prevItem;
-          else curItems.push(prevItem);
-        } else {
-          const i = curItems.findIndex(it => it.id === recId);
-          if (i >= 0) curItems.splice(i, 1);
-        }
-        store.commitList(curItems);
-        showToast(`Reverted ${seat.name} back to ${prevModel}`);
-      }
-    };
-    showToast(lastUndo.label, lastUndo.run);
+    const added = addRecords([seatEdit(seat, { activeModel: nextModel, changedAt: now }), logRec]);
+    showToast(`Switched ${seat.name} to ${nextModel}`, () => {
+      undoRecords(added);
+      const back = stateNow().seats.find(s => s.id === seat.id);
+      showToast(`Reverted ${seat.name} back to ${back.activeModel}`);
+    });
   }
 
   function toggleOnDash(seat) {
-    const recId = M.seatRecordId(seat.id);
-    const prevItem = store.items().find(it => it.id === recId) || null;
     const nextDash = !seat.onDash;
-    const rec = seatToRecord(seat, { onDash: nextDash, changedAt: Date.now() });
-    upsertRecord(rec);
+    const added = addRecords([seatEdit(seat, { onDash: nextDash, changedAt: Date.now() })]);
     const label = nextDash ? `Added ${seat.name} to Dashboard` : `Removed ${seat.name} from Dashboard`;
     showToast(label, () => {
-      const items = store.items().filter(it => it.id !== recId);
-      if (prevItem) items.push(prevItem);
-      store.commitList(items);
+      undoRecords(added);
       showToast(`Restored ${seat.name} Dashboard setting`);
     });
   }
 
   function updateSeatRule(seat, patch, label) {
-    const rec = seatToRecord(seat, Object.assign({ changedAt: Date.now() }, patch));
-    upsertRecord(rec);
+    addRecords([seatEdit(seat, { changedAt: Date.now(), ...patch })]);
     drafts.delete(seat.id);
     pendingConfirm.delete(seat.id);
     showToast(label || `Updated rules for ${seat.name}`);
@@ -823,6 +807,8 @@
           return;
         }
         const updates = [];
+        const newModels = [];
+        const live = stateNow();
         const sameBaseline = data.modelBaseline === M.MODEL_BASELINE;
         const refusedModels = [];
         if (Array.isArray(data.models)) {
@@ -836,8 +822,8 @@
                 refusedModels.push(own.name);
                 continue;
               }
-              updates.push({
-                id: `model:${own ? own.id : !m.id || M.builtInModel(m.id) ? M.customModelId(name) : m.id}`,
+              const model = {
+                modelId: own ? own.id : !m.id || M.builtInModel(m.id) ? M.customModelId(name) : String(m.id),
                 name,
                 shortName: String(m.shortName || name),
                 mind: m.mind || "Custom",
@@ -845,7 +831,12 @@
                 score: m.score ?? null,
                 where: m.where || "Custom",
                 note: m.note || "Imported custom model."
-              });
+              };
+              newModels.push({ ...model, id: model.modelId });
+              const have = live.models.find(x => x.id === model.modelId);
+              if (!have || ["name", "shortName", "mind", "level", "score", "where", "note"].some(k => (have[k] ?? null) !== model[k])) {
+                updates.push({ id: `model-edit:${token()}`, ...model });
+              }
             }
           }
         }
@@ -854,8 +845,7 @@
         if (sameBaseline) {
           const defaultIds = new Set(M.DEFAULT_SEATS.map(s => s.id));
           const validStatuses = new Set(Array.isArray(M.STATUSES) ? M.STATUSES : ["Core", "On call", "Hold", "Benched", "Active"]);
-          const live = stateNow();
-          const catalog = live.models.concat(updates.map(u => ({ ...u, id: u.id.slice(6) })));
+          const catalog = live.models.concat(newModels);
           for (const s of data.allSeats) {
             if (!s || !defaultIds.has(s.id)) continue;
             const current = live.seats.find(x => x.id === s.id);
@@ -867,24 +857,23 @@
             const fits = typeof s.activeModel === "string" && s.activeModel.trim() && M.seatAllowsModel({ minds, writerGuard: !!(current && current.writerGuard) }, s.activeModel, catalog);
             if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
             const status = validStatuses.has(s.status) ? s.status : (current ? current.status : "Core");
-            updates.push({
-              id: M.seatRecordId(s.id),
-              activeModel: fits ? s.activeModel : (current ? current.activeModel : ""),
-              onDash: !!s.onDash,
-              level: s.level ?? null,
-              minds: JSON.stringify(minds),
-              status,
-              baseline: M.MODEL_BASELINE,
-              changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now()
-            });
+            const want = { activeModel: fits ? s.activeModel : current.activeModel, onDash: !!s.onDash, level: s.level ?? null, minds: JSON.stringify(minds), status };
+            const now = { activeModel: current.activeModel, onDash: !!current.onDash, level: current.level ?? null, minds: JSON.stringify(current.minds || []), status: current.status };
+            const patch = Object.fromEntries(Object.entries(want).filter(([k, v]) => v !== null && v !== now[k]));
+            if (Object.keys(patch).length) {
+              updates.push(seatEdit(current, { ...patch, changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now() }));
+            }
             importedSeats++;
           }
         }
         if (Array.isArray(data.recentChanges)) {
+          const haveLogs = new Set(live.logs.map(l => l.id));
           for (const l of data.recentChanges) {
-            if (l && l.id && String(l.id).startsWith("log:")) {
+            if (l && l.id && /^(?:log|change):/.test(String(l.id)) && !haveLogs.has(String(l.id))) {
+              haveLogs.add(String(l.id));
               updates.push({
-                id: String(l.id),
+                id: `change:${token()}`,
+                logId: String(l.id),
                 seatId: String(l.seatId || ""),
                 seatName: String(l.seatName || ""),
                 fromModel: String(l.fromModel || ""),
@@ -895,10 +884,13 @@
             }
           }
         }
-        if (updates.length) upsertRecords(updates);
+        const earlier = M.keptFromBackup(data, records());
+        addRecords(updates);
+        saveKept(earlier);
         const menu = $("data-menu");
         if (menu) menu.open = false;
-        const refused = refusedModels.length ? ` · ignored changes to built-in ${[...new Set(refusedModels)].join(", ")}` : "";
+        const refused = (refusedModels.length ? ` · ignored changes to built-in ${[...new Set(refusedModels)].join(", ")}` : "")
+          + (earlier.length ? ` · ${earlier.length} added to Earlier edits` : "");
         if (!sameBaseline) {
           showToast("Backup came from another baseline — kept current seats (imported custom models and logs)." + refused);
         } else {
@@ -966,38 +958,16 @@
     }
   });
 
-  /* Older versions could save a different model under a built-in's id. Before writing to that id, give the
-     other model a record of its own. */
-  function moveCustomOff(recordId) {
-    const it = store.items().find(x => x.id === recordId);
-    if (!it || !it.name || M.builtInModel(it.name)) return [];
-    return [{ ...it, id: `model:${M.customModelId(it.name)}` }];
-  }
-
   function deleteModel(modelId) {
     const state = stateNow();
     const target = state.models.find(m => m.id === modelId);
     if (!target) return;
-    const isBaseline = M.MODEL_CATALOG.some(m => m.id === modelId);
-    const recordId = !isBaseline && target.recordId || `model:${modelId}`;
-    const moved = isBaseline ? moveCustomOff(recordId) : [];
-    const prevRec = moved.length ? null : store.items().find(it => it.id === recordId) || null;
     const inUseSeats = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === target.name.toLowerCase());
-    if (isBaseline) {
-      upsertRecords([...moved, { id: recordId, name: target.name, removed: true }]);
-    } else {
-      const nextItems = store.items().filter(it => it.id !== recordId);
-      store.commitList(nextItems);
-    }
+    const added = addRecords([{ id: `model-edit:${token()}`, modelId, name: target.name, removed: true }]);
     if (editingModelId === modelId) editingModelId = null;
     const warn = inUseSeats.length ? ` (${inUseSeats.length} seat${inUseSeats.length === 1 ? "" : "s"} still set to it)` : "";
     showToast(`Deleted ${target.name}${warn}`, () => {
-      const cur = store.items().filter(it => it.id !== recordId);
-      if (prevRec) {
-        ensureAlive([prevRec.id]);
-        cur.push(prevRec);
-      }
-      store.commitList(cur);
+      undoRecords(added);
       showToast(`Restored ${target.name}`);
     });
   }
@@ -1019,28 +989,27 @@
     const level = rawLv ? Number(rawLv) : null;
     const score = rawScore !== "" ? Number(rawScore) : null;
 
-    const recordId = !own && existing.recordId || `model:${modelId}`;
-    const updates = [...(own ? moveCustomOff(recordId) : []), {
-      id: recordId,
+    const updates = [{
+      id: `model-edit:${token()}`,
+      modelId,
       name,
       shortName,
       mind,
       level,
       score,
       where,
-      note,
-      removed: false
+      note
     }];
     // Keep any seats referencing the old model name pointed to the renamed model.
     if (existing.name !== name) {
       for (const s of state.seats) {
         if (!s.fixed && s.activeModel.toLowerCase() === existing.name.toLowerCase()) {
-          updates.push(seatToRecord(s, { activeModel: name, changedAt: Date.now() }));
+          updates.push(seatEdit(s, { activeModel: name, changedAt: Date.now() }));
         }
       }
     }
     editingModelId = null;
-    upsertRecords(updates);
+    addRecords(updates);
     showToast(`Saved ${name}`);
   }
 
@@ -1070,7 +1039,7 @@
       else {
         keptOpen = keptAct === "view" ? !keptOpen : false;
         if (keptAct === "dismiss") {
-          keptSeen = new Set(M.listKept(store.items()).map(k => k.id));
+          keptSeen = new Set(stateNow().kept.map(k => k.id));
           try { localStorage.setItem(KEPT_SEEN_KEY, JSON.stringify([...keptSeen])); } catch {}
           showToast("Earlier edits stay under Data → Earlier edits.");
         }
@@ -1215,24 +1184,24 @@
     const own = M.builtInModel(name);
     if (own) {
       if (stateNow().models.some(m => m.id === own.id)) { showToast(`${own.name} is already in the catalog.`); return; }
-      store.commitList(store.items().filter(it => it.id !== `model:${own.id}`));
+      addRecords([{ id: `model-edit:${token()}`, modelId: own.id, cleared: true }]);
       showToast(`Restored ${own.name}`);
       return;
     }
     const slug = M.slugify(name);
     if (!slug) return;
     const id = M.builtInModel(slug) ? M.customModelId(name) : slug;
-    upsertRecord({
-      id: `model:${id}`,
+    addRecords([{
+      id: `model-edit:${token()}`,
+      modelId: id,
       name,
       shortName,
       mind,
       level: rawLv ? Number(rawLv) : null,
       score: rawScore !== "" ? Number(rawScore) : null,
       where,
-      note,
-      removed: false
-    });
+      note
+    }]);
     showToast(`Added ${name} (${mind}${rawLv ? ` · L${rawLv}` : ""})`);
   });
 
@@ -1294,21 +1263,18 @@
   }
   $("reset-btn").addEventListener("click", () => {
     keepEarlierEdits();
-    const prev = store.items().slice();
     const menu = $("data-menu");
     if (menu) menu.open = false;
-    const kept = prev.filter(it => it.id.startsWith("kept:"));
-    if (prev.length === kept.length) {
+    if (!stateNow().hasEdits) {
       showToast("Already at Dec 23 defaults.");
       return;
     }
-    store.commitList(kept);
+    const added = addRecords([{ id: `reset:${token()}`, at: Date.now(), covers: M.resetCovers(records()) }]);
     drafts.clear();
     pendingConfirm.clear();
     editingModelId = null;
     showToast("Reset to Dec 23, 2026 defaults", () => {
-      ensureAlive(prev.map(it => it.id));
-      store.commitList(prev);
+      undoRecords(added);
       showToast("Restored previous roster settings");
     });
   });

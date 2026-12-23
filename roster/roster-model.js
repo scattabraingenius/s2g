@@ -507,20 +507,79 @@
     return n >= 1 && n <= 5 ? Math.round(n) : undefined;
   }
 
-  /* Seat records. Each baseline writes its own ids, edit:<baseline>:<seat>, so no edit made here can overwrite
-     what an earlier version saved, on any device, online or not. seat:<seat> is the id older versions use (and
-     may still be writing); this version reads it and never writes it. */
+  /* ---------- saved records ----------
+     This version only ever ADDS records. Each edit has its own id, holds just what it changed, and is never
+     rewritten; undo and reset are records too:
+       edit:<baseline>:<seat>:<token>   seat fields changed by one edit
+       model-edit:<token>               one catalog model as saved (or removed / cleared), by modelId
+       change:<token>                   one Change Log line
+       undo:<record id>                 that one record no longer counts
+       reset:<token>                    nothing with a lower seq counts
+     Reason: a page still running an older version shares this list. Its Reset marks every record deleted and its
+     Undo writes back the values it last saw. A delete mark on the records above is therefore ignored (see
+     boardRecords), and as their values never change there is nothing stale to write back.
+     `seq` orders them: the time, but always past every record the writer had seen.
+     Older versions use seat:<seat>, model:<id> and log:<id>. They are read here, never written. */
+  const APPEND_ONLY = /^(?:edit:[^:]+:[^:]+:.|model-edit:.|change:.|undo:.|reset:.)/;
+  const isAppendOnly = id => APPEND_ONLY.test(id);
   const seatRecordId = seatId => `edit:${MODEL_BASELINE}:${seatId}`;
   function seatIdOf(recordId) {
     if (recordId.startsWith("seat:")) return recordId.slice(5);
-    if (recordId.startsWith("edit:")) return recordId.slice(recordId.lastIndexOf(":") + 1);
+    if (recordId.startsWith("edit:")) return recordId.split(":")[2] || "";
     return "";
+  }
+  /* Everything the board reads: live records, plus the kinds a delete mark can't remove. */
+  function boardRecords(live, deleted) {
+    return (live || []).concat((deleted || []).filter(r => isAppendOnly(r.id) || r.id.startsWith("kept:")));
+  }
+  const seqOf = rec => Number(isAppendOnly(rec.id) ? rec.seq : rec.id.startsWith("edit:") ? rec.changedAt : rec.updated) || 0;
+  function nextSeq(records, now) {
+    return (records || []).reduce((m, r) => Math.max(m, seqOf(r) + 1, (Number(r.updated) || 0) + 1), Number(now) || 0);
+  }
+  const bySeq = (a, b) => seqOf(a) - seqOf(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  /* Records still in force after undo and reset, oldest first. */
+  function inForce(records) {
+    const list = (Array.isArray(records) ? records : []).filter(r => r && typeof r.id === "string");
+    const undone = new Set(list.filter(r => r.id.startsWith("undo:")).map(r => r.id.slice(5)));
+    let resetAt = 0;
+    const covered = new Set();
+    for (const r of list) {
+      if (!r.id.startsWith("reset:") || undone.has(r.id)) continue;
+      resetAt = Math.max(resetAt, seqOf(r));
+      try { for (const h of JSON.parse(r.covers)) covered.add(h); } catch {}
+    }
+    return list.filter(r => !/^(?:undo|reset|kept):/.test(r.id) && !undone.has(r.id) && !(resetAt && seqOf(r) <= resetAt)
+      && !(covered.size && !isAppendOnly(r.id) && covered.has(contentHash(r)))).sort(bySeq);
+  }
+  /* What a reset covers besides its seq: the older-format records there now, by content. An older version's Reset
+     and Undo re-dates those without changing them, which must not bring them back here. */
+  const contentHash = rec => hash64(JSON.stringify(Object.keys(rec).filter(k => k !== "updated").sort().map(k => [k, rec[k]])));
+  const resetCovers = records => JSON.stringify(records.filter(r => !isAppendOnly(r.id) && !r.id.startsWith("kept:")).map(contentHash));
+  /* One record per baseline and seat: that seat's edits laid over each other in order. */
+  function foldSeats(records) {
+    const out = [], folded = new Map();
+    for (const rec of records) {
+      if (!seatIdOf(rec.id)) continue;
+      if (!isAppendOnly(rec.id)) { out.push(rec); continue; }
+      const id = rec.id.split(":").slice(0, 3).join(":");
+      const fields = { ...rec };
+      delete fields.seq;
+      delete fields.updated;
+      folded.set(id, { ...folded.get(id), ...fields, id });
+    }
+    for (const rec of folded.values()) {
+      if (parseBool(rec.onDash) !== null) delete rec.hiddenBefore;
+      else if (rec.hiddenBefore) rec.onDash = false;
+      out.push(rec);
+    }
+    return out;
   }
 
   /* ---------- earlier edits, set aside ----------
      Every distinct older-baseline seat record is also copied to kept:<seat>:<hash of its values>. The id comes
      from the content, so repeating this, or doing it on two devices, gives the same record, and a later change
-     to the old record makes a new copy instead of replacing one. */
+     to the old record makes a new copy instead of replacing one. It also shows whether a copy is complete. */
   function hash64(text) {
     let a = 2166136261, b = 5381;
     for (const ch of text) {
@@ -530,21 +589,49 @@
     }
     return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
   }
-  function keepStale(records, knownIds) {
-    const known = new Set(knownIds || []);
-    const out = [];
+  function keptRecord(seatId, raw, savedAt) {
+    const values = {};
+    for (const k of Object.keys(raw).sort()) if (!["id", "updated", "changedAt"].includes(k)) values[k] = raw[k];
+    const record = JSON.stringify(values);
+    return { id: `kept:${seatId}:${hash64(record)}`, seatId, savedAt: Number(savedAt) || 0, record };
+  }
+  const keptSeatId = id => id.slice(5, id.lastIndexOf(":"));
+  const hasSavedAt = rec => rec.savedAt != null && Number.isFinite(Number(rec.savedAt));
+  const keptComplete = rec => typeof rec.record === "string" && rec.id === `kept:${keptSeatId(rec.id)}:${hash64(rec.record)}`
+    && rec.seatId === keptSeatId(rec.id) && hasSavedAt(rec);
+
+  /* Collects copies to save: new ones, and incomplete ones filled in. A complete copy is never touched. */
+  function keptCollector(records, knownIds) {
+    const known = new Set(knownIds || []), broken = new Map(), out = [];
     for (const rec of Array.isArray(records) ? records : []) {
-      if (!rec || typeof rec.id !== "string") continue;
-      const seatId = seatIdOf(rec.id);
-      if (!seatId || rec.baseline === MODEL_BASELINE) continue;
-      const values = {};
-      for (const k of Object.keys(rec).sort()) if (!["id", "updated", "changedAt"].includes(k)) values[k] = rec[k];
-      const id = `kept:${seatId}:${hash64(JSON.stringify(values))}`;
-      if (known.has(id)) continue;
-      known.add(id);
-      out.push({ id, seatId, savedAt: Number(rec.changedAt) || 0, record: JSON.stringify(values) });
+      if (!rec || typeof rec.id !== "string" || !rec.id.startsWith("kept:")) continue;
+      if (keptComplete(rec)) known.add(rec.id);
+      else broken.set(rec.id, rec);
     }
-    return out;
+    return {
+      out,
+      add(entry, repairOnly) {
+        const partial = broken.get(entry.id);
+        if (partial) out.push(hasSavedAt(partial) ? { ...entry, savedAt: Number(partial.savedAt) } : entry);
+        else if (!repairOnly && !known.has(entry.id)) out.push(entry);
+        else return;
+        broken.delete(entry.id);
+        known.add(entry.id);
+      }
+    };
+  }
+  /* deletedRecords: seat records marked deleted. They can complete a copy, but never start one. */
+  function keepStale(records, knownIds, deletedRecords) {
+    const kept = keptCollector(records, knownIds);
+    const collect = (list, repairOnly) => {
+      for (const rec of foldSeats(list)) {
+        if (rec.baseline !== MODEL_BASELINE) kept.add(keptRecord(seatIdOf(rec.id), rec, rec.changedAt), repairOnly);
+      }
+    };
+    const all = (Array.isArray(records) ? records : []).filter(r => r && typeof r.id === "string");
+    collect(all.filter(r => !isAppendOnly(r.id)).concat(inForce(all).filter(r => isAppendOnly(r.id))), false);
+    collect((deletedRecords || []).filter(r => !isAppendOnly(r.id)), true);
+    return kept.out;
   }
   function listKept(records) {
     const out = [];
@@ -553,9 +640,46 @@
       let values = null;
       try { values = JSON.parse(rec.record); } catch {}
       if (!values || typeof values !== "object" || Array.isArray(values)) continue;
-      out.push({ id: rec.id, seatId: String(rec.seatId || ""), savedAt: Number(rec.savedAt) || 0, values });
+      out.push({ id: rec.id, seatId: keptSeatId(rec.id), savedAt: Number(rec.savedAt) || 0, values });
     }
     return out.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id));
+  }
+
+  /* Earlier edits in a backup file, as records to add: the ones it lists and, when it comes from another
+     baseline, the seats that were edited in it. They are only set aside; reapplyPlan decides what may return. */
+  function keptFromBackup(data, records) {
+    const kept = keptCollector(records);
+    const time = v => (v ? Date.parse(v) || 0 : 0);
+    for (const e of Array.isArray(data.earlierEdits) ? data.earlierEdits : []) {
+      if (!e || !/^[a-z0-9-]{1,60}$/i.test(e.seatId) || !e.values || typeof e.values !== "object" || Array.isArray(e.values)) continue;
+      const values = Object.fromEntries(Object.entries(e.values).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)));
+      const entry = keptRecord(e.seatId, values, time(e.savedAt));
+      if (Object.keys(values).length && entry.record.length <= 5000) kept.add(entry);
+    }
+    if (data.modelBaseline === MODEL_BASELINE) return kept.out;
+
+    const baseline = typeof data.modelBaseline === "string" && data.modelBaseline ? data.modelBaseline
+      : /^\d{4}-\d\d-\d\d$/.test(data.baselineDate) ? `live-${data.baselineDate}` : "unknown-backup";
+    const shape = (seatId, v) => JSON.stringify([seatId, nameKey(v.activeModel), v.level ?? null, parseMinds(v.minds), v.status ?? null, parseBool(v.onDash)]);
+    const have = new Set(listKept(records).concat(listKept(kept.out)).map(k => shape(k.seatId, k.values)));
+    const state = mergeState(records);
+    for (const s of Array.isArray(data.allSeats) ? data.allSeats : []) {
+      const seat = s && state.seats.find(x => x.id === s.id);
+      if (!seat || seat.fixed) continue;
+      const values = { baseline };
+      if (typeof s.activeModel === "string" && s.activeModel.trim()) values.activeModel = s.activeModel.trim();
+      if (Number.isFinite(s.level)) values.level = s.level;
+      if (Array.isArray(s.minds)) values.minds = JSON.stringify(s.minds);
+      if (typeof s.status === "string") values.status = s.status;
+      if (typeof s.onDash === "boolean") values.onDash = s.onDash;
+      /* The board writes changedAt: null on a seat nobody edited. In a file without that field, a seat counts as
+         edited when it differs from the current one. */
+      const edited = s.changedAt || (s.changedAt === undefined && reapplyPlan(seat, values, state.models).changes.length);
+      if (!edited || have.has(shape(s.id, values))) continue;
+      have.add(shape(s.id, values));
+      kept.add(keptRecord(s.id, values, time(s.changedAt)));
+    }
+    return kept.out;
   }
 
   /* What an earlier edit would change on the seat now, and which parts may come back. Hold and Benched seats
@@ -604,76 +728,93 @@
     return { changes, patch };
   }
 
+  const isRemoved = rec => [rec.removed, rec.deleted].some(v => v === true || v === "true");
+  /* The id a saved model is listed under. A different model an older version saved under a built-in's id gets an
+     id of its own, next to the built-in. */
+  function modelKey(savedId, rec) {
+    const name = isRemoved(rec) || rec.cleared ? "" : String(rec.name || "").trim();
+    return name && !builtInModel(name) && (!savedId || builtInModel(savedId)) ? customModelId(name) : savedId;
+  }
+
   function mergeState(records) {
-    const items = Array.isArray(records) ? records : [];
+    const items = inForce(records);
     const customModels = [];
     const ignoredModels = [];
     const annotations = new Map();
     const deletedModelIds = new Set();
     const current = new Map();
     const stale = new Map();
-    const logs = [];
+    const logById = new Map();
+
+    /* The newest model-edit per model, then models older versions saved that have none. */
+    const modelEdits = new Map();
+    for (const rec of items) {
+      if (rec.id.startsWith("model-edit:")) modelEdits.set(modelKey(String(rec.modelId || ""), rec), rec);
+    }
+    const savedModels = items.filter(r => r.id.startsWith("model:"))
+      .map(rec => [modelKey(rec.id.slice(6), rec), rec])
+      .filter(([key]) => !modelEdits.has(key))
+      .concat([...modelEdits]);
+
+    for (const [key, rec] of savedModels) {
+      if (rec.cleared) continue;
+      if (isRemoved(rec)) {
+        if (key) deletedModelIds.add(key);
+        continue;
+      }
+      const name = String(rec.name || "").trim();
+      if (!name) continue;
+      const lv = rec.level === null || rec.level === "" || rec.level === undefined ? null : Number(rec.level);
+      const sc = rec.score === null || rec.score === "" || rec.score === undefined ? null : Number(rec.score);
+      const details = {
+        where: String(rec.where || "Custom").trim() || "Custom",
+        level: Number.isFinite(lv) && lv >= 1 && lv <= 5 ? Math.round(lv) : null,
+        score: Number.isFinite(sc) && sc >= 0 && sc <= 100 ? Math.round(sc) : null,
+        note: String(rec.note || "Added manually.").trim(),
+        custom: true
+      };
+      const own = builtInModel(name);
+      if (own) {
+        /* Only an exact match may adjust a built-in's level, score, access or note. Anything else under a
+           built-in's name is an attempt to replace it and is ignored, so polluted saves heal on load. */
+        if (key === own.id && name === own.name && (rec.mind == null || rec.mind === own.mind)) annotations.set(own.id, details);
+        else ignoredModels.push(own.name);
+        continue;
+      }
+      const older = rec.id.startsWith("model:");
+      const replaces = typeof rec.replacesId === "string" ? rec.replacesId.trim() : "";
+      if (replaces && !builtInModel(replaces) && !(older && modelEdits.has(replaces))) deletedModelIds.add(replaces);
+      const shortName = String(rec.shortName || name).trim() || name;
+      customModels.push({
+        id: key,
+        ...(older ? { savedByOlder: true } : {}),
+        name,
+        shortName: builtInModel(shortName) ? name : shortName,
+        mind: Object.prototype.hasOwnProperty.call(MIND_META, rec.mind) ? rec.mind : inferMind(name),
+        ...details
+      });
+    }
+
+    for (const rec of foldSeats(items)) {
+      const seatId = seatIdOf(rec.id);
+      if (rec.baseline === MODEL_BASELINE) current.set(seatId, { ...current.get(seatId), ...rec });
+      else if (!stale.has(seatId) || (Number(rec.changedAt) || 0) > (Number(stale.get(seatId).changedAt) || 0)) stale.set(seatId, rec);
+    }
 
     for (const rec of items) {
-      if (!rec || typeof rec.id !== "string") continue;
-      if (rec.id.startsWith("model:")) {
-        const recId = rec.id.slice(6);
-        if (rec.removed === true || rec.removed === "true" || rec.deleted === true || rec.deleted === "true") {
-          if (recId) deletedModelIds.add(recId);
-          continue;
-        }
-        const name = String(rec.name || "").trim();
-        if (!name) continue;
-        const lv = rec.level === null || rec.level === "" || rec.level === undefined ? null : Number(rec.level);
-        const sc = rec.score === null || rec.score === "" || rec.score === undefined ? null : Number(rec.score);
-        const details = {
-          where: String(rec.where || "Custom").trim() || "Custom",
-          level: Number.isFinite(lv) && lv >= 1 && lv <= 5 ? Math.round(lv) : null,
-          score: Number.isFinite(sc) && sc >= 0 && sc <= 100 ? Math.round(sc) : null,
-          note: String(rec.note || "Added manually.").trim(),
-          custom: true
-        };
-        const own = builtInModel(name);
-        if (own) {
-          /* Only an exact match may adjust a built-in's level, score, access or note. Anything else under a
-             built-in's name is an attempt to replace it and is ignored, so polluted saves heal on load. */
-          if (recId === own.id && name === own.name && (rec.mind == null || rec.mind === own.mind)) annotations.set(own.id, details);
-          else ignoredModels.push(own.name);
-          continue;
-        }
-        if (typeof rec.replacesId === "string" && rec.replacesId.trim() && !builtInModel(rec.replacesId)) {
-          deletedModelIds.add(rec.replacesId.trim());
-        }
-        const shortName = String(rec.shortName || name).trim() || name;
-        customModels.push({
-          /* A different model saved under a built-in's id is listed on its own id, next to the built-in.
-             recordId is where it is stored, for edit and delete. */
-          id: !recId || builtInModel(recId) ? customModelId(name) : recId,
-          recordId: rec.id,
-          name,
-          shortName: builtInModel(shortName) ? name : shortName,
-          mind: Object.prototype.hasOwnProperty.call(MIND_META, rec.mind) ? rec.mind : inferMind(name),
-          ...details
-        });
-      } else if (seatIdOf(rec.id)) {
-        const seatId = seatIdOf(rec.id);
-        const isCurrent = rec.baseline === MODEL_BASELINE;
-        const map = isCurrent ? current : stale;
-        const prev = map.get(seatId);
-        const wins = !prev || (isCurrent ? rec.id === seatRecordId(seatId) : (Number(rec.changedAt) || 0) > (Number(prev.changedAt) || 0));
-        if (wins) map.set(seatId, rec);
-      } else if (rec.id.startsWith("log:")) {
-        logs.push({
-          id: rec.id,
-          seatId: String(rec.seatId || ""),
-          seatName: String(rec.seatName || rec.seatId || ""),
-          fromModel: String(rec.fromModel || ""),
-          toModel: String(rec.toModel || ""),
-          note: String(rec.note || ""),
-          at: Number.isFinite(Number(rec.at)) ? Number(rec.at) : 0
-        });
-      }
+      if (!rec.id.startsWith("log:") && !rec.id.startsWith("change:")) continue;
+      const id = rec.id.startsWith("change:") && rec.logId ? String(rec.logId) : rec.id;
+      logById.set(id, {
+        id,
+        seatId: String(rec.seatId || ""),
+        seatName: String(rec.seatName || rec.seatId || ""),
+        fromModel: String(rec.fromModel || ""),
+        toModel: String(rec.toModel || ""),
+        note: String(rec.note || ""),
+        at: Number.isFinite(Number(rec.at)) ? Number(rec.at) : 0
+      });
     }
+    const logs = [...logById.values()];
 
     const models = clone(MODEL_CATALOG).filter(m => !deletedModelIds.has(m.id)).map(m => Object.assign(m, annotations.get(m.id)));
     for (const cm of customModels) {
@@ -689,14 +830,11 @@
       const isCurrent = current.has(seat.id);
       const ov = current.get(seat.id) || stale.get(seat.id);
       if (ov) {
+        /* From an older baseline only "hide from dash" counts, and only until the seat is edited in this one.
+           hiddenBefore carries it into that edit (see seatEdit in roster.js). */
         const onDashVal = parseBool(ov.onDash);
-        if (onDashVal !== null) {
-          if (isCurrent || onDashVal === false) {
-            seat.onDash = onDashVal;
-          } else if (base.status === "Core" || base.status === "Owner" || base.status === "Active") {
-            seat.onDash = true;
-          }
-        }
+        if (onDashVal === false || (isCurrent && onDashVal !== null)) seat.onDash = onDashVal;
+        if (onDashVal === false && (!isCurrent || ov.hiddenBefore)) seat.hiddenBefore = true;
 
         if (isCurrent) {
           const level = parseLevel(ov.level);
@@ -726,7 +864,7 @@
     logs.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
     if (logs.length && logs[0].at > lastChangedAt) lastChangedAt = logs[0].at;
 
-    return { seats, models, logs, lastChangedAt, ignoredModels: [...new Set(ignoredModels)] };
+    return { seats, models, logs, lastChangedAt, ignoredModels: [...new Set(ignoredModels)], kept: listKept(records), hasEdits: items.length > 0 };
   }
 
   function selectOnDash(seats) {
@@ -800,9 +938,14 @@
         toModel: l.toModel,
         note: l.note || "",
         at: l.at ? new Date(l.at).toISOString() : null
-      }))
+      })),
+      /* Set aside, not in use: Import puts these back under Earlier edits. */
+      earlierEdits: exportKept(s.kept)
     };
   }
+  const exportKept = kept => (kept || []).map(k => ({
+    id: k.id, seatId: k.seatId, savedAt: k.savedAt ? new Date(k.savedAt).toISOString() : null, values: k.values
+  }));
 
   function formatOnDeckMarkdown(state, now) {
     const data = buildOnDeckExport(state, now);
@@ -850,8 +993,13 @@
     builtInModel,
     customModelId,
     seatRecordId,
+    boardRecords,
+    nextSeq,
+    resetCovers,
     keepStale,
+    keptFromBackup,
     listKept,
+    exportKept,
     reapplyPlan,
     canonicalModelName,
     modelByName,

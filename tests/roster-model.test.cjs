@@ -264,3 +264,33 @@ test("reapplyPlan respects writer pins, bench, Hold and On call", () => {
   assert.deepEqual(plan("cue", { activeModel: "Sonnet 5.6" }), { activeModel: "Sonnet 5.6" });
   assert.deepEqual(plan("jig", { activeModel: "Opus 5.5" }), {}, "a model no longer in the catalog stays out");
 });
+
+test("Edits marked deleted by an older version still count; only this version's undo and reset remove them", () => {
+  const id = `${M.seatRecordId("jig")}:a`;
+  const edit = { id, activeModel: "Sonnet 5.6", baseline: M.MODEL_BASELINE, changedAt: 5, seq: 5, updated: 5 };
+  const jig = (live, deleted) => M.mergeState(M.boardRecords(live, deleted)).seats.find(s => s.id === "jig").activeModel;
+  assert.equal(jig([], [edit]), "Sonnet 5.6");
+  assert.equal(jig([], [{ id: "seat:jig", onDash: false }, edit]), "Sonnet 5.6");
+  assert.equal(jig([{ id: `undo:${id}`, seq: 6 }], [edit]), "Opus 5.6");
+  assert.equal(jig([], [edit, { id: `undo:${id}`, seq: 6 }]), "Opus 5.6");
+  const reset = { id: "reset:r", seq: 6, covers: "[]" };
+  assert.equal(jig([edit, reset], []), "Opus 5.6");
+  assert.equal(jig([edit, reset, { id: "undo:reset:r", seq: 7 }], []), "Sonnet 5.6");
+  assert.equal(jig([edit, reset, { ...edit, id: `${M.seatRecordId("jig")}:b`, seq: 8 }], []), "Sonnet 5.6");
+  assert.ok(M.nextSeq([{ ...edit, seq: 900, updated: 950 }], 10) > 950, "a slow clock still orders after what it saw");
+});
+
+test("Edits to different fields combine, in seq order", () => {
+  const e = (t, seq, f) => ({ id: `${M.seatRecordId("jig")}:${t}`, baseline: M.MODEL_BASELINE, changedAt: seq, seq, ...f });
+  const s = M.mergeState([e("c", 3, { level: 2 }), e("a", 1, { level: 5, activeModel: "Sonnet 5.6" }), e("b", 2, { onDash: false })]).seats.find(x => x.id === "jig");
+  assert.deepEqual([s.activeModel, s.level, s.onDash], ["Sonnet 5.6", 2, false]);
+});
+
+test("An incomplete copy is repaired; a complete one is left alone", () => {
+  const old = { id: "seat:jig", activeModel: "GPT Sol 6.2", baseline: "live-2026-12-21", changedAt: 5 };
+  const [full] = M.keepStale([old]);
+  assert.deepEqual(M.keepStale([old, { id: full.id, seatId: "jig" }]), [full]);
+  assert.deepEqual(M.keepStale([{ id: full.id, seatId: "jig" }], [], [old]), [full], "from a deleted source");
+  assert.deepEqual(M.keepStale([], [], [old]), [], "a deleted source never starts a copy");
+  assert.deepEqual(M.keepStale([old, { ...full, savedAt: 1 }]), []);
+});

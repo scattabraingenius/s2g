@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's round 2 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of f9e3c1a. Not pushed or deployed. Tripwire re-review still to do.
+
+- **An older page can't destroy new edits:** its Reset marks every record in the shared list deleted, and its Undo writes back old values. This version now only adds records (one per edit, undo or reset) and ignores delete marks on them, so edits survive with this version open, closed, or first opened on a new device. Undo and Reset here still sync and stay in effect after an old Reset and Undo. Same `rosterSync/accounts/<uid>` path, no new Firebase rules. The Dashboard card reads the same way.
+- **Importer:** `scripts/sync-roster.py` checks Cue, MisChief and Cold Read · writer against the pins in `roster/roster-model.js`, by id, name, aka or Hermes id in any spelling, for exports and `.ods`. The file's own Minds are ignored. A bad assignment is reported as INVALID WRITER and written with no active model.
+- **Earlier edits:** incomplete copies are filled in from their source; complete ones are never replaced. The notice says "saved in your account" only once confirmed, otherwise pending or failed. Export JSON includes them, Import restores them without duplicates or applying them, and an older version's backup has its seat edits set aside instead of dropped.
+- **Known:** records are never removed, so the list grows by one or two small records per edit. `tests/board-identities.test.cjs` still fails as on origin/main; not changed here.
+- **Rollback:** revert this commit, f9e3c1a and 41fdac4 together. Earlier versions ignore the new records; nothing is deleted.
+
 ## 2026-12-23 | Roster: fixes for Tripwire's three findings | Jig (Claude Opus 5.6)
 
 Local only on `desk/dream-team-roster-1223`, on top of 41fdac4. Not pushed or deployed. Tripwire re-review still to do.

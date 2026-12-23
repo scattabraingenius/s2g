@@ -29,7 +29,14 @@
         if (listSync.valid(itemKey, rec)) records = listSync.merge(records, { [itemKey]: rec });
       }
     } catch {}
-    return listSync.items(records);
+    return readRecords(records, listSync);
+  }
+
+  /* ListSync records -> what the Roster board itself reads, including edits an older version's Reset marked deleted. */
+  function readRecords(records, listSync, modelApi) {
+    const M = modelApi || globalThis.S2GRosterModel;
+    const live = listSync.items(records);
+    return M ? M.boardRecords(live, listSync.deletedItems(records)) : live;
   }
 
   function selectLineup(records, modelApi) {
@@ -97,5 +104,5 @@
     return `<ul class="ro-list">${rows}</ul><div class="ro-foot small muted">${esc(footParts.join(" · "))}</div>`;
   }
 
-  return { readLocal, selectLineup, renderHtml };
+  return { readLocal, readRecords, selectLineup, renderHtml };
 });

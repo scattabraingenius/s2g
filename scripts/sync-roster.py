@@ -11,9 +11,11 @@ Refuses to write output files inside the s2g repository unless --allow-repo-writ
 """
 import argparse
 import datetime
+import functools
 import json
 import re
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -29,7 +31,6 @@ SHORT_ALIASES = {
     "terra 6.1": "GPT Terra 6.1",
     "luna 6": "GPT Luna 6",
 }
-WRITER_GUARD_IDS = {"cue", "mischief", "cold-read-writer"}
 STATUS_TAGS = {
     "benched": "Benched",
     "hold": "Hold",
@@ -48,24 +49,80 @@ def infer_mind(model_name):
     return "Custom"
 
 
-def built_in_minds():
-    """Built-in model names and their fixed Minds, read from the board's own MODEL_CATALOG."""
-    text = (ROOT / "roster" / "roster-model.js").read_text(encoding="utf-8")
-    block = text.split("const MODEL_CATALOG = [", 1)[1].split("];", 1)[0]
-    return {n.lower(): m for n, m in re.findall(r'name: "([^"]+)", shortName: "[^"]+", mind: "([^"]+)"', block)}
-
-
-def model_mind(seat_id, active, label=None):
-    """Mind of a seat's active model. Writers fail closed: only a built-in model counts, never the file's own
-    label or a guess from the name, because older boards let both be edited."""
-    if seat_id in WRITER_GUARD_IDS:
-        return built_in_minds().get(canonical_model(active).lower(), "Custom")
-    return label or infer_mind(active)
-
-
 def canonical_model(name):
     raw = (name or "").strip()
     return SHORT_ALIASES.get(raw.lower(), raw)
+
+
+def name_key(value):
+    """Spelling-proof form of a name: case, spacing, punctuation and width don't count."""
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", str(value or "")).casefold())
+
+
+@functools.lru_cache(maxsize=None)
+def board_rules():
+    """The board's own rules from roster/roster-model.js: built-in models with their Minds, and the pinned writers.
+    Nothing in an imported file can change them. Stops if they can't be read in full."""
+    text = (ROOT / "roster" / "roster-model.js").read_text(encoding="utf-8")
+    catalog = text.split("const MODEL_CATALOG = [", 1)[1].split("\n  ];", 1)[0]
+    models = {}
+    for mid, name, short, mind in re.findall(r'id: "([^"]+)", name: "([^"]+)", shortName: "([^"]+)", mind: "([^"]+)"', catalog):
+        for spelling in (mid, name, short):
+            models[name_key(spelling)] = (name, mind)
+    for alias, name in SHORT_ALIASES.items():
+        if name_key(name) in models:
+            models[name_key(alias)] = models[name_key(name)]
+
+    seats = text.split("const DEFAULT_SEATS = [", 1)[1].split("\n  ];", 1)[0]
+    writers = {}
+    for block in re.split(r"\n    \{\n", seats):
+        if "writerGuard: true" not in block:
+            continue
+        head = re.search(r'id: "([^"]+)", num: \d+, name: "([^"]+)", aka: "([^"]+)"', block)
+        minds = re.search(r'minds: \["([^"]+)"\]', block)
+        if head and minds:
+            writers[head.group(1)] = {"name": head.group(2), "mind": minds.group(1), "keys": {name_key(v) for v in head.groups()}}
+    if not models or not writers or len(writers) != seats.count("writerGuard: true"):
+        raise ValueError("Could not read the writer pins from roster/roster-model.js. Nothing was imported.")
+    return models, writers
+
+
+def writers_named(seat):
+    """Ids of the writers a seat claims to be, by id, name, aka or Hermes id, in any spelling."""
+    claims = {name_key(seat.get(k)) for k in ("id", "name", "aka", "hermesId")} - {""}
+    return [wid for wid, w in board_rules()[1].items() if claims & w["keys"]]
+
+
+def check_writer(seat):
+    """Hold a writer seat to its pin. A bad assignment is written with no active model, so nothing that reads the
+    output can take it for a valid one. Returns warnings, or None when the seat is not a writer."""
+    ids = writers_named(seat)
+    if not ids:
+        return None
+    models, writers = board_rules()
+    label = seat.get("name") or seat.get("id")
+    asked = seat.get("activeModel") if isinstance(seat.get("activeModel"), str) else ""
+    name, mind = models.get(name_key(asked), (asked.strip(), "Custom"))
+    pins = sorted({writers[i]["mind"] for i in ids})
+    listed = seat.get("minds") or []
+    seat.update(minds=pins, writerGuard=True)
+    warnings = []
+    if listed and listed != pins:
+        warnings.append(f"Mind mismatch: {label} is pinned to Mind {' or '.join(pins)}; the file's allowed Minds {listed} were ignored.")
+    if len(ids) == 1 and mind == pins[0]:
+        seat.update(activeModel=name, activeModelMind=mind)
+        return warnings
+    if len(ids) > 1:
+        reason = f"it matches more than one writer ({', '.join(ids)})"
+    elif not asked.strip():
+        reason = "it has no active model"
+    elif mind == "Custom":
+        reason = f"'{name}' is not a built-in model with that Mind"
+    else:
+        reason = f"'{name}' is Mind {mind}"
+    seat.update(activeModel=None, activeModelMind=None, activeModelLevel=None, invalidAssignment={"model": asked, "reason": reason})
+    warnings.append(f"Mind mismatch: {label} (INVALID WRITER): pinned to Mind {' or '.join(pins)}, but {reason}. Written with no active model.")
+    return warnings
 
 
 def slugify(text):
@@ -171,14 +228,7 @@ def parse_ods(path):
         fixed = active.lower() == "brain" or hid_low == "(human)"
         helper = hid_low == "(setting)"
         role_card = hid_low == "(role card)"
-        writer_guard = seat_id in WRITER_GUARD_IDS
-        if not fixed and minds and active:
-            m_mind = model_mind(seat_id, active)
-            if m_mind not in minds:
-                warnings.append(
-                    f"Mind mismatch: {name} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
-                )
-        seats.append({
+        seat = {
             "id": seat_id,
             "num": num,
             "name": name,
@@ -189,14 +239,22 @@ def parse_ods(path):
             "level": level,
             "minds": minds,
             "activeModel": active,
-            "activeModelMind": None if fixed else model_mind(seat_id, active),
+            "activeModelMind": None if fixed else infer_mind(active),
             "modelOptions": options_by_name.get(name, []),
             "onDash": (not fixed) and (not helper) and (not role_card) and status_low in ("core", "active"),
-            "writerGuard": writer_guard,
+            "writerGuard": False,
             "roleCard": role_card,
             "helper": helper,
             "hermesId": hid,
-        })
+        }
+        writer_warnings = check_writer(seat)
+        if writer_warnings is not None:
+            warnings.extend(writer_warnings)
+        elif not fixed and minds and active and infer_mind(active) not in minds:
+            warnings.append(
+                f"Mind mismatch: {name} has allowed Minds {minds} but Active Model '{active}' infers Mind '{infer_mind(active)}'."
+            )
+        seats.append(seat)
 
     on_deck = [s for s in seats if s["onDash"]]
     payload = {
@@ -216,23 +274,35 @@ def parse_export(path):
         raise ValueError("Expected JSON with format 's2g-roster-on-deck-v1'.")
     if not isinstance(data.get("allSeats"), list):
         raise ValueError("Export JSON is missing 'allSeats' list.")
+    given_deck = data["onDeck"] if isinstance(data.get("onDeck"), list) else None
+    if any(not isinstance(s, dict) for s in data["allSeats"] + (given_deck or [])):
+        raise ValueError("Export JSON has a seat that is not an object.")
     warnings = []
     for s in data["allSeats"]:
+        writer_warnings = check_writer(s)
+        if writer_warnings is not None:
+            warnings.extend(writer_warnings)
+            continue
         minds = s.get("minds") or []
         active = s.get("activeModel") or ""
         fixed = s.get("id") == "scatta" or active.lower() == "brain"
         if not fixed and minds and active:
-            m_mind = model_mind(s.get("id"), active, s.get("activeModelMind"))
+            m_mind = s.get("activeModelMind") or infer_mind(active)
             if m_mind not in minds:
                 warnings.append(
                     f"Mind mismatch: {s.get('name')} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
                 )
-    for s in data["allSeats"] + (data["onDeck"] if isinstance(data.get("onDeck"), list) else []):
-        if isinstance(s, dict) and s.get("id") in WRITER_GUARD_IDS:
-            s["activeModelMind"] = model_mind(s["id"], s.get("activeModel") or "")
-    if not isinstance(data.get("onDeck"), list):
+    if given_deck is None:
         data["onDeck"] = [s for s in data["allSeats"] if s.get("onDash")]
+    else:
+        for s in given_deck:
+            warnings.extend(w for w in check_writer(s) or [] if w not in warnings)
     return data, warnings
+
+
+def model_text(seat):
+    bad = seat.get("invalidAssignment")
+    return f"INVALID ({bad['reason']})" if bad else seat.get("activeModel", "")
 
 
 def format_markdown(data):
@@ -248,7 +318,7 @@ def format_markdown(data):
         minds = " ".join(s.get("minds") or []) or "—"
         status_tag = STATUS_TAGS.get((s.get("status") or "").strip().lower())
         tag = f" ({status_tag})" if status_tag else " (Trial)" if s.get("trial") else ""
-        lines.append(f"| {s.get('name', '')}{tag} | {s.get('room', '')} | {lv} | {minds} | {s.get('activeModel', '')} |")
+        lines.append(f"| {s.get('name', '')}{tag} | {s.get('room', '')} | {lv} | {minds} | {model_text(s)} |")
 
     others = [s for s in data.get("allSeats", []) if not s.get("onDash") and s.get("id") != "scatta"]
     if others:
@@ -260,7 +330,7 @@ def format_markdown(data):
                 return "Helper, "
             return ""
         summary = ", ".join(
-            f"{s.get('name')} ({other_prefix(s)}{s.get('activeModel')})"
+            f"{s.get('name')} ({other_prefix(s)}{model_text(s)})"
             for s in others
         )
         lines.extend(["", f"Off dash / benched: {summary}."])
