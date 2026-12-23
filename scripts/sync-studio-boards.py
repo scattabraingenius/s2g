@@ -129,7 +129,9 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         return data.decode('utf-8-sig').replace('\r\n', '\n')
 
     rows = [f for f in file_rows.values() if ('lyric' in f['kind'].lower() and f['kind'] not in {'suno-lyrics', 'lyrics+notes'}) or f['kind'] == 'anchor']
-    rows.sort(key=lambda f: (not f['path'].startswith('07 Batches/Writing/'), not f['path'].startswith('01 Songs/'), f['path']))
+    # Studio folders retired on 2026-12-23 keep their old names inside this archive folder, so rank them as before.
+    logical = lambda path: path.removeprefix('99 Archive/Old Working Folders/')
+    rows.sort(key=lambda f: (not logical(f['path']).startswith('07 Batches/Writing/'), not logical(f['path']).startswith('01 Songs/'), logical(f['path'])))
     seen_hashes = {}
     for f in rows:
         rel = f['path']
