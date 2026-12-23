@@ -43,6 +43,16 @@ Local only on `desk/dream-team-roster-1223` from c98c5f7. Not pushed or deployed
 - **Checks (macOS, headless Chrome, simulated accounts only):** roster unit 10/10, roster browser 14/14 (Grid and Rooms overflow at 1920/1440/768/390, Dashboard card at 1440/390), importer 6/6, list-sync 19/19, unified PWA passed, separate PWA identities 6/6, app bar 11/11, dashboard rebuild 8/8. The v02 workbook imports as 20 seats, 9 on deck.
 - **Rollback:** revert this commit. The older code ignores the models in records saved on this baseline, but does read their status, level, Minds and On Dash.
 
+
+## 2026-12-23 | Board sync: 160 trashed takes out, 156 newer takes in | Switchboard (Claude Opus 5.6)
+
+- Scatta approved the removals. The board now has 541 takes. All 304 lyric versions kept their ID, song and words.
+- Ten removed takes had a saved score or mark. They are saved outside this repo in Studio `Outputs/s2g-removed-takes-20261223/`. The account records were not changed.
+- Studio Desk: a saved desk or backup that names a removed take now opens. Before, it stopped at "Not saved". The prior browser copy is kept once per day, and account scores of removed takes are never cleared.
+- Sync: a renamed take keeps its lyric link while the words are identical. Wordless takes with `[i.` in the title, or "instrumental" in the style, are instrumentals. "MisChief (title)" credits read as the writer.
+- Studio list: loose recordings and notes with no lyric or take sit behind Show archived songs. "10 of 16" titles are not beat prompts. 14 written songs moved behind the same switch because all their Suno takes are in the trash.
+- Checked: every test file that passed before still passes. The 15 that already failed on main were left alone.
+
 ## 2026-12-23 | Board sync reads the archived Studio folders | Cold Read (agy gemini-4-neon-medium), checked by Switchboard (Claude Opus 5.6)
 
 - Studio moved `01 Songs` and the old `07 Batches` contents into `99 Archive/Old Working Folders`. `scripts/sync-studio-boards.py` and `lyrics/studio_import.py` now treat those paths as their old names, so ranking and lyric IDs do not change. New packets in `07 Batches/Writing` are still read.

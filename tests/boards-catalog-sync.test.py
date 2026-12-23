@@ -99,6 +99,30 @@ class CatalogSyncTest(unittest.TestCase):
         sync.sync(self.studio, self.catalog, self.private/'again', write=True)
         self.assertEqual(first, (self.repo/'audio/tracks.js').read_bytes())
 
+    def test_a_renamed_take_keeps_its_lyric_only_while_the_words_match(self):
+        sync.sync(self.studio, self.catalog, self.private, write=True)
+        self.dataset['clips'][0].update(title='Other Name [c.3.1]', base_title='Other Name', version='v3', writer='Misc (title)')
+        self.save_catalog()
+        sync.sync(self.studio, self.catalog, self.private/'renamed', write=True)
+        take = sync.read_js(self.repo/'audio/tracks.js')[0]['versions'][0]
+        self.assertEqual((take['lyricStem'], take['writer']), ('legacy-song-v1', 'Cue'))
+        receipt = self.catalog/'.private/runs/20261109T120000000000Z/0001-clip-list.json'
+        receipt.write_text(receipt.read_text(encoding='utf-8').replace('First lyric', 'Different words'), encoding='utf-8')
+        sync.sync(self.studio, self.catalog, self.private/'reworded', write=True)
+        take = sync.read_js(self.repo/'audio/tracks.js')[0]['versions'][0]
+        self.assertEqual((take['lyricStem'], take['writer']), (None, 'Misc'))
+
+    def test_a_wordless_take_titled_as_an_instrumental_is_not_a_vocal(self):
+        receipt = self.catalog/'.private/runs/20261109T120000000000Z/0001-clip-list.json'
+        original = receipt.read_text(encoding='utf-8')
+        self.dataset['clips'][0].update(title='Beat Lab Pilot 1 [i.1.1]', base_title='Beat Lab Pilot 1')
+        self.save_catalog()
+        for number, (words, kind) in enumerate([('', 'Instrumental'), ('First lyric', 'Vocal')]):
+            (self.repo/'audio/tracks.js').write_text(sync.encode_js('ALBUM_SONGS', []), encoding='utf-8')
+            receipt.write_text(original.replace('First lyric', words), encoding='utf-8')
+            sync.sync(self.studio, self.catalog, self.private/str(number), write=True)
+            self.assertEqual(sync.read_js(self.repo/'audio/tracks.js')[0]['versions'][0]['type'], kind)
+
     def test_partial_feed_stops_before_board_writes(self):
         self.dataset['coverage']['sources']['Suno active']['status']='partial'
         self.save_catalog()
