@@ -1,0 +1,31 @@
+{
+  "id": "/s2g/dash/",
+  "name": "S2G Dashboard",
+  "short_name": "Dashboard",
+  "description": "Clock, AI usage, weather, calendar, and customizable screen layout profiles.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0C0812",
+  "theme_color": "#0C0812",
+  "icons": [
+    {
+      "src": "./icons/dash-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/dash-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/dash-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

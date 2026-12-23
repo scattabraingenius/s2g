@@ -1,0 +1,31 @@
+{
+  "id": "/s2g/studio/desk/",
+  "name": "S2G Studio Desk",
+  "short_name": "Studio Desk",
+  "description": "S2G Studio Desk: songs, lyrics, Suno takes, scores, and listening sessions.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0C0812",
+  "theme_color": "#0C0812",
+  "icons": [
+    {
+      "src": "./icons/studio-desk-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/studio-desk-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/studio-desk-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

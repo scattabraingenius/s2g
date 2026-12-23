@@ -1,0 +1,31 @@
+{
+  "id": "/s2g/roster/",
+  "name": "S2G Roster",
+  "short_name": "Roster",
+  "description": "Lower Education Roster: seats, allowed minds, and active models.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0C0812",
+  "theme_color": "#0C0812",
+  "icons": [
+    {
+      "src": "./icons/roster-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/roster-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/roster-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
