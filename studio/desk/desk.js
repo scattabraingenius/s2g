@@ -582,8 +582,23 @@ function snapshot(){
   targets:[...target].filter(([,id])=>id!=null),song:current?.id??null,
   lyric:lyric?.id??null,last:lastEdit?.id??null,pair:pair.map(t=>t.id)})
 }
+/* A board sync can remove takes. Their IDs may still be in this browser's saved desk or in a backup file:
+   skip them so the rest still opens. The account keeps their scores (see startDeskSync). Counts what it skipped. */
+let skipped=0;
+function skipGone(d){
+ const keep=(a,ok)=>Array.isArray(a)?a.filter(x=>{const y=ok(x);if(!y)skipped++;return y}):a,row=ok=>x=>!Array.isArray(x)||ok(...x);
+ skipped=0;if(!d||typeof d!=='object')return d;
+ d.retired=keep(d.retired,record);d.ratings=keep(d.ratings,row(id=>byTake.has(id)));d.notes=keep(d.notes,row(id=>byTake.has(id)));
+ d.marks=keep(d.marks,row(id=>byVer.has(id)));d.targets=keep(d.targets,row((sid,tid)=>bySong.has(sid)&&owner.get(tid)?.id===sid));
+ if(Array.isArray(d.albums))d.albums=d.albums.map(a=>keep(a,id=>bySong.has(id)));
+ if(Array.isArray(d.pair)&&d.pair.length===2)d.pair=d.pair.map((id,i)=>byTake.has(id)?id:(skipped++,pair[i].id));
+ if(d.last&&!byTake.has(d.last)){d.last=null;skipped++}
+ if(d.song&&!bySong.has(d.song)){d.song=null;skipped++}
+ if(d.lyric&&(!byVer.has(d.lyric)||owner.get(d.lyric).id!==d.song)){d.lyric=null;skipped++}
+ return d
+}
 function validate(raw){
- const d=JSON.parse(raw),check=ok=>{if(!ok)throw Error('Invalid backup')};
+ const d=skipGone(JSON.parse(raw)),check=ok=>{if(!ok)throw Error('Invalid backup')};
  const list=(a,n)=>Array.isArray(a)&&(n===undefined||a.length===n);
  const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
  function entries(a,valid,inspect){
@@ -690,7 +705,9 @@ $('upload').onchange=async e=>{
 };
 arrange();
 let saved;
-try{const raw=baseRaw=localStorage.getItem(storageKey);if(raw!==null)saved=validate(raw)}
+try{const raw=baseRaw=localStorage.getItem(storageKey);if(raw!==null){saved=validate(raw);
+ // Keep the desk exactly as it was before the first save without the removed IDs (one copy per day).
+ const copy=storageKey+'.before-sync.'+new Date().toISOString().slice(0,10);if(skipped&&localStorage.getItem(copy)===null)localStorage.setItem(copy,raw)}}
 catch{blocked=true;statusText('Not saved','Local data is unavailable or invalid. Use Save now to retry or restore a backup.',true)}
 if(saved)install(saved);else refresh();
 // Full library includes entries without playable media. No fake empty takes.
@@ -860,6 +877,11 @@ function startDeskSync(){
  }
  // Edits saved while sync was unavailable are still in the board copy: the diff against base sends them.
  dsync.base=base&&typeof base==='object'?base:deskItems(now);
+ // Records of takes or songs that left the board are not local edits: never clear them in the account.
+ for(const id of Object.keys(dsync.base)){
+  const [kind,rest]=[id.slice(0,id.indexOf(':')),id.slice(id.indexOf(':')+1)];
+  if(kind==='take'&&!byTake.has(rest)||kind==='archive'&&!record(rest)||kind==='target'&&!bySong.has(rest)||kind==='pick'&&!bySong.has(rest.slice(rest.lastIndexOf('|')+1)))delete dsync.base[id]
+ }
  // Already-seeded browsers also have pre-sync clears. Import only positive IDs at
  // revision zero; a stale browser must never overrule a newer explicit Restore.
  const oldHidden=archiveSnapshot(now).retired;

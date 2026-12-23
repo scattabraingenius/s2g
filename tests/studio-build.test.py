@@ -52,6 +52,8 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(builder.clean_title("Me, Though Thought (Instrumental) A ext"), "Me, Though Thought")
         self.assertTrue(builder.take_coded("Faceless v7_cue (Instrumental)"))
         self.assertFalse(builder.instrumental_title("Fallen Petals v5 (Backing Vocals)"))
+        self.assertTrue(builder.is_prompt("07 Slow Knife"))
+        self.assertFalse(builder.is_prompt("10 of 16 Falcon"))
         self.assertEqual(builder.clip_mode({"title": "Edge On v2_cue (Instrumental)", "mode": "Vocal / unspecified"}), "Instrumental (title)")
         self.assertEqual(builder.clip_mode({"title": "i_Edge On_A v2_cue", "mode": "Instrumental requested"}), "Instrumental requested")
         self.assertEqual(builder.clip_mode({"title": "Edge On v2_cue", "mode": "Vocal / unspecified"}), "Vocal / unspecified")
@@ -80,6 +82,12 @@ class StudioBuildTest(unittest.TestCase):
         self.assertEqual(by["empty"]["archived"], "empty", "a catalog entry with no takes and nothing written")
         self.assertEqual(by["written"]["archived"], "", "a written song with no take yet stays")
         self.assertEqual(len(by), 4, "archiving deletes nothing")
+
+    def test_loose_recordings_and_notes_are_not_a_live_song(self):
+        songs = [{"id": k, "title": k.title(), "clip_ids": [], "file_ids": ids} for k, ids in (("memo", ["1", "2"]), ("draft", ["1", "3"]))]
+        files = [{"id": "1", "kind": "audio"}, {"id": "2", "kind": "notes"}, {"id": "3", "kind": "lyrics"}]
+        by = {s["key"]: s["archived"] for s in self.build([], [], {"songs": songs, "clips": [], "files": files})["songs"]}
+        self.assertEqual(by, {"memo": "empty", "draft": ""})
 
     def test_joins_and_privacy(self):
         songs = [{"slug": "clear", "title": "Clear", "versions": []}, {"slug": "carried", "title": "Carried", "versions": []}]

@@ -291,7 +291,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         meta = raw.get('metadata') or {}
         previous = old_audio.get(cid, {}).get('versions', [{}])[0]
         title, base = c['title'], c['base_title']
-        writer = c.get('writer') or previous.get('writer') or 'Unknown'
+        writer = re.sub(r' \(title\)$', '', c.get('writer') or '') or previous.get('writer') or 'Unknown'
         pv = c.get('version', '').removeprefix('v') or str(previous.get('packetVersion') or '')
         old_base = old_audio.get(cid, {}).get('baseTitle') or ''
         # Keep a stem's published parent song. A first run may retype a stem as
@@ -299,7 +299,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         if previous.get('type') == 'Stem' or (old_base and re.fullmatch(re.escape(old_base) + r' \([^()]+\)', base)):
             base = old_base or base
         text = meta.get('prompt') or ''
-        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
+        kind = 'Instrumental' if meta.get('make_instrumental') is True or c.get('mode') == 'Instrumental requested' or re.search(r'\.i[CMS]\d', title) or (not words(text) and (re.search(r'\[i\.', title) or re.search(r'\binstrumental\b', meta.get('tags') or '', re.I))) or (instrumental_title(title) and previous.get('type') != 'Stem') else previous.get('type', 'Vocal')
         session = {'Vocal': 'Vocals', 'Instrumental': 'Instrumentals', 'Stem': 'Stems'}.get(kind, 'Other')
         possible = [(s, v) for s in songs.values() for v in s['versions'] if key(display_title(s['title'])) == key(base) and v['writer'] == writer]
         if not possible:
@@ -309,6 +309,10 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
         target = next(((s, v) for s, v in exact if v['stem'] == previous.get('lyricStem')), None)
         if not target and exact:
             target = exact[-1]
+        # A renamed take keeps its published lyric while the words are still identical.
+        kept = by_id.get(previous.get('lyricStem'))
+        if not target and kept and words(text) and words(kept[1].get('suno', {}).get('lyrics') or kept[1]['lyrics']) == words(text):
+            target, writer = kept, previous.get('writer') or writer
         if possible and not target:
             unmatched_versions.append(title)
         persona = raw.get('persona') or {}

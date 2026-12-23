@@ -116,7 +116,7 @@ def display(title):
 
 
 def is_prompt(title):
-    return bool(re.match(r"^\d{2}\s", title or "")) or tkey(title) == "beattastemap"
+    return bool(re.match(r"^\d{2}\s(?!of \d)", title or "")) or tkey(title) == "beattastemap"
 
 def lyric_words(text):
     text = " ".join((text or "").split())
@@ -270,6 +270,9 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
             "rejected": bool(c.get("rejected")), "song": key, "onBoard": c["id"] in take_ids,
         })
 
+    # Loose recordings and notes are not a written song.
+    loose = {f["id"] for f in catalog.get("files", []) if f.get("kind") in ("audio", "notes")}
+    loose_only = {c["id"] for c in catalog.get("songs", []) if c.get("file_ids") and set(c["file_ids"]) <= loose}
     takes_per_song = {}
     for key in take_song.values():
         takes_per_song[key] = takes_per_song.get(key, 0) + 1
@@ -289,7 +292,7 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
         written = bool(entry["lyrics"]) or bool(cat and cat["files"])
         # Soft archive (hidden until "Show archived songs"): no active Suno take. Either every take is trashed,
         # or the song is an empty catalog entry whose takes all sit under another song. Written-only songs stay.
-        entry["archived"] = "trashed" if (ids or deleted) and not entry["activeTakes"] else "empty" if not ids and not written else ""
+        entry["archived"] = "trashed" if (ids or deleted) and not entry["activeTakes"] else "empty" if not ids and (not written or (not entry["lyrics"] and cat["id"] in loose_only)) else ""
         on_suno = bool(ids or deleted)
         entry["location"] = "both" if written and on_suno else "local" if written else "suno"
         entry["prompt"] = is_prompt(entry["title"])

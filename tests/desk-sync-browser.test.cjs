@@ -110,6 +110,20 @@ async function rate(page, take, values) {
     assert.equal(await B.page.evaluate(id => byTake.get(id).score, take), 92, "Overall recomputed from synced scores");
     ok("a second device with an empty Desk receives the scores, and its empty state does not blank them");
 
+    // A take that left the board stays in this browser's saved desk; the desk must still open and save.
+    const ghost = "t00000000-0000-4000-8000-000000000000";
+    await B.page.evaluate(({ key, ghost }) => {
+      const d = JSON.parse(localStorage.getItem(key)), b = JSON.parse(localStorage.getItem(syncBaseKey));
+      d.ratings.push([ghost, [50, null, null, null]]); d.notes.push([ghost, "old"]); d.retired.push(ghost); d.pair[0] = ghost; d.last = ghost;
+      b["take:" + ghost] = { writing: 50 }; b["archive:" + ghost] = { hidden: true };
+      localStorage.setItem(key, JSON.stringify(d)); localStorage.setItem(syncBaseKey, JSON.stringify(b));
+    }, { key: KEY, ghost });
+    await open(B.page);
+    assert.equal(await B.page.evaluate(() => blocked), false, "desk opens with a removed take in its saved copy");
+    assert.deepEqual(await scoresOf(B.page, take), [91, 92, 93, 94]);
+    assert.ok(await B.page.evaluate(ghost => Object.keys(localStorage).some(k => k.includes(".before-sync.") && localStorage.getItem(k).includes(ghost)), ghost), "prior copy kept");
+    ok("a take removed from the board does not lock the saved desk, and the prior copy is kept");
+
     await rate(B.page, take, [undefined, undefined, null, undefined]);
     await same(() => scoresOf(A.page, take), [91, 92, null, 94], "clear reaches A");
     assert.equal(JSON.parse(Object.values(cloudRecords(fb)).find(r => r.id === "take:" + take).fields.hook.v), null);
