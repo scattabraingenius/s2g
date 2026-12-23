@@ -1,5 +1,5 @@
 """Coverage and identity checks for the reorganized Studio importer."""
-import copy,hashlib,json,re,subprocess,sys,tempfile,unittest
+import copy,hashlib,json,re,shutil,subprocess,sys,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'lyrics'))
@@ -71,5 +71,59 @@ class StudioTest(unittest.TestCase):
         ids=lambda rows:{v['stem'] for s in rows for v in s['versions']}
         self.assertEqual(ids(before),ids(again))
         for relative,digest in receipt['sha256'].items():self.assertEqual(hashlib.sha256((root/relative).read_bytes()).hexdigest(),digest,relative)
+
+    def _write_sample_tree(self, root):
+        batch = root/'07 Batches/Writing/2026-10-23-Misc-Test'
+        (batch/'Suno Pass').mkdir(parents=True)
+        lib = root/'01 Songs/Older/Lyrics'; lib.mkdir(parents=True)
+        ref = root/'05 Reference/Song Ideas'; ref.mkdir(parents=True)
+        (batch/'song_v01_Misc_lyrics.md').write_text('# Song\n\nOne lyric', encoding='utf-8')
+        (batch/'Suno Pass/song_v01_Misc_suno-lyrics.txt').write_text('One lyric', encoding='utf-8')
+        (batch/'song_v01_Misc_lyrics SBG edit.md').write_text('# Song\n\nA changed lyric', encoding='utf-8')
+        (batch/'06-Test-Lyric-Book.md').write_text('# Book\n\n## 1. Book One\nFirst\n\n## 2. Book Two\nSecond\n', encoding='utf-8')
+        (lib/'Older - Lyrics - v00 full - Scatta - orig.txt').write_text('Original', encoding='utf-8')
+        (ref/'another_v01_cg_lyrics.md').write_text('# Another\n\nAnother lyric', encoding='utf-8')
+
+    def test_archived_layout_matches_old_layout_and_reimport_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old_root, archived_root = Path(temp)/'old', Path(temp)/'archived'
+            self._write_sample_tree(old_root)
+            shutil.copytree(old_root, archived_root)
+            archive = archived_root/'99 Archive/Old Working Folders'; archive.mkdir(parents=True)
+            shutil.move(archived_root/'01 Songs', archive/'01 Songs')
+            shutil.move(archived_root/'07 Batches', archive/'07 Batches')
+            old_songs, _, _, _ = build_studio(old_root, [])
+            archived_songs, _, hashes, receipt = build_studio(archived_root, [])
+            self.assertEqual(old_songs, archived_songs)
+            for rel, digest in hashes.items():
+                self.assertEqual(hashlib.sha256((archived_root/rel).read_bytes()).hexdigest(), digest)
+            self.assertTrue(any(row['source'].startswith('99 Archive/Old Working Folders/') for row in receipt))
+            reimported, _, _, _ = build_studio(archived_root, old_songs)
+            self.assertEqual(sum(len(s['versions']) for s in reimported), sum(len(s['versions']) for s in old_songs))
+            self.assertEqual({v['stem'] for s in reimported for v in s['versions']}, {v['stem'] for s in old_songs for v in s['versions']})
+            self.assertEqual(reimported, old_songs)
+
+    def test_mixed_archived_and_live_batches_are_both_imported(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); archive = root/'99 Archive/Old Working Folders'
+            lib = archive/'01 Songs/Older/Lyrics'; lib.mkdir(parents=True)
+            (lib/'Older - Lyrics - v00 full - Scatta.txt').write_text('Original', encoding='utf-8')
+            old_batch = archive/'07 Batches/Writing/2026-10-23-Misc-Old'; old_batch.mkdir(parents=True)
+            (old_batch/'old-song_v01_Misc_lyrics.md').write_text('# Old Song\n\nOld lyric', encoding='utf-8')
+            new_batch = root/'07 Batches/Writing/2026-12-23-Cue-New'; new_batch.mkdir(parents=True)
+            (new_batch/'new-song_v01_Cue_lyrics.md').write_text('# New Song\n\nNew lyric', encoding='utf-8')
+            songs, _, _, _ = build_studio(root, [])
+            stems = {v['stem'] for s in songs for v in s['versions']}
+            self.assertIn('2026-10-23-Misc-Old/old-song_v01_Misc', stems)
+            self.assertIn('2026-12-23-Cue-New/new-song_v01_Cue', stems)
+            self.assertIn('studio/01 Songs/Older/Lyrics/Older - Lyrics - v00 full - Scatta.txt', stems)
+
+    def test_missing_songs_folder_in_both_places_raises_value_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/'07 Batches/Writing/2026-12-23-Cue-New').mkdir(parents=True)
+            (root/'99 Archive/Old Working Folders/07 Batches/Writing/2026-10-23-Misc-Old').mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                build_studio(root, [])
 
 if __name__=='__main__':unittest.main(verbosity=2)

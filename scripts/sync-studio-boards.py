@@ -25,6 +25,11 @@ ALIASES = {'horns': 'ep1-horns', 'exorcism': 'ep2b-exorcism',
 FIELDS = [('title', 'title', 'Suno Title'), ('lyrics', 'lyrics', 'Suno Lyrics'),
           ('style', 'style', 'Suno Style'), ('exclude', 'exclude', 'Suno Exclude'),
           ('instrumental', 'style-instrumental', 'Suno Style (Instrumental)')]
+RETIRED = '99 Archive/Old Working Folders/'
+
+
+def logical(path):
+    return path.removeprefix(RETIRED)
 
 
 def read_js(path, name='ALBUM_SONGS'):
@@ -130,7 +135,6 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
 
     rows = [f for f in file_rows.values() if ('lyric' in f['kind'].lower() and f['kind'] not in {'suno-lyrics', 'lyrics+notes'}) or f['kind'] == 'anchor']
     # Studio folders retired on 2026-12-23 keep their old names inside this archive folder, so rank them as before.
-    logical = lambda path: path.removeprefix('99 Archive/Old Working Folders/')
     rows.sort(key=lambda f: (not logical(f['path']).startswith('07 Batches/Writing/'), not logical(f['path']).startswith('01 Songs/'), logical(f['path'])))
     seen_hashes = {}
     for f in rows:
@@ -175,7 +179,7 @@ def sync(studio, catalog_dir, private_dir, write=False, remove_unavailable=False
             raw_version = f['version']
             v = re.search(r'\d+', raw_version)
             version = int(v[0]) if v else 0
-            file_stem, folder, stem = path.stem, 'Library', 'studio/'+rel
+            file_stem, folder, stem = path.stem, 'Library', 'studio/'+logical(rel)
         writer = {'cg': 'Misc', 'que': 'Cue', 'unk': 'Unknown'}.get(f['writer'].lower(), f['writer'] or 'Unknown')
         title_match = re.match(r'\s*# (.+)\n', raw)
         title = display_title(title_match[1]) if title_match and m else (slug.replace('-', ' ').title() if m else f['title'])

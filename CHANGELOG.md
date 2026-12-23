@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23 | Board sync reads the archived Studio folders | Cold Read (agy gemini-4-neon-medium), checked by Switchboard (Claude Opus 5.6)
+
+- Studio moved `01 Songs` and the old `07 Batches` contents into `99 Archive/Old Working Folders`. `scripts/sync-studio-boards.py` and `lyrics/studio_import.py` now treat those paths as their old names, so ranking and lyric IDs do not change. New packets in `07 Batches/Writing` are still read.
+- Verified in throwaway clones against the real folders: all 304 published lyric IDs, including the 42 built from old folder paths, kept their song and exact lyrics. No lyric versions added by the board sync. Old and new layouts gave identical board files. Five new tests; the seven Python test files pass (one existing test skipped, private receipt absent).
+- Code only. No board data, page or offline cache changed. No live board sync was run.
+- Before the next board sync: it would remove 160 takes now trashed or deleted on Suno and add 156. Removal needs Scatta's OK and `--remove-unavailable`.
+
 ## 2026-12-21 05:48 EST | Switchboard (GPT-6.3-astra) + Cold Read (agy gemini-4-neon-medium) | Desk vocals
 
 Local only: desk/voices-1221 from 525b7d8. Added exactly 12 verified Never Enough and Mouth Open vocals, 6 matching lyric versions and two ordered sessions. 533 older take records kept. Updated cache and parity assertions. No ratings accessed. Both widths tested with synthetic owner: exact words/IDs, session selection and order, score and ink reload. Sync 13 passed; active parity passed. Legacy tracker harness timed out at owner-open also on base. Whole-inventory comparison requires private companion fixtures and removal approval, not used. Hold Pages release for explicit approval of these tracks and lyrics.
