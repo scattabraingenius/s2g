@@ -529,6 +529,173 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
     }
     ok("Cue, MisChief and Cold Read · writer refuse relabelled and unknown models from saves and imports; ordinary seats don't");
 
+    /* ---------- wrong clocks and offline devices ---------- */
+    const MIN = 60000, SKEWS = { correct: 0, fast: 5 * MIN, slow: -5 * MIN };
+    const setClock = (page, by) => page.evaluate(n => { const now = Date.now.bind(Date); Date.now = () => now() + n; }, by);
+    const statusOf = page => page.textContent("#sync-text");
+    async function setOnline(page, on) {
+      await page.evaluate(v => window.__fake.setOnline(v), on);
+      if (on) await synced(page);
+      else await waitFor(async () => !/Synced/.test(await statusOf(page)), 5000, "offline status");
+    }
+    /* An edit made offline must not be reported as synced. */
+    async function editOffline(page, id, model) {
+      await page.selectOption(`select.model-select[data-seat="${id}"]`, model);
+      await page.click(`#seat-${id} button[data-act="change-model"]`);
+      await shows(page, id, model);
+      assert.doesNotMatch(await statusOf(page), /Synced/, "an offline edit isn't reported as synced");
+    }
+    async function resetOffline(page) {
+      await page.click("#data-menu > summary");
+      await page.click("#reset-btn");
+      assert.doesNotMatch(await statusOf(page), /Synced/, "an offline reset isn't reported as synced");
+    }
+    const conflictText = async page => ((await page.locator("#kept-notice").isVisible()) ? page.textContent("#kept-notice") : "");
+    /* Every open device and one opened now show the same models, the same notice and a plain "Synced". */
+    async function agree(fb, devices, models, conflict, label) {
+      const fresh = await device(fb);
+      for (const [i, d] of [...devices, fresh].entries()) {
+        const who = `${label}: ${i === devices.length ? "fresh device" : `device ${i + 1}`}`;
+        for (const [id, model] of Object.entries(models)) await waitFor(async () => (await activeOf(d.page, id)) === model, 5000, `${who}: ${id} on ${model}`);
+        await waitFor(async () => (await statusOf(d.page)).trim() === "Synced", 5000, `${who}: nothing waiting`);
+        const text = await conflictText(d.page);
+        if (conflict) assert.match(text, new RegExp(`Changed on two devices before they synced: ${conflict}\\..*saved in your account`), who);
+        else assert.equal(text, "", `${who}: no notice`);
+      }
+      await fresh.close();
+    }
+    async function pair(skew, seatModels = {}) {
+      const fb = createBackend(), a = await device(fb), b = await device(fb);
+      await setClock(a.page, skew);
+      for (const [id, model] of Object.entries(seatModels)) { await changeModel(a.page, id, model); await shows(b.page, id, model); }
+      return { fb, a, b, end: async () => { await a.close(); await b.close(); } };
+    }
+
+    for (const [clock, skew] of Object.entries(SKEWS)) {
+      const SEEN = { ledger: "Sonnet 5.6" };
+      {
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        await changeModel(b.page, "jig", "Sonnet 5.6");
+        await shows(a.page, "jig", "Sonnet 5.6");
+        await setOnline(b.page, false);
+        await reset(a.page);
+        await setOnline(b.page, true);
+        await agree(fb, [a, b], { ledger: "Opus 5.6", jig: "Opus 5.6" }, "", `${clock}, edit before offline`);
+        await undo(a.page);
+        await agree(fb, [a, b], { ledger: "Sonnet 5.6", jig: "Sonnet 5.6" }, "", `${clock}, edit before offline, reset undone`);
+        await end();
+      }
+      {
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        await setOnline(b.page, false);
+        await reset(a.page);
+        await editOffline(b.page, "jig", "Sonnet 5.6");
+        await setOnline(b.page, true);
+        await agree(fb, [a, b], { ledger: "Opus 5.6", jig: "Sonnet 5.6" }, "", `${clock}, edit while offline`);
+        await undo(a.page);
+        await agree(fb, [a, b], { ledger: "Sonnet 5.6", jig: "Sonnet 5.6" }, "", `${clock}, edit while offline, reset undone`);
+        await end();
+      }
+      {
+        /* The offline edit is older than the reset, and to a seat the reset covered. */
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        await setOnline(b.page, false);
+        await editOffline(b.page, "ledger", "Gemini Neon");
+        await reset(a.page);
+        await setOnline(b.page, true);
+        await agree(fb, [a, b], { ledger: "Gemini Neon" }, "", `${clock}, offline edit before the reset`);
+        await reset(a.page);
+        await agree(fb, [a, b], { ledger: "Opus 5.6" }, "", `${clock}, second reset after seeing it`);
+        await undo(a.page);
+        await agree(fb, [a, b], { ledger: "Gemini Neon" }, "", `${clock}, second reset undone`);
+        await end();
+      }
+      {
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        await setOnline(b.page, false);
+        await reset(a.page);
+        await setOnline(b.page, true);
+        await shows(b.page, "ledger", "Opus 5.6");
+        await changeModel(b.page, "ledger", "Gemini Neon");
+        await agree(fb, [a, b], { ledger: "Gemini Neon" }, "", `${clock}, edit after reconnecting`);
+        await end();
+      }
+      {
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        await setOnline(b.page, false);
+        await resetOffline(b.page);
+        await reset(a.page);
+        await setOnline(b.page, true);
+        await agree(fb, [a, b], { ledger: "Opus 5.6" }, "", `${clock}, reset on both`);
+        await undo(a.page);
+        assert.match(await a.page.textContent("#toast"), /another reset still applies/);
+        await agree(fb, [a, b], { ledger: "Opus 5.6" }, "", `${clock}, one of two resets undone`);
+        await undo(b.page);
+        await agree(fb, [a, b], { ledger: "Sonnet 5.6" }, "", `${clock}, both resets undone`);
+        await end();
+      }
+      {
+        /* The second edit knows the first, so it wins whichever clock is wrong. */
+        const { fb, a, b, end } = await pair(skew);
+        await changeModel(a.page, "jig", "Sonnet 5.6");
+        await shows(b.page, "jig", "Sonnet 5.6");
+        await changeModel(b.page, "jig", "Gemini Neon");
+        await agree(fb, [a, b], { jig: "Gemini Neon" }, "", `${clock}, second edit by the other device`);
+        await changeModel(a.page, "jig", "Sonnet 5.6");
+        await agree(fb, [a, b], { jig: "Sonnet 5.6" }, "", `${clock}, third edit back`);
+        await undo(a.page);
+        await agree(fb, [a, b], { jig: "Gemini Neon" }, "", `${clock}, third edit undone`);
+        await end();
+      }
+      for (const firstBack of ["a", "b"]) {
+        const { fb, a, b, end } = await pair(skew), label = `${clock}, concurrent, ${firstBack} back first`;
+        await setOnline(a.page, false);
+        await setOnline(b.page, false);
+        await editOffline(a.page, "jig", "Sonnet 5.6");
+        await editOffline(b.page, "jig", "Gemini Neon");
+        const [first, second] = firstBack === "a" ? [a, b] : [b, a];
+        await setOnline(first.page, true);
+        await setOnline(second.page, true);
+        const [win, lose] = skew > 0 ? ["Sonnet 5.6", "Gemini Neon"] : ["Gemini Neon", "Sonnet 5.6"];
+        await agree(fb, [a, b], { jig: win }, "Jig", label);
+        assert.deepEqual(board(fb).conflicts.map(c => c.values.activeModel), [lose], label);
+        if (firstBack === "a") {
+          /* Undoing the winner brings back the other one. */
+          const winner = skew > 0 ? a : b;
+          await undo(winner.page);
+          assert.match(await winner.page.textContent("#toast"), /also changed elsewhere/);
+          await agree(fb, [a, b], { jig: lose }, "", `${label}, winner undone`);
+        } else {
+          await a.page.click('[data-kept-act="view"]');
+          await a.page.locator(".kept-item", { hasText: "Jig" }).locator('[data-kept-act="reapply"]').click();
+          await synced(a.page);
+          await agree(fb, [a, b], { jig: lose }, "", `${label}, other edit reapplied`);
+        }
+        await end();
+      }
+      {
+        /* The deployed version is open throughout: it imports, resets and undoes. */
+        const { fb, a, b, end } = await pair(skew, SEEN);
+        const o = await device(fb, { old: true });
+        await setOnline(b.page, false);
+        await reset(a.page);
+        await editOffline(b.page, "jig", "Sonnet 5.6");
+        await saveOld(o.page, [CUSTOMS_OLD]);
+        await reset(o.page);
+        await undo(o.page);
+        await setOnline(b.page, true);
+        await reset(o.page);
+        for (const d of [a, b]) { await shows(d.page, "jig", "Sonnet 5.6"); await shows(d.page, "ledger", "Opus 5.6"); }
+        const fresh = await device(fb);
+        await shows(fresh.page, "jig", "Sonnet 5.6");
+        await shows(fresh.page, "ledger", "Opus 5.6");
+        assert.equal(kept(fb, "customs").length, 1, "the older version's own edit is kept for review");
+        for (const d of [fresh, o]) await d.close();
+        await end();
+      }
+      ok(`Resetting device's clock ${clock}: resets, undos, offline and concurrent edits end the same on both devices and a fresh one`);
+    }
+
     console.log(`\nPASS: ${pass}/${pass} roster upgrade checks`);
   } finally {
     await browser.close();

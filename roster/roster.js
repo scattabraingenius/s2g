@@ -136,8 +136,7 @@
   function addRecords(recs) {
     if (!recs.length) return [];
     const now = records();
-    const seq = M.nextSeq(now, Date.now());
-    store.commitList(store.items().concat(modelCopies(recs, now).concat(recs).map(r => ({ ...r, seq }))));
+    store.commitList(store.items().concat(M.stampRecords(modelCopies(recs, now).concat(recs), now, Date.now())));
     return recs.map(r => r.id);
   }
   /* A custom model that only an older version's record holds would go with that version's Reset, so an edit that
@@ -175,22 +174,23 @@
     store.commitList(store.items().filter(it => !ids.has(it.id)).concat(copies));
   }
   /* Whether the account has every copy: only once the server confirmed it, never from the local save alone. */
-  function keptSavedText(ids) {
+  function keptSavedText(ids, what) {
     const waiting = ids.filter(id => store.isPending(id)).length;
-    if (!waiting) return "The earlier settings are saved in your account.";
+    if (!waiting) return `${what} are saved in your account.`;
     const st = store.status();
     const where = st.storageFailed ? "They are only in this open page, so keep it open or use Download." : "They are on this device for now.";
     return st.cloud === "error"
-      ? `The earlier settings could not be saved to your account. ${where}`
-      : `The earlier settings are not saved in your account yet. ${where}`;
+      ? `${what} could not be saved to your account. ${where}`
+      : `${what} are not saved in your account yet. ${where}`;
   }
 
+  /* Edits set aside by a new baseline, and edits that lost to one made at the same time on another device. */
   function keptEntries(state) {
-    return state.kept.map(k => {
+    return state.kept.concat(state.conflicts).map(k => {
       const seat = state.seats.find(s => s.id === k.seatId) || null;
       const plan = M.reapplyPlan(seat, k.values, state.models);
-      return { ...k, seat, name: seat ? seat.name : k.seatId, plan, differs: !seat || plan.changes.length > 0 };
-    });
+      return { ...k, seat, name: seat ? seat.name : k.seatId, plan, conflict: k.values.baseline === M.MODEL_BASELINE, differs: !seat || plan.changes.length > 0 };
+    }).filter(k => k.differs || !k.conflict);
   }
 
   function renderKept(state) {
@@ -202,7 +202,12 @@
     const show = all.length > 0 && (keptOpen || differing.some(k => !keptSeen.has(k.id)));
     box.hidden = !show;
     if (!show) { box.innerHTML = ""; return; }
-    const names = [...new Set(differing.map(k => k.name))];
+    const namesOf = list => [...new Set(list.map(k => k.name))].join(", ");
+    const old = all.filter(k => !k.conflict), both = all.filter(k => k.conflict);
+    const names = namesOf(old.filter(k => k.differs)), text = [];
+    if (names) text.push(`The Dec 23 baseline replaced settings saved before it for ${names}. ${keptSavedText(old.map(k => k.id), "The earlier settings")}`);
+    else if (old.length) text.push("Settings saved before the Dec 23 baseline match the roster now.");
+    if (both.length) text.push(`Changed on two devices before they synced: ${namesOf(both)}. The roster uses one change and lists the other here. ${keptSavedText(both.map(k => k.id), "The listed changes")}`);
     const rows = all.map(k => {
       const can = Object.keys(k.plan.patch).length > 0;
       const list = !k.seat ? `<li>This seat is no longer on the roster.</li>`
@@ -216,10 +221,8 @@
       </li>`;
     }).join("");
     box.innerHTML = `<div class="kept-top">
-        <div class="kept-text"><h2>Earlier edits were set aside</h2>
-          <p>${names.length
-            ? `The Dec 23 baseline replaced settings saved before it for ${esc(names.join(", "))}. ${esc(keptSavedText(all.map(k => k.id)))}`
-            : "Settings saved before the Dec 23 baseline match the roster now."}</p></div>
+        <div class="kept-text"><h2>${old.length ? "Earlier edits were set aside" : "Two devices changed the same seat"}</h2>
+          <p>${esc(text.join(" "))}</p></div>
         <div class="kept-btns">
           <button type="button" class="btn sm" data-kept-act="view" aria-expanded="${keptOpen}">${keptOpen ? "Hide edits" : "View edits"}</button>
           <button type="button" class="btn sm" data-kept-act="download">Download</button>
@@ -282,7 +285,7 @@
       format: "s2g-roster-earlier-edits-v1",
       exportedAt: now,
       currentBaseline: M.MODEL_BASELINE,
-      edits: M.exportKept(stateNow().kept)
+      edits: M.exportKept(keptEntries(stateNow()))
     }, file);
     showToast(`Downloaded ${file}`);
   }
@@ -323,7 +326,8 @@
     showToast(`Switched ${seat.name} to ${nextModel}`, () => {
       undoRecords(added);
       const back = stateNow().seats.find(s => s.id === seat.id);
-      showToast(`Reverted ${seat.name} back to ${back.activeModel}`);
+      showToast(back.activeModel === seat.activeModel ? `Reverted ${seat.name} back to ${back.activeModel}`
+        : `Undone, but ${seat.name} was also changed elsewhere and is on ${back.activeModel}`);
     });
   }
 
@@ -333,7 +337,9 @@
     const label = nextDash ? `Added ${seat.name} to Dashboard` : `Removed ${seat.name} from Dashboard`;
     showToast(label, () => {
       undoRecords(added);
-      showToast(`Restored ${seat.name} Dashboard setting`);
+      const back = stateNow().seats.find(s => s.id === seat.id);
+      showToast(!!back.onDash === !!seat.onDash ? `Restored ${seat.name} Dashboard setting`
+        : `Undone, but ${seat.name}'s Dashboard setting was also changed elsewhere`);
     });
   }
 
@@ -1039,7 +1045,7 @@
       else {
         keptOpen = keptAct === "view" ? !keptOpen : false;
         if (keptAct === "dismiss") {
-          keptSeen = new Set(stateNow().kept.map(k => k.id));
+          keptSeen = new Set(keptEntries(stateNow()).map(k => k.id));
           try { localStorage.setItem(KEPT_SEEN_KEY, JSON.stringify([...keptSeen])); } catch {}
           showToast("Earlier edits stay under Data → Earlier edits.");
         }
@@ -1269,13 +1275,13 @@
       showToast("Already at Dec 23 defaults.");
       return;
     }
-    const added = addRecords([{ id: `reset:${token()}`, at: Date.now(), covers: M.resetCovers(records()) }]);
+    const added = addRecords(M.resetCovers(records()).map(covers => ({ id: `reset:${token()}`, at: Date.now(), covers })));
     drafts.clear();
     pendingConfirm.clear();
     editingModelId = null;
     showToast("Reset to Dec 23, 2026 defaults", () => {
       undoRecords(added);
-      showToast("Restored previous roster settings");
+      showToast(M.stillReset(records(), added) ? "Undone, but another reset still applies" : "Restored previous roster settings");
     });
   });
 

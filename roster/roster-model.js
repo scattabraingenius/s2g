@@ -112,6 +112,11 @@
     { id: "openrouter-auto", name: "OpenRouter Auto", shortName: "OpenRouter Auto", mind: "Custom", where: "OpenRouter", level: null, score: null, note: "Not ranked: OpenRouter picks a different model per request." }
   ];
 
+  /* Text fields of a seat, all listed here. The first set identifies a seat: scripts/sync-roster.py matches each of
+     them against the pinned writers, and stops if a writer has a text field that is in neither set. */
+  const IDENTITY_FIELDS = ["id", "name", "aka", "initials", "hermesId", "formerly", "credit"];
+  const DESCRIPTIVE_FIELDS = ["logo", "activeModel", "room", "role", "job", "status", "notes", "runBy"];
+
   const DEFAULT_SEATS = [
     {
       id: "scatta", num: 1, name: "ScattaBrain Genius", aka: "Scatta",
@@ -514,11 +519,16 @@
        model-edit:<token>               one catalog model as saved (or removed / cleared), by modelId
        change:<token>                   one Change Log line
        undo:<record id>                 that one record no longer counts
-       reset:<token>                    nothing with a lower seq counts
+       reset:<token>                    the records it lists in `covers` no longer count
      Reason: a page still running an older version shares this list. Its Reset marks every record deleted and its
      Undo writes back the values it last saw. A delete mark on the records above is therefore ignored (see
      boardRecords), and as their values never change there is nothing stale to write back.
-     `seq` orders them: the time, but always past every record the writer had seen.
+     No clock decides whether a record counts. A reset lists exactly what its device had seen: ids, content hashes
+     for older-format records, and earlier resets (meaning all they cover). Anything else survives it.
+     `seq` orders edits: the time, but always past every record the writer had seen, so a wrong clock can't put an
+     edit behind one its author knew about. `after` lists the seat's latest edits the writer had seen. Two edits
+     where neither had seen the other are concurrent: the higher seq (then id) wins on every device and the other
+     one is listed under conflicts (see concurrentEdits).
      Older versions use seat:<seat>, model:<id> and log:<id>. They are read here, never written. */
   const APPEND_ONLY = /^(?:edit:[^:]+:[^:]+:.|model-edit:.|change:.|undo:.|reset:.)/;
   const isAppendOnly = id => APPEND_ONLY.test(id);
@@ -541,30 +551,119 @@
   /* Records still in force after undo and reset, oldest first. */
   function inForce(records) {
     const list = (Array.isArray(records) ? records : []).filter(r => r && typeof r.id === "string");
-    const undone = new Set(list.filter(r => r.id.startsWith("undo:")).map(r => r.id.slice(5)));
-    let resetAt = 0;
-    const covered = new Set();
-    for (const r of list) {
-      if (!r.id.startsWith("reset:") || undone.has(r.id)) continue;
-      resetAt = Math.max(resetAt, seqOf(r));
-      try { for (const h of JSON.parse(r.covers)) covered.add(h); } catch {}
-    }
-    return list.filter(r => !/^(?:undo|reset|kept):/.test(r.id) && !undone.has(r.id) && !(resetAt && seqOf(r) <= resetAt)
-      && !(covered.size && !isAppendOnly(r.id) && covered.has(contentHash(r)))).sort(bySeq);
+    const undone = undoneIds(list);
+    const covered = coveredBy(list, activeResets(list, undone));
+    return list.filter(r => !/^(?:undo|reset|kept):/.test(r.id) && !undone.has(r.id)
+      && !(covered.size && covered.has(coverKey(r)))).sort(bySeq);
   }
-  /* What a reset covers besides its seq: the older-format records there now, by content. An older version's Reset
-     and Undo re-dates those without changing them, which must not bring them back here. */
+  const undoneIds = list => new Set(list.filter(r => r.id.startsWith("undo:")).map(r => r.id.slice(5)));
+  const activeResets = (list, undone) => list.filter(r => r.id.startsWith("reset:") && !undone.has(r.id)).map(r => r.id);
+  /* Older-format records are covered by content. An older version's Reset and Undo re-dates those without changing
+     them, which must not bring them back here. */
   const contentHash = rec => hash64(JSON.stringify(Object.keys(rec).filter(k => k !== "updated").sort().map(k => [k, rec[k]])));
-  const resetCovers = records => JSON.stringify(records.filter(r => !isAppendOnly(r.id) && !r.id.startsWith("kept:")).map(contentHash));
+  const coverKey = rec => (isAppendOnly(rec.id) ? rec.id : contentHash(rec));
+  function idList(text) {
+    try { const v = JSON.parse(text); return Array.isArray(v) ? v : null; } catch { return null; }
+  }
+  /* Everything these resets cover, following the earlier resets they list. */
+  function coveredBy(list, resetIds) {
+    const resets = new Map(list.filter(r => r.id.startsWith("reset:")).map(r => [r.id, r]));
+    const out = new Set(), todo = [...resetIds], done = new Set();
+    while (todo.length) {
+      const id = todo.pop(), rec = resets.get(id);
+      if (!rec || done.has(id)) continue;
+      done.add(id);
+      for (const key of idList(rec.covers) || []) {
+        if (resets.has(key)) todo.push(key);
+        else out.add(key);
+      }
+    }
+    return out;
+  }
+  /* The `covers` values for a reset of what is in `records`: one per reset record, because a saved value has a size
+     limit and one over it is dropped. */
+  function resetCovers(records) {
+    const lists = [[]];
+    let size = 0;
+    for (const key of activeResets(records, undoneIds(records)).concat(inForce(records).map(coverKey))) {
+      if (size + key.length + 6 > 50000) { lists.push([]); size = 0; }
+      lists[lists.length - 1].push(key);
+      size += key.length + 6;
+    }
+    return lists.map(l => JSON.stringify(l));
+  }
+  /* True when something these undone resets cleared is still cleared by another reset. */
+  function stillReset(records, resetIds) {
+    const others = coveredBy(records, activeResets(records, undoneIds(records)));
+    return [...coveredBy(records, resetIds)].some(key => others.has(key));
+  }
+
+  /* Each seat's edits, oldest first, with the edits their writer had seen. One without a usable `after` is taken to
+     follow the edit before it. */
+  function editTree(records) {
+    const groups = new Map();
+    for (const rec of (records || []).filter(r => r.id.startsWith("edit:") && isAppendOnly(r.id)).sort(bySeq)) {
+      const key = editGroup(rec.id);
+      if (!groups.has(key)) groups.set(key, []);
+      const list = groups.get(key), prev = list[list.length - 1];
+      list.push({ rec, after: idList(rec.after) || (prev ? [prev.rec.id] : []) });
+    }
+    return groups;
+  }
+  const editGroup = id => id.split(":").slice(0, 3).join(":");
+  function latestEdits(tree, key) {
+    const list = tree.get(key) || [], seen = new Set(list.flatMap(e => e.after));
+    return list.filter(e => !seen.has(e.rec.id)).map(e => e.rec.id);
+  }
+  /* New records as saved: numbered past everything in `records`, and each seat edit naming the edits it follows. */
+  function stampRecords(recs, records, now) {
+    const seq = nextSeq(records, now), tree = editTree(records), latest = new Map();
+    return recs.map((r, i) => {
+      const out = { ...r, seq: seq + i };
+      if (r.id.startsWith("edit:")) {
+        const key = editGroup(r.id);
+        out.after = JSON.stringify(latest.get(key) || latestEdits(tree, key));
+        latest.set(key, [r.id]);
+      }
+      return out;
+    });
+  }
+  /* Values that lost to a concurrent edit: in force, not replaced by an edit whose writer had seen them, and not
+     what the seat uses. The same on every device, as it depends only on the records. */
+  const EDIT_FIELDS = ["activeModel", "level", "minds", "status", "onDash"];
+  function concurrentEdits(records, items) {
+    const active = new Set(items.map(r => r.id)), out = [];
+    for (const [key, list] of editTree(records)) {
+      if (!key.startsWith(`edit:${MODEL_BASELINE}:`)) continue;
+      const winner = {}, replaced = new Map();
+      for (const { rec, after } of list.slice().reverse()) {
+        const gone = replaced.get(rec.id) || new Set(), lost = {};
+        const fields = active.has(rec.id) ? EDIT_FIELDS.filter(f => rec[f] !== undefined) : [];
+        for (const f of fields) {
+          if (!(f in winner)) winner[f] = rec[f];
+          else if (!gone.has(f) && String(rec[f]) !== String(winner[f])) lost[f] = rec[f];
+        }
+        if (Object.keys(lost).length) {
+          out.push({ id: rec.id, seatId: seatIdOf(rec.id), savedAt: Number(rec.changedAt) || 0, values: { baseline: MODEL_BASELINE, ...lost } });
+        }
+        for (const id of after) {
+          if (!replaced.has(id)) replaced.set(id, new Set());
+          for (const f of [...gone, ...fields]) replaced.get(id).add(f);
+        }
+      }
+    }
+    return out.sort((a, b) => b.savedAt - a.savedAt || (a.id < b.id ? -1 : 1));
+  }
   /* One record per baseline and seat: that seat's edits laid over each other in order. */
   function foldSeats(records) {
     const out = [], folded = new Map();
     for (const rec of records) {
       if (!seatIdOf(rec.id)) continue;
       if (!isAppendOnly(rec.id)) { out.push(rec); continue; }
-      const id = rec.id.split(":").slice(0, 3).join(":");
+      const id = editGroup(rec.id);
       const fields = { ...rec };
       delete fields.seq;
+      delete fields.after;
       delete fields.updated;
       folded.set(id, { ...folded.get(id), ...fields, id });
     }
@@ -650,8 +749,9 @@
   function keptFromBackup(data, records) {
     const kept = keptCollector(records);
     const time = v => (v ? Date.parse(v) || 0 : 0);
+    const listed = new Set(mergeState(records).conflicts.map(c => c.id));
     for (const e of Array.isArray(data.earlierEdits) ? data.earlierEdits : []) {
-      if (!e || !/^[a-z0-9-]{1,60}$/i.test(e.seatId) || !e.values || typeof e.values !== "object" || Array.isArray(e.values)) continue;
+      if (!e || listed.has(e.id) || !/^[a-z0-9-]{1,60}$/i.test(e.seatId) || !e.values || typeof e.values !== "object" || Array.isArray(e.values)) continue;
       const values = Object.fromEntries(Object.entries(e.values).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)));
       const entry = keptRecord(e.seatId, values, time(e.savedAt));
       if (Object.keys(values).length && entry.record.length <= 5000) kept.add(entry);
@@ -864,7 +964,9 @@
     logs.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
     if (logs.length && logs[0].at > lastChangedAt) lastChangedAt = logs[0].at;
 
-    return { seats, models, logs, lastChangedAt, ignoredModels: [...new Set(ignoredModels)], kept: listKept(records), hasEdits: items.length > 0 };
+    const all = (Array.isArray(records) ? records : []).filter(r => r && typeof r.id === "string");
+    return { seats, models, logs, lastChangedAt, ignoredModels: [...new Set(ignoredModels)], kept: listKept(records),
+      conflicts: concurrentEdits(all, items), hasEdits: items.length > 0 };
   }
 
   function selectOnDash(seats) {
@@ -940,7 +1042,7 @@
         at: l.at ? new Date(l.at).toISOString() : null
       })),
       /* Set aside, not in use: Import puts these back under Earlier edits. */
-      earlierEdits: exportKept(s.kept)
+      earlierEdits: exportKept((s.kept || []).concat(s.conflicts || []))
     };
   }
   const exportKept = kept => (kept || []).map(k => ({
@@ -985,6 +1087,8 @@
     ROOMS,
     MODEL_LEVEL_SUMMARY,
     MODEL_CATALOG,
+    IDENTITY_FIELDS,
+    DESCRIPTIVE_FIELDS,
     DEFAULT_SEATS,
     BASELINE_HISTORY,
     OPEN_ITEMS,
@@ -995,7 +1099,9 @@
     seatRecordId,
     boardRecords,
     nextSeq,
+    stampRecords,
     resetCovers,
+    stillReset,
     keepStale,
     keptFromBackup,
     listKept,

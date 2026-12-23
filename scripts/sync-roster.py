@@ -64,51 +64,106 @@ def board_rules():
     """The board's own rules from roster/roster-model.js: built-in models with their Minds, and the pinned writers.
     Nothing in an imported file can change them. Stops if they can't be read in full."""
     text = (ROOT / "roster" / "roster-model.js").read_text(encoding="utf-8")
-    catalog = text.split("const MODEL_CATALOG = [", 1)[1].split("\n  ];", 1)[0]
-    models = {}
-    for mid, name, short, mind in re.findall(r'id: "([^"]+)", name: "([^"]+)", shortName: "([^"]+)", mind: "([^"]+)"', catalog):
-        for spelling in (mid, name, short):
-            models[name_key(spelling)] = (name, mind)
-    for alias, name in SHORT_ALIASES.items():
-        if name_key(name) in models:
-            models[name_key(alias)] = models[name_key(name)]
+    try:
+        models = {}
+        for m in js_array(text, "MODEL_CATALOG"):
+            for spelling in (m["id"], m["name"], m["shortName"]):
+                models[name_key(spelling)] = (m["name"], m["mind"])
+        for alias, name in SHORT_ALIASES.items():
+            if name_key(name) in models:
+                models[name_key(alias)] = models[name_key(name)]
 
-    seats = text.split("const DEFAULT_SEATS = [", 1)[1].split("\n  ];", 1)[0]
-    writers = {}
-    for block in re.split(r"\n    \{\n", seats):
-        if "writerGuard: true" not in block:
-            continue
-        head = re.search(r'id: "([^"]+)", num: \d+, name: "([^"]+)", aka: "([^"]+)"', block)
-        minds = re.search(r'minds: \["([^"]+)"\]', block)
-        if head and minds:
-            writers[head.group(1)] = {"name": head.group(2), "mind": minds.group(1), "keys": {name_key(v) for v in head.groups()}}
-    if not models or not writers or len(writers) != seats.count("writerGuard: true"):
-        raise ValueError("Could not read the writer pins from roster/roster-model.js. Nothing was imported.")
-    return models, writers
-
-
-def writers_named(seat):
-    """Ids of the writers a seat claims to be, by id, name, aka or Hermes id, in any spelling."""
-    claims = {name_key(seat.get(k)) for k in ("id", "name", "aka", "hermesId")} - {""}
-    return [wid for wid, w in board_rules()[1].items() if claims & w["keys"]]
+        fields = js_array(text, "IDENTITY_FIELDS")
+        known = {*fields, *js_array(text, "DESCRIPTIVE_FIELDS")}
+        writers = {}
+        for s in js_array(text, "DEFAULT_SEATS"):
+            if not s.get("writerGuard"):
+                continue
+            unlisted = [k for k, v in s.items() if isinstance(v, str) and k not in known]
+            if unlisted or len(s["minds"]) != 1:
+                raise ValueError(f"{s['id']}: {unlisted or s['minds']}")
+            keys = set().union(*(identity_keys(s.get(f)) for f in fields))
+            writers[s["id"]] = {"mind": s["minds"][0], "keys": keys, "role": name_key(s["role"])}
+        if not models or not fields or not writers:
+            raise ValueError("nothing found")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+        raise ValueError(f"Could not read the writer pins from roster/roster-model.js ({e}). Nothing was imported.") from e
+    return models, writers, fields
 
 
-def check_writer(seat):
+def js_array(text, name):
+    """A constant array of plain data in roster-model.js. Anything that isn't plain data is an error."""
+    body = text.split(f"const {name} = [", 1)[1]
+    body = "[" + re.split(r"\n  \];|(?<=[\"\]])\];", body, maxsplit=1)[0] + "]"
+    out = []
+    for string, comment, key, other in re.findall(r'("(?:[^"\\]|\\.)*")|(/\*.*?\*/|//[^\n]*)|(\w+)(?=\s*:)|(.)', body, re.S):
+        out.append(string or (f'"{key}"' if key else "" if comment else other))
+    return json.loads(re.sub(r",(\s*[\]}])", r"\1", "".join(out)))
+
+
+def identity_keys(value):
+    """A value's key, plus one for each name in a list like "Rivet / Coder". A value all in brackets, like
+    "(role card)", describes a kind of seat, not one seat, so it has none."""
+    if re.fullmatch(r"\(.*\)", str(value or "").strip()):
+        return set()
+    return {name_key(v) for v in (value, *re.split(r"\s/\s", str(value or "")))} - {""}
+
+
+def identity_claims(seat, extra=None):
+    """Every identity field the file gives for a seat, however the column or key is spelled: {field: keys}."""
+    by_key = {name_key(f): f for f in board_rules()[2]}
+    claims = {}
+    for source in (seat, extra or {}):
+        for k, v in source.items():
+            if name_key(k) in by_key and identity_keys(v):
+                claims.setdefault(by_key[name_key(k)], set()).update(identity_keys(v))
+    return claims
+
+
+def writers_named(claims):
+    """Ids of the writers named by any identifier. Any field may name one, so swapped columns still match."""
+    named = set().union(*claims.values()) if claims else set()
+    return [wid for wid, w in board_rules()[1].items() if named & w["keys"]]
+
+
+def refuse_writer(seat, pins, reason):
+    asked = seat["invalidAssignment"]["model"] if "invalidAssignment" in seat else seat.get("activeModel")
+    seat.update(minds=pins, writerGuard=True, activeModel=None, activeModelMind=None, activeModelLevel=None,
+                invalidAssignment={"model": asked, "reason": reason})
+    label = seat.get("name") or seat.get("id")
+    pinned = f"pinned to Mind {' or '.join(pins)}, but " if pins else ""
+    return f"Mind mismatch: {label} (INVALID WRITER): {pinned}{reason}. Written with no active model{'' if pins else ' and kept off deck'}."
+
+
+def check_writer(seat, claims):
     """Hold a writer seat to its pin. A bad assignment is written with no active model, so nothing that reads the
-    output can take it for a valid one. Returns warnings, or None when the seat is not a writer."""
-    ids = writers_named(seat)
+    output can take it for a valid one. claims: from identity_claims.
+    Returns warnings, or None when the seat is not a writer."""
+    models, writers, _ = board_rules()
+    ids = writers_named(claims)
+    role = name_key(seat.get("role"))
     if not ids:
-        return None
-    models, writers = board_rules()
+        says = "writer" in role or any("writer" in k for keys in claims.values() for k in keys)
+        if not says and seat.get("writerGuard") not in (True, "true"):
+            return None
+        seat.pop("invalidAssignment", None)
+        seat["onDash"] = False
+        return [refuse_writer(seat, [], "it says it is a writer but matches no writer on the board")]
+    ids += [wid for wid, w in writers.items() if role and role == w["role"] and wid not in ids]
     label = seat.get("name") or seat.get("id")
     asked = seat.get("activeModel") if isinstance(seat.get("activeModel"), str) else ""
     name, mind = models.get(name_key(asked), (asked.strip(), "Custom"))
     pins = sorted({writers[i]["mind"] for i in ids})
     listed = seat.get("minds") or []
+    seat.pop("invalidAssignment", None)  # Only this check decides that, not the file.
     seat.update(minds=pins, writerGuard=True)
     warnings = []
     if listed and listed != pins:
         warnings.append(f"Mind mismatch: {label} is pinned to Mind {' or '.join(pins)}; the file's allowed Minds {listed} were ignored.")
+    if len(ids) == 1:
+        odd = [f for f, keys in claims.items() if not keys & writers[ids[0]]["keys"]]
+        if odd:
+            warnings.append(f"Writer check: {label} was matched to {ids[0]} and is held to its pin, but its {', '.join(odd)} differs from the board.")
     if len(ids) == 1 and mind == pins[0]:
         seat.update(activeModel=name, activeModelMind=mind)
         return warnings
@@ -120,9 +175,45 @@ def check_writer(seat):
         reason = f"'{name}' is not a built-in model with that Mind"
     else:
         reason = f"'{name}' is Mind {mind}"
-    seat.update(activeModel=None, activeModelMind=None, activeModelLevel=None, invalidAssignment={"model": asked, "reason": reason})
-    warnings.append(f"Mind mismatch: {label} (INVALID WRITER): pinned to Mind {' or '.join(pins)}, but {reason}. Written with no active model.")
+    warnings.append(refuse_writer(seat, pins, reason))
     return warnings
+
+
+def shared_writers(rows, deck=()):
+    """Seats claiming a writer that another row also claims, as (seat, pins, reason) for refuse_writer. rows and
+    deck: (seat, claims) pairs. A deck row repeats its row in the full list, so it only conflicts when it differs."""
+    out = []
+    for wid, w in board_rules()[1].items():
+        mine, on_deck = ([(s, c) for s, c in group if wid in writers_named(c)] for group in (rows, deck))
+        differs = any(name_key(s.get("activeModel")) != name_key(d.get("activeModel")) or any(c[f] != e[f] for f in c.keys() & e.keys())
+                      for s, c in mine for d, e in on_deck)
+        if len(mine) > 1 or len(on_deck) > 1:
+            reason = f"{max(len(mine), len(on_deck))} seats claim to be {wid}"
+        elif differs:
+            reason = f"the deck list and the full list disagree about {wid}"
+        else:
+            continue
+        out += [(s, [w["mind"]], reason) for s, _ in mine + on_deck]
+    return out
+
+
+def matching_rows(seat, rows):
+    """The full-list rows a deck row repeats: same id, name or Hermes ID."""
+    own = identity_claims(seat)
+    return [(s, c) for s, c in rows if any(own.get(f, set()) & c.get(f, set()) for f in ("id", "name", "hermesId"))]
+
+
+def deck_claims(seat, rows):
+    """A deck row's identity, with what its full-list row says, so leaving a field out can't hide a writer."""
+    claims = {f: set(keys) for f, keys in identity_claims(seat).items()}
+    for _, c in matching_rows(seat, rows):
+        for f, keys in c.items():
+            claims.setdefault(f, set()).update(keys)
+    return claims
+
+
+def is_unknown_writer(seat):
+    return bool(seat.get("invalidAssignment")) and seat.get("writerGuard") is True and not seat.get("minds")
 
 
 def slugify(text):
@@ -208,8 +299,10 @@ def parse_ods(path):
                 if opts:
                     options_by_name[row[0].strip()] = opts
 
+    id_columns = {f: i for f in board_rules()[2] for i, h in enumerate(header) if name_key(h) == name_key(f)}
     seats = []
     warnings = []
+    claimed = []
     for row in read_ods_rows(roster_sheet):
         if len(row) < 4 or not row[i_num].strip().isdigit():
             continue
@@ -247,7 +340,9 @@ def parse_ods(path):
             "helper": helper,
             "hermesId": hid,
         }
-        writer_warnings = check_writer(seat)
+        claims = identity_claims(seat, {f: get(i) for f, i in id_columns.items()})
+        claimed.append((seat, claims))
+        writer_warnings = check_writer(seat, claims)
         if writer_warnings is not None:
             warnings.extend(writer_warnings)
         elif not fixed and minds and active and infer_mind(active) not in minds:
@@ -256,6 +351,7 @@ def parse_ods(path):
             )
         seats.append(seat)
 
+    warnings.extend(refuse_writer(*r) for r in shared_writers(claimed))
     on_deck = [s for s in seats if s["onDash"]]
     payload = {
         "format": "s2g-roster-on-deck-v1",
@@ -278,8 +374,12 @@ def parse_export(path):
     if any(not isinstance(s, dict) for s in data["allSeats"] + (given_deck or [])):
         raise ValueError("Export JSON has a seat that is not an object.")
     warnings = []
-    for s in data["allSeats"]:
-        writer_warnings = check_writer(s)
+    rows = [(s, identity_claims(s)) for s in data["allSeats"]]
+    deck = [(s, deck_claims(s, rows)) for s in given_deck or []]
+    # Compared as the file gives them, before the checks below change anything.
+    shared = shared_writers(rows, deck)
+    for s, claims in rows:
+        writer_warnings = check_writer(s, claims)
         if writer_warnings is not None:
             warnings.extend(writer_warnings)
             continue
@@ -292,11 +392,16 @@ def parse_export(path):
                 warnings.append(
                     f"Mind mismatch: {s.get('name')} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
                 )
+    for s, claims in deck:
+        warnings.extend(w for w in check_writer(s, claims) or [] if w not in warnings)
+    for refusal in shared:
+        warning = refuse_writer(*refusal)
+        if warning not in warnings:
+            warnings.append(warning)
     if given_deck is None:
         data["onDeck"] = [s for s in data["allSeats"] if s.get("onDash")]
     else:
-        for s in given_deck:
-            warnings.extend(w for w in check_writer(s) or [] if w not in warnings)
+        data["onDeck"] = [s for s in given_deck if not is_unknown_writer(s) and not any(is_unknown_writer(r) for r, _ in matching_rows(s, rows))]
     return data, warnings
 
 

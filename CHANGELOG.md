@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's round 3 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 765b9f9. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Importer identity:** a seat named Cold Read with Hermes ID `agy (sealed)` imported as an ordinary seat. `scripts/sync-roster.py` now reads each writer's identifiers from `IDENTITY_FIELDS` and the seats in `roster/roster-model.js`, with no list of its own, and stops if a writer has a text field not classified there. One matching identifier is enough to hold a seat to the pin. Seats matching two writers, two rows claiming one writer, and a deck list that disagrees with the full list are refused; a seat that says it is a writer but matches none is refused and kept off deck. The ordinary Cold Read seat (`agy`) imports as before.
+- **Reset:** it cleared everything before a time, so a fast clock hid another device's later offline edit. A reset now lists the records its device had seen and clears only those. Undoing one of two resets says when the other still applies.
+- **Two devices, one seat:** an edit made after seeing another always wins, whatever the clocks say. Edits made without seeing each other settle the same way on every device, and the other one is shown in a notice, under Data → Earlier edits, and in Export JSON, where it can be reapplied. Undo messages say when the seat was also changed elsewhere.
+- **Known:** if a reset clears a custom model while an offline device assigns it, the seat keeps the model's name but the model needs adding again. Two devices editing the same custom model's details: the later one wins with no notice. Records are never removed, so pages with thousands of edits open slowly (3.7 s at 3,000 in a simulated account). `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
 ## 2026-12-23 | Roster: fixes for Tripwire's round 2 findings | Jig (Claude Opus 5.6)
 
 Local only on `desk/dream-team-roster-1223`, on top of f9e3c1a. Not pushed or deployed. Tripwire re-review still to do.

@@ -225,6 +225,131 @@ class SyncRosterTests(unittest.TestCase):
                         build_ods_from_rows(ods, headers, [["4", name, aka, model, "5", mind, model, "Writer", "Writes", "Booth", "Core", "x"]])
                         self.assert_writer_refused(["--ods", str(ods)], Path(td) / "out", name, model, pin)
 
+    FIELDS = ["id", "name", "aka", "initials", "hermesId", "formerly", "credit"]
+    HEADERS = {"id": "Id", "name": "Name", "aka": "Aka", "initials": "Initials", "hermesId": "Hermes ID", "formerly": "Formerly", "credit": "Credit"}
+
+    def import_seats(self, kind, seats, deck=None):
+        """Import seats (dicts) as an export or a workbook. Returns (stderr, data)."""
+        with tempfile.TemporaryDirectory() as td:
+            src, out = Path(td) / f"in.{kind}", Path(td) / "out"
+            if kind == "json":
+                src.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": [{"onDash": True, **s} for s in seats],
+                                           **({} if deck is None else {"onDeck": deck})}), encoding="utf-8")
+            else:
+                extra = [f for f in self.FIELDS if f != "name"]
+                headers = ["#", "Name", *[self.HEADERS[f] for f in extra], "Active Model", "Level", "Mind", "Model Options", "Role", "Job", "Room", "Status"]
+                build_ods_from_rows(src, headers, [[str(i + 1), s.get("name", ""), *[s.get(f, "") for f in extra], s.get("activeModel", ""), "5",
+                                                    " ".join(s.get("minds", [])), "", s.get("role", ""), "", "Booth", "Core"] for i, s in enumerate(seats)])
+            res = self.run_cli("--from-export" if kind == "json" else "--ods", str(src), "--out-dir", str(out), "--write")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return res.stderr, json.loads((out / "on-deck.json").read_text(encoding="utf-8"))
+
+    def board_seats(self):
+        """The seats and identity fields as JavaScript reads them, to compare with what the importer reads."""
+        res = subprocess.run(["node", "-e", "const M=require(process.argv[1]);console.log(JSON.stringify([M.IDENTITY_FIELDS,M.DEFAULT_SEATS]))",
+                              str(ROOT / "roster" / "roster-model.js")], capture_output=True, text=True, check=True)
+        return json.loads(res.stdout)
+
+    def test_every_writer_is_found_by_every_identifier(self):
+        fields, seats = self.board_seats()
+        self.assertEqual(fields, self.FIELDS)
+        writers = [s for s in seats if s.get("writerGuard")]
+        self.assertEqual(len(writers), 3)
+        bad = {"A": "GPT Astra 6.3", "O": "Opus 5.6", "G": "Opus 5.6"}
+        tried = 0
+        for w in writers:
+            pin = w["minds"][0]
+            for f in fields:
+                if not w.get(f) or w[f] == "—":
+                    continue
+                for kind in ("json", "ods"):
+                    for model, valid in ((bad[pin], False), (w["activeModel"], True)):
+                        with self.subTest(writer=w["id"], field=f, kind=kind, model=model):
+                            tried += 1
+                            err, data = self.import_seats(kind, [{"name": "Someone", f: w[f], "activeModel": model, "minds": ["A", "O", "G"]}])
+                            [s] = data["allSeats"]
+                            self.assertEqual((s["minds"], s["writerGuard"], s["activeModel"]), ([pin], True, model if valid else None))
+                            self.assertEqual("INVALID WRITER" in err, not valid)
+                            if f != "name":
+                                self.assertIn(f"matched to {w['id']}", err)
+        self.assertGreaterEqual(tried, 3 * 4 * 4)
+
+    def test_sealed_hermes_id_under_the_challengers_name(self):
+        for kind in ("json", "ods"):
+            with self.subTest(kind=kind):
+                err, data = self.import_seats(kind, [{"name": "Cold Read", "role": "Writer", "hermesId": "agy (sealed)", "activeModel": "Opus 5.6", "minds": ["A"]}])
+                self.assertIn("Cold Read (INVALID WRITER): pinned to Mind G", err)
+                [s] = data["onDeck"]
+                self.assertEqual((s["activeModel"], s["minds"], s["writerGuard"]), (None, ["G"], True))
+
+    def test_ordinary_seats_import_as_themselves(self):
+        seats = [{"id": s["id"], "name": s["name"], "aka": s["aka"], "hermesId": s["hermesId"], "formerly": s["formerly"], "role": s["role"],
+                  "activeModel": s["activeModel"], "minds": s["minds"]} for s in self.board_seats()[1] if not s.get("writerGuard") and s["minds"] and s["id"] != "scatta"]
+        self.assertIn("agy", [s["hermesId"] for s in seats])
+        for kind in ("json", "ods"):
+            with self.subTest(kind=kind):
+                err, data = self.import_seats(kind, seats)
+                self.assertNotIn("Writer", err)
+                self.assertNotIn("WRITER", err)
+                self.assertEqual([s["name"] for s in data["allSeats"] if s.get("writerGuard") or not s["activeModel"]], [])
+
+    def test_unknown_conflicting_and_repeated_writers_are_refused(self):
+        cue = {"name": "Cue", "hermesId": "cue", "activeModel": "Opus 5.6", "minds": ["A"]}
+        for kind in ("json", "ods"):
+            with self.subTest(kind=kind, case="unknown"):
+                err, data = self.import_seats(kind, [{"name": "Quill", "role": "Ghost writer", "hermesId": "quill", "activeModel": "Opus 5.6", "minds": ["A"]}])
+                self.assertIn("Quill (INVALID WRITER): it says it is a writer but matches no writer on the board", err)
+                self.assertEqual((data["onDeck"], data["allSeats"][0]["activeModel"]), ([], None))
+            with self.subTest(kind=kind, case="two writers in one row"):
+                err, data = self.import_seats(kind, [{**cue, "hermesId": "mischief"}])
+                self.assertIn("matches more than one writer", err)
+                self.assertIsNone(data["onDeck"][0]["activeModel"])
+            with self.subTest(kind=kind, case="another writer's role"):
+                err, data = self.import_seats(kind, [{**cue, "role": "Blind writer · O"}])
+                self.assertIn("matches more than one writer", err)
+            with self.subTest(kind=kind, case="two rows, one writer"):
+                err, data = self.import_seats(kind, [cue, {"name": "Someone", "hermesId": "CUE", "activeModel": "Opus 5.6", "minds": ["A"]}])
+                self.assertIn("2 seats claim to be cue", err)
+                self.assertEqual([(s["activeModel"], s["writerGuard"]) for s in data["onDeck"]], [(None, True)] * 2)
+
+    def test_deck_list_cannot_hide_a_writer(self):
+        sealed = {"id": "x", "name": "Someone", "hermesId": "agy (sealed)", "activeModel": "Opus 5.6", "minds": ["A"]}
+        plain = {"id": "x", "name": "Someone", "activeModel": "Opus 5.6", "minds": ["A"], "onDash": True}
+        err, data = self.import_seats("json", [sealed], [plain])
+        self.assertEqual([(s["activeModel"], s["minds"], s["writerGuard"]) for s in data["onDeck"]], [(None, ["G"], True)])
+        _, data = self.import_seats("json", [{**plain, "role": "Writer"}], [plain])
+        self.assertEqual(data["onDeck"], [])
+        cue = {"id": "cue", "name": "Cue", "activeModel": "Opus 5.6", "minds": ["A"]}
+        err, data = self.import_seats("json", [cue], [{**cue, "activeModel": "Sonnet 5.6"}])
+        self.assertIn("the deck list and the full list disagree about cue", err)
+        self.assertIsNone(data["onDeck"][0]["activeModel"])
+        err, data = self.import_seats("json", [cue], [cue])
+        self.assertEqual((err, data["onDeck"][0]["activeModel"]), ("", "Opus 5.6"))
+
+    def test_a_new_writer_field_must_be_classified(self):
+        text = (ROOT / "roster" / "roster-model.js").read_text(encoding="utf-8")
+        old = 'hermesId: "agy (sealed)",'
+        self.assertEqual(text.count(old), 1)
+        with tempfile.TemporaryDirectory() as td:
+            for d in ("roster", "scripts"):
+                (Path(td) / d).mkdir()
+            script = Path(td) / "scripts" / "sync-roster.py"
+            script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+            export = Path(td) / "in.json"
+            export.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": [
+                {"id": "x", "name": "Someone", "badge": "G-7", "activeModel": "Opus 5.6", "minds": ["A"], "onDash": True}]}), encoding="utf-8")
+            model = Path(td) / "roster" / "roster-model.js"
+            run = lambda: subprocess.run([sys.executable, str(script), "--from-export", str(export)], capture_output=True, text=True)
+            text = text.replace(old, old + ' badge: "G-7",')
+            model.write_text(text, encoding="utf-8")
+            res = run()
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("badge", res.stderr)
+            model.write_text(text.replace('"formerly", "credit"]', '"formerly", "credit", "badge"]'), encoding="utf-8")
+            res = run()
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Someone (INVALID WRITER): pinned to Mind G", res.stderr)
+
     def test_valid_writers_pass_and_the_challenger_is_not_a_writer(self):
         with tempfile.TemporaryDirectory() as td:
             export, out_dir = Path(td) / "export.json", Path(td) / "out"

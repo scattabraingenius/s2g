@@ -273,11 +273,56 @@ test("Edits marked deleted by an older version still count; only this version's 
   assert.equal(jig([], [{ id: "seat:jig", onDash: false }, edit]), "Sonnet 5.6");
   assert.equal(jig([{ id: `undo:${id}`, seq: 6 }], [edit]), "Opus 5.6");
   assert.equal(jig([], [edit, { id: `undo:${id}`, seq: 6 }]), "Opus 5.6");
-  const reset = { id: "reset:r", seq: 6, covers: "[]" };
+  const [covers] = M.resetCovers([edit]);
+  const reset = { id: "reset:r", seq: 6, covers };
   assert.equal(jig([edit, reset], []), "Opus 5.6");
+  assert.equal(jig([edit, { ...reset, covers: "[]", seq: 9e15 }], []), "Sonnet 5.6", "a reset clears only what it lists, whatever its time");
   assert.equal(jig([edit, reset, { id: "undo:reset:r", seq: 7 }], []), "Sonnet 5.6");
   assert.equal(jig([edit, reset, { ...edit, id: `${M.seatRecordId("jig")}:b`, seq: 8 }], []), "Sonnet 5.6");
   assert.ok(M.nextSeq([{ ...edit, seq: 900, updated: 950 }], 10) > 950, "a slow clock still orders after what it saw");
+});
+
+const seatEdit = (token, fields, seen, now, seatId = "jig") =>
+  M.stampRecords([{ id: `${M.seatRecordId(seatId)}:${token}`, baseline: M.MODEL_BASELINE, changedAt: now, ...fields }], seen, now)[0];
+const resetOf = (token, seen, now) => M.stampRecords(M.resetCovers(seen).map((covers, i) => ({ id: `reset:${token}${i}`, covers })), seen, now);
+
+test("A reset covers what its device had seen, whatever the clocks say", () => {
+  const model = (records, id) => M.mergeState(records).seats.find(s => s.id === id).activeModel;
+  for (const clock of [1, 1000, 9e12]) {
+    const x = seatEdit("x", { activeModel: "Sonnet 5.6" }, [], 1000, "ledger");
+    const r1 = resetOf("a", [x], clock);
+    const unseen = seatEdit("y", { activeModel: "Sonnet 5.6" }, [x], 1001);
+    const all = [x, ...r1, unseen];
+    assert.deepEqual([model(all, "ledger"), model(all, "jig")], ["Opus 5.6", "Sonnet 5.6"]);
+    const r2 = resetOf("b", all, clock);
+    assert.deepEqual([model([...all, ...r2], "ledger"), model([...all, ...r2], "jig")], ["Opus 5.6", "Opus 5.6"]);
+    const undo1 = { id: "undo:reset:a0", seq: 1 }, undo2 = { id: "undo:reset:b0", seq: 1 };
+    assert.equal(model([...all, ...r2, undo1], "ledger"), "Opus 5.6", "the second reset covers the first");
+    assert.equal(M.stillReset([...all, ...r2, undo1], ["reset:a0"]), true);
+    assert.deepEqual([model([...all, ...r2, undo2], "ledger"), model([...all, ...r2, undo2], "jig")], ["Opus 5.6", "Sonnet 5.6"]);
+    assert.equal(M.stillReset([...all, undo1], ["reset:a0"]), false);
+  }
+});
+
+test("A large reset is split to stay under the saved value limit", () => {
+  const edits = Array.from({ length: 3000 }, (_, i) => ({ id: `${M.seatRecordId("jig")}:${i}`, baseline: M.MODEL_BASELINE, seq: i + 1, activeModel: "Sonnet 5.6" }));
+  const resets = resetOf("big", edits, 1);
+  assert.ok(resets.length > 1 && resets.every(r => r.covers.length <= 100000));
+  assert.equal(M.mergeState([...edits, ...resets]).hasEdits, false);
+});
+
+test("Concurrent edits: same winner in any order, the other stays listed until an edit that saw it", () => {
+  const base = seatEdit("0", { activeModel: "Sonnet 5.6" }, [], 100);
+  const a = seatEdit("a", { activeModel: "Gemini Neon" }, [base], 900), b = seatEdit("b", { activeModel: "GPT Astra 6.3" }, [base], 200);
+  const jig = list => { const s = M.mergeState(list); return [s.seats.find(x => x.id === "jig").activeModel, s.conflicts.map(c => c.values.activeModel)]; };
+  for (const list of [[base, a, b], [b, a, base], [a, base, b]]) assert.deepEqual(jig(list), ["Gemini Neon", ["GPT Astra 6.3"]]);
+  assert.deepEqual(jig([base, a, b, { id: `undo:${a.id}`, seq: 1 }]), ["GPT Astra 6.3", []]);
+  const after = seatEdit("c", { activeModel: "GPT Astra 6.3" }, [base, a, b], 1);
+  assert.deepEqual(jig([base, a, b, after]), ["GPT Astra 6.3", []], "a slow clock still wins over what it saw");
+  assert.deepEqual(jig([base, a, seatEdit("d", { onDash: false }, [base], 200)]), ["Gemini Neon", []], "different fields don't conflict");
+  const same = seatEdit("e", { activeModel: "GPT Astra 6.3" }, [base], 900);
+  assert.deepEqual(jig([base, a, same]), jig([same, a, base]), "equal times are settled by id");
+  assert.equal(M.buildOnDeckExport(M.mergeState([base, a, b])).earlierEdits.length, 1, "backups carry the other edit");
 });
 
 test("Edits to different fields combine, in seq order", () => {
