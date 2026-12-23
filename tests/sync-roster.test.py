@@ -161,6 +161,26 @@ class SyncRosterTests(unittest.TestCase):
             sb = next(s for s in data["allSeats"] if s["name"] == "Switchboard")
             self.assertEqual(sb["modelOptions"], ["GPT Astra 6.3", "Opus 5.5"])
 
+    def test_writer_mind_ignores_export_label_and_name_guess(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            export = tdp / "export.json"
+            out_dir = tdp / "out"
+            def seat(i, name, mind, model, label):
+                return {"id": i, "name": name, "room": "Booth", "level": 5, "minds": [mind], "activeModel": model, "activeModelMind": label, "onDash": True}
+            export.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": [
+                seat("cue", "Cue", "A", "DeepSeek V4.1 Flash", "A"),
+                seat("mischief", "MisChief", "O", "DeepSeek Sol", "O"),
+                seat("cold-read-writer", "Cold Read", "G", "Gemini Neon", "O"),
+            ]}), encoding="utf-8")
+            res = self.run_cli("--from-export", str(export), "--out-dir", str(out_dir), "--write")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Mind mismatch: Cue", res.stderr)
+            self.assertIn("Mind mismatch: MisChief", res.stderr)
+            self.assertNotIn("Mind mismatch: Cold Read", res.stderr)
+            data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
+            self.assertEqual([s["activeModelMind"] for s in data["onDeck"]], ["Custom", "Custom", "G"])
+
     def test_refuses_write_inside_repo(self):
         with tempfile.TemporaryDirectory() as td:
             export = Path(td) / "export.json"

@@ -12,7 +12,7 @@
   const BASELINE_NOTE = "Dream Team v02 baseline (Dec 23, 2026). Changes here don't change Hermes.";
   /* Each saved seat record is stamped with the baseline it was written against. Records from an older baseline
      (including On Dash toggles, which snapshot the model) don't override activeModel, so a live-config refresh
-     wins. Change this tag with each refresh. */
+     wins; they are set aside for the owner to review (see keepStale). Change this tag with each refresh. */
   const MODEL_BASELINE = "live-2026-12-23-dreamteam";
   const STATUSES = ["Core", "On call", "Hold", "Benched", "Active"];
   const MIND_ORDER = ["A", "O", "G", "Custom"];
@@ -355,17 +355,30 @@
 
   const slugify = s => String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const clone = v => JSON.parse(JSON.stringify(v));
+  const customModelId = name => `custom-${slugify(name) || "model"}`;
+
+  /* Letters and digits only, so case, spacing, punctuation and full-width variants of a name compare equal. */
+  const nameKey = v => {
+    const raw = String(v == null ? "" : v).normalize("NFKC").toLowerCase();
+    return raw.replace(/[^\p{L}\p{N}]+/gu, "") || raw.trim();
+  };
+
+  /* Built-in identity. A built-in model's id, name and Mind come from MODEL_CATALOG in this file and nowhere
+     else. Saved or imported catalog records can add models, but never replace, rename or relabel these. */
+  const BUILT_IN = new Map();
+  for (const m of MODEL_CATALOG) for (const k of [m.id, m.name, m.shortName]) BUILT_IN.set(nameKey(k), m);
+  for (const [alias, name] of Object.entries(SHORT_ALIASES)) BUILT_IN.set(nameKey(alias), BUILT_IN.get(nameKey(name)));
+  const builtInModel = nameOrId => BUILT_IN.get(nameKey(nameOrId)) || null;
 
   function canonicalModelName(name, catalog) {
     const raw = String(name || "").trim();
     if (!raw) return "";
+    const own = builtInModel(raw);
+    if (own) return own.name;
     const list = Array.isArray(catalog) && catalog.length ? catalog : MODEL_CATALOG;
     const low = raw.toLowerCase();
     const exact = list.find(m => m.name.toLowerCase() === low || (m.shortName && m.shortName.toLowerCase() === low));
-    if (exact) return exact.name;
-    const alias = SHORT_ALIASES[low];
-    if (alias) return alias;
-    return raw;
+    return exact ? exact.name : raw;
   }
 
   function inferMind(name) {
@@ -380,6 +393,8 @@
     const list = Array.isArray(catalog) && catalog.length ? catalog : MODEL_CATALOG;
     const canon = canonicalModelName(name, list);
     if (!canon) return null;
+    const own = builtInModel(canon);
+    if (own) return list.find(m => m.id === own.id && m.name === own.name && m.mind === own.mind) || clone(own);
     const found = list.find(m => m.name.toLowerCase() === canon.toLowerCase());
     if (found) return found;
     return {
@@ -414,7 +429,9 @@
     const optSet = new Set((seat.modelOptions || []).map(o => canonicalModelName(o, list).toLowerCase()));
     const seatLevel = Number.isFinite(seat.level) ? seat.level : null;
 
-    const matching = list.filter(m => allowedMinds.has(m.mind) && (!seat.writerGuard || seatAllowsModel(seat, m.name, list)));
+    const matching = seat.writerGuard
+      ? MODEL_CATALOG.filter(b => list.some(m => m.id === b.id) && seatAllowsModel(seat, b.name)).map(b => modelByName(b.name, list))
+      : list.filter(m => allowedMinds.has(m.mind));
     const primary = [];
     const stepDown = [];
 
@@ -443,13 +460,14 @@
     return !!(m && allowed.includes(m.mind));
   }
 
-  /* Writer seats also reject a model whose name belongs to another Mind, so relabelling a catalog entry
-     (e.g. a GPT model saved as Mind A) can't get around the pin. */
+  /* Writer seats fail closed: only a built-in model, whose Mind is fixed in this file, can satisfy the pin.
+     A custom, new or unknown model is refused whatever Mind it is labelled with, until it is added to
+     MODEL_CATALOG. Other seats may use custom models that fit their Minds. */
   function seatAllowsModel(seat, modelName, catalog) {
-    if (!seat || !modelFitsMinds(modelName, seat.minds, catalog)) return false;
-    if (!seat.writerGuard) return true;
-    const byName = inferMind(canonicalModelName(modelName, catalog));
-    return byName === "Custom" || seat.minds.includes(byName);
+    if (!seat) return false;
+    if (!seat.writerGuard) return modelFitsMinds(modelName, seat.minds, catalog);
+    const own = builtInModel(modelName);
+    return !!own && Array.isArray(seat.minds) && seat.minds.includes(own.mind);
   }
 
   function normalizeMinds(minds) {
@@ -467,11 +485,133 @@
     return out;
   }
 
+  function parseMinds(value) {
+    let v = value;
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch { v = v.split(",").map(x => x.trim()).filter(Boolean); }
+    }
+    const norm = normalizeMinds(v);
+    return norm && norm.length ? norm : null;
+  }
+
+  function parseBool(v) {
+    if (typeof v === "boolean") return v;
+    return v === "true" ? true : v === "false" ? false : null;
+  }
+
+  /* undefined = nothing usable saved, null = unranked. */
+  function parseLevel(v) {
+    if (v === undefined) return undefined;
+    if (v === null || v === "") return null;
+    const n = Number(v);
+    return n >= 1 && n <= 5 ? Math.round(n) : undefined;
+  }
+
+  /* Seat records. Each baseline writes its own ids, edit:<baseline>:<seat>, so no edit made here can overwrite
+     what an earlier version saved, on any device, online or not. seat:<seat> is the id older versions use (and
+     may still be writing); this version reads it and never writes it. */
+  const seatRecordId = seatId => `edit:${MODEL_BASELINE}:${seatId}`;
+  function seatIdOf(recordId) {
+    if (recordId.startsWith("seat:")) return recordId.slice(5);
+    if (recordId.startsWith("edit:")) return recordId.slice(recordId.lastIndexOf(":") + 1);
+    return "";
+  }
+
+  /* ---------- earlier edits, set aside ----------
+     Every distinct older-baseline seat record is also copied to kept:<seat>:<hash of its values>. The id comes
+     from the content, so repeating this, or doing it on two devices, gives the same record, and a later change
+     to the old record makes a new copy instead of replacing one. */
+  function hash64(text) {
+    let a = 2166136261, b = 5381;
+    for (const ch of text) {
+      const c = ch.codePointAt(0);
+      a = Math.imul(a ^ c, 16777619) >>> 0;
+      b = (Math.imul(b, 33) + c) >>> 0;
+    }
+    return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+  }
+  function keepStale(records, knownIds) {
+    const known = new Set(knownIds || []);
+    const out = [];
+    for (const rec of Array.isArray(records) ? records : []) {
+      if (!rec || typeof rec.id !== "string") continue;
+      const seatId = seatIdOf(rec.id);
+      if (!seatId || rec.baseline === MODEL_BASELINE) continue;
+      const values = {};
+      for (const k of Object.keys(rec).sort()) if (!["id", "updated", "changedAt"].includes(k)) values[k] = rec[k];
+      const id = `kept:${seatId}:${hash64(JSON.stringify(values))}`;
+      if (known.has(id)) continue;
+      known.add(id);
+      out.push({ id, seatId, savedAt: Number(rec.changedAt) || 0, record: JSON.stringify(values) });
+    }
+    return out;
+  }
+  function listKept(records) {
+    const out = [];
+    for (const rec of Array.isArray(records) ? records : []) {
+      if (!rec || typeof rec.id !== "string" || !rec.id.startsWith("kept:")) continue;
+      let values = null;
+      try { values = JSON.parse(rec.record); } catch {}
+      if (!values || typeof values !== "object" || Array.isArray(values)) continue;
+      out.push({ id: rec.id, seatId: String(rec.seatId || ""), savedAt: Number(rec.savedAt) || 0, values });
+    }
+    return out.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id));
+  }
+
+  /* What an earlier edit would change on the seat now, and which parts may come back. Hold and Benched seats
+     take nothing but "hide from dash"; no earlier edit can promote a seat or put an On call seat on deck. */
+  function reapplyPlan(seat, values, models) {
+    const v = values || {}, changes = [], patch = {};
+    if (!seat) return { changes, patch };
+    const base = DEFAULT_SEATS.find(s => s.id === seat.id) || seat;
+    const parked = [seat.status, base.status].find(s => s === "Hold" || s === "Benched");
+    const lock = parked ? (parked === "Hold" ? "seat is on Hold" : "seat is Benched") : "";
+    const add = (field, label, from, to, reason, value) => {
+      changes.push({ field, label, from, to, allowed: !reason, reason: reason || "" });
+      if (!reason) patch[field] = value;
+    };
+
+    if (!seat.fixed) {
+      const model = typeof v.activeModel === "string" ? canonicalModelName(v.activeModel, models) : "";
+      const minds = parseMinds(v.minds);
+      const modelDiffers = !!model && nameKey(model) !== nameKey(seat.activeModel);
+      const mindsDiffer = !!minds && minds.join() !== (seat.minds || []).join();
+      const inCatalog = (models || MODEL_CATALOG).some(m => m.name === model);
+      const modelBlock = allowed => lock || (!inCatalog ? "not in the model catalog"
+        : !seatAllowsModel({ minds: allowed, writerGuard: seat.writerGuard }, model, models) ? "Mind not allowed on this seat" : "");
+      let mindsBlock = "";
+      if (mindsDiffer) {
+        mindsBlock = seat.writerGuard ? "writer Mind is pinned" : lock;
+        const next = modelDiffers && !modelBlock(minds) ? model : seat.activeModel;
+        if (!mindsBlock && !modelFitsMinds(next, minds, models)) mindsBlock = "would rule out the current model";
+      }
+      if (modelDiffers) add("activeModel", "Model", seat.activeModel, model, modelBlock(mindsDiffer && !mindsBlock ? minds : seat.minds), model);
+      const level = parseLevel(v.level);
+      const lv = n => (n == null ? "unranked" : `L${n}`);
+      if (level !== undefined && level !== (seat.level ?? null)) add("level", "Level", lv(seat.level), lv(level), lock, level);
+      if (mindsDiffer) add("minds", "Minds", (seat.minds || []).join(" "), minds.join(" "), mindsBlock, JSON.stringify(minds));
+      /* "Active" is what older versions called every seat that wasn't benched. */
+      const status = typeof v.status === "string" ? v.status : "";
+      if (status && status !== seat.status && !(status === "Active" && !parked)) {
+        add("status", "Status", seat.status, status, lock || (status === "Benched" || status === "Hold" ? "" : "set this by hand in Edit rules"), status);
+      }
+    }
+    const dash = patch.status ? false : parseBool(v.onDash);
+    if (dash !== null && dash !== !!seat.onDash) {
+      const inService = ["Core", "Active", "Owner"].includes(seat.status) && !parked;
+      add("onDash", "On Dash", seat.onDash ? "on" : "off", dash ? "on" : "off", !dash || inService ? "" : lock || "On call seats stay off deck", dash);
+    }
+    return { changes, patch };
+  }
+
   function mergeState(records) {
     const items = Array.isArray(records) ? records : [];
-    const modelOverrides = [];
+    const customModels = [];
+    const ignoredModels = [];
+    const annotations = new Map();
     const deletedModelIds = new Set();
-    const seatOverrides = new Map();
+    const current = new Map();
+    const stale = new Map();
     const logs = [];
 
     for (const rec of items) {
@@ -484,25 +624,44 @@
         }
         const name = String(rec.name || "").trim();
         if (!name) continue;
-        const mind = Object.prototype.hasOwnProperty.call(MIND_META, rec.mind) ? rec.mind : inferMind(name);
         const lv = rec.level === null || rec.level === "" || rec.level === undefined ? null : Number(rec.level);
         const sc = rec.score === null || rec.score === "" || rec.score === undefined ? null : Number(rec.score);
-        if (typeof rec.replacesId === "string" && rec.replacesId.trim()) {
-          deletedModelIds.add(rec.replacesId.trim());
-        }
-        modelOverrides.push({
-          id: recId || slugify(name),
-          name,
-          shortName: String(rec.shortName || name).trim() || name,
-          mind,
+        const details = {
           where: String(rec.where || "Custom").trim() || "Custom",
           level: Number.isFinite(lv) && lv >= 1 && lv <= 5 ? Math.round(lv) : null,
           score: Number.isFinite(sc) && sc >= 0 && sc <= 100 ? Math.round(sc) : null,
           note: String(rec.note || "Added manually.").trim(),
           custom: true
+        };
+        const own = builtInModel(name);
+        if (own) {
+          /* Only an exact match may adjust a built-in's level, score, access or note. Anything else under a
+             built-in's name is an attempt to replace it and is ignored, so polluted saves heal on load. */
+          if (recId === own.id && name === own.name && (rec.mind == null || rec.mind === own.mind)) annotations.set(own.id, details);
+          else ignoredModels.push(own.name);
+          continue;
+        }
+        if (typeof rec.replacesId === "string" && rec.replacesId.trim() && !builtInModel(rec.replacesId)) {
+          deletedModelIds.add(rec.replacesId.trim());
+        }
+        const shortName = String(rec.shortName || name).trim() || name;
+        customModels.push({
+          /* A different model saved under a built-in's id is listed on its own id, next to the built-in.
+             recordId is where it is stored, for edit and delete. */
+          id: !recId || builtInModel(recId) ? customModelId(name) : recId,
+          recordId: rec.id,
+          name,
+          shortName: builtInModel(shortName) ? name : shortName,
+          mind: Object.prototype.hasOwnProperty.call(MIND_META, rec.mind) ? rec.mind : inferMind(name),
+          ...details
         });
-      } else if (rec.id.startsWith("seat:")) {
-        seatOverrides.set(rec.id.slice(5), rec);
+      } else if (seatIdOf(rec.id)) {
+        const seatId = seatIdOf(rec.id);
+        const isCurrent = rec.baseline === MODEL_BASELINE;
+        const map = isCurrent ? current : stale;
+        const prev = map.get(seatId);
+        const wins = !prev || (isCurrent ? rec.id === seatRecordId(seatId) : (Number(rec.changedAt) || 0) > (Number(prev.changedAt) || 0));
+        if (wins) map.set(seatId, rec);
       } else if (rec.id.startsWith("log:")) {
         logs.push({
           id: rec.id,
@@ -516,10 +675,10 @@
       }
     }
 
-    const models = clone(MODEL_CATALOG).filter(m => !deletedModelIds.has(m.id));
-    for (const cm of modelOverrides) {
+    const models = clone(MODEL_CATALOG).filter(m => !deletedModelIds.has(m.id)).map(m => Object.assign(m, annotations.get(m.id)));
+    for (const cm of customModels) {
       if (deletedModelIds.has(cm.id)) continue;
-      const idx = models.findIndex(m => m.id === cm.id || m.name.toLowerCase() === cm.name.toLowerCase());
+      const idx = models.findIndex(m => m.id === cm.id || nameKey(m.name) === nameKey(cm.name));
       if (idx >= 0) models[idx] = cm;
       else models.push(cm);
     }
@@ -527,14 +686,10 @@
     let lastChangedAt = 0;
     const seats = DEFAULT_SEATS.map(base => {
       const seat = clone(base);
-      const ov = seatOverrides.get(seat.id);
+      const isCurrent = current.has(seat.id);
+      const ov = current.get(seat.id) || stale.get(seat.id);
       if (ov) {
-        const isCurrent = ov.baseline === MODEL_BASELINE;
-
-        let onDashVal = null;
-        if (typeof ov.onDash === "boolean") onDashVal = ov.onDash;
-        else if (ov.onDash === "true" || ov.onDash === "false") onDashVal = ov.onDash === "true";
-
+        const onDashVal = parseBool(ov.onDash);
         if (onDashVal !== null) {
           if (isCurrent || onDashVal === false) {
             seat.onDash = onDashVal;
@@ -544,19 +699,10 @@
         }
 
         if (isCurrent) {
-          if (!seat.fixed && (ov.level === null || Number.isFinite(Number(ov.level)))) {
-            const lv = ov.level === null || ov.level === "" ? null : Number(ov.level);
-            if (lv === null) seat.level = null;
-            else if (lv >= 1 && lv <= 5) seat.level = Math.round(lv);
-          }
-          if (!seat.fixed && !seat.writerGuard && ov.minds != null) {
-            let parsed = ov.minds;
-            if (typeof parsed === "string") {
-              try { parsed = JSON.parse(parsed); } catch { parsed = parsed.split(",").map(x => x.trim()).filter(Boolean); }
-            }
-            const norm = normalizeMinds(parsed);
-            if (norm && norm.length) seat.minds = norm;
-          }
+          const level = parseLevel(ov.level);
+          if (!seat.fixed && level !== undefined) seat.level = level;
+          const minds = parseMinds(ov.minds);
+          if (!seat.fixed && !seat.writerGuard && minds) seat.minds = minds;
           if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim()) {
             const cand = canonicalModelName(ov.activeModel, models);
             if (!seat.writerGuard || seatAllowsModel(seat, cand, models)) {
@@ -580,7 +726,7 @@
     logs.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
     if (logs.length && logs[0].at > lastChangedAt) lastChangedAt = logs[0].at;
 
-    return { seats, models, logs, lastChangedAt };
+    return { seats, models, logs, lastChangedAt, ignoredModels: [...new Set(ignoredModels)] };
   }
 
   function selectOnDash(seats) {
@@ -700,6 +846,13 @@
     BASELINE_HISTORY,
     OPEN_ITEMS,
     slugify,
+    nameKey,
+    builtInModel,
+    customModelId,
+    seatRecordId,
+    keepStale,
+    listKept,
+    reapplyPlan,
     canonicalModelName,
     modelByName,
     eligibleModels,

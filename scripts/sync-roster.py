@@ -48,6 +48,21 @@ def infer_mind(model_name):
     return "Custom"
 
 
+def built_in_minds():
+    """Built-in model names and their fixed Minds, read from the board's own MODEL_CATALOG."""
+    text = (ROOT / "roster" / "roster-model.js").read_text(encoding="utf-8")
+    block = text.split("const MODEL_CATALOG = [", 1)[1].split("];", 1)[0]
+    return {n.lower(): m for n, m in re.findall(r'name: "([^"]+)", shortName: "[^"]+", mind: "([^"]+)"', block)}
+
+
+def model_mind(seat_id, active, label=None):
+    """Mind of a seat's active model. Writers fail closed: only a built-in model counts, never the file's own
+    label or a guess from the name, because older boards let both be edited."""
+    if seat_id in WRITER_GUARD_IDS:
+        return built_in_minds().get(canonical_model(active).lower(), "Custom")
+    return label or infer_mind(active)
+
+
 def canonical_model(name):
     raw = (name or "").strip()
     return SHORT_ALIASES.get(raw.lower(), raw)
@@ -158,7 +173,7 @@ def parse_ods(path):
         role_card = hid_low == "(role card)"
         writer_guard = seat_id in WRITER_GUARD_IDS
         if not fixed and minds and active:
-            m_mind = infer_mind(active)
+            m_mind = model_mind(seat_id, active)
             if m_mind not in minds:
                 warnings.append(
                     f"Mind mismatch: {name} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
@@ -174,7 +189,7 @@ def parse_ods(path):
             "level": level,
             "minds": minds,
             "activeModel": active,
-            "activeModelMind": None if fixed else infer_mind(active),
+            "activeModelMind": None if fixed else model_mind(seat_id, active),
             "modelOptions": options_by_name.get(name, []),
             "onDash": (not fixed) and (not helper) and (not role_card) and status_low in ("core", "active"),
             "writerGuard": writer_guard,
@@ -207,11 +222,14 @@ def parse_export(path):
         active = s.get("activeModel") or ""
         fixed = s.get("id") == "scatta" or active.lower() == "brain"
         if not fixed and minds and active:
-            m_mind = s.get("activeModelMind") or infer_mind(active)
+            m_mind = model_mind(s.get("id"), active, s.get("activeModelMind"))
             if m_mind not in minds:
                 warnings.append(
                     f"Mind mismatch: {s.get('name')} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
                 )
+    for s in data["allSeats"] + (data["onDeck"] if isinstance(data.get("onDeck"), list) else []):
+        if isinstance(s, dict) and s.get("id") in WRITER_GUARD_IDS:
+            s["activeModelMind"] = model_mind(s["id"], s.get("activeModel") or "")
     if not isinstance(data.get("onDeck"), list):
         data["onDeck"] = [s for s in data["allSeats"] if s.get("onDash")]
     return data, warnings

@@ -152,9 +152,132 @@
     return store.commitList(Array.from(map.values()));
   }
 
+  /* ---------- edits saved before this baseline ----------
+     Copied to their own records on open and whenever synced data arrives, before anything else is written.
+     Nothing in this version edits or deletes them; if an older version's Reset did, they are restored. */
+  const KEPT_SEEN_KEY = "s2g.roster.keptSeen.v1";
+  let keeping = false, keptOpen = false;
+  let keptSeen = new Set();
+  try { keptSeen = new Set(JSON.parse(localStorage.getItem(KEPT_SEEN_KEY) || "[]")); } catch {}
+
+  function keepEarlierEdits() {
+    if (keeping) return;
+    keeping = true;
+    try {
+      for (const it of store.deleted()) if (it.id.startsWith("kept:")) store.restore(it.id);
+      const items = store.items();
+      const add = M.keepStale(items, items.map(it => it.id));
+      if (add.length) store.commitList(items.concat(add));
+    } finally { keeping = false; }
+  }
+
+  function keptEntries(state) {
+    return M.listKept(store.items()).map(k => {
+      const seat = state.seats.find(s => s.id === k.seatId) || null;
+      const plan = M.reapplyPlan(seat, k.values, state.models);
+      return { ...k, seat, name: seat ? seat.name : k.seatId, plan, differs: !seat || plan.changes.length > 0 };
+    });
+  }
+
+  function renderKept(state) {
+    const box = $("kept-notice"), menuBtn = $("kept-btn");
+    if (!box) return;
+    const all = keptEntries(state);
+    if (menuBtn) menuBtn.hidden = !all.length;
+    const differing = all.filter(k => k.differs);
+    const show = all.length > 0 && (keptOpen || differing.some(k => !keptSeen.has(k.id)));
+    box.hidden = !show;
+    if (!show) { box.innerHTML = ""; return; }
+    const names = [...new Set(differing.map(k => k.name))];
+    const rows = all.map(k => {
+      const can = Object.keys(k.plan.patch).length > 0;
+      const list = !k.seat ? `<li>This seat is no longer on the roster.</li>`
+        : k.plan.changes.length
+          ? k.plan.changes.map(c => `<li>${esc(c.label)}: ${esc(c.from)} → <b>${esc(c.to)}</b>${c.allowed ? "" : ` <span class="dim">(not allowed: ${esc(c.reason)})</span>`}</li>`).join("")
+          : `<li class="dim">Same as the seat's current settings.</li>`;
+      return `<li class="kept-item" data-kept="${esc(k.id)}">
+        <div class="kept-head"><b>${esc(k.name)}</b>${k.savedAt ? ` <span class="dim small">saved ${esc(fmtTime(k.savedAt))}</span>` : ""}
+          ${can ? `<button type="button" class="btn xs" data-kept-act="reapply" data-kept-id="${esc(k.id)}" aria-label="Reapply earlier edits to ${esc(k.name)}">Reapply</button>` : ""}</div>
+        <ul>${list}</ul>
+      </li>`;
+    }).join("");
+    box.innerHTML = `<div class="kept-top">
+        <div class="kept-text"><h2>Earlier edits were set aside</h2>
+          <p>${names.length
+            ? `The Dec 23 baseline replaced settings saved before it for ${esc(names.join(", "))}. The earlier settings are saved in your account.`
+            : "Settings saved before the Dec 23 baseline match the roster now."}</p></div>
+        <div class="kept-btns">
+          <button type="button" class="btn sm" data-kept-act="view" aria-expanded="${keptOpen}">${keptOpen ? "Hide edits" : "View edits"}</button>
+          <button type="button" class="btn sm" data-kept-act="download">Download</button>
+          <button type="button" class="btn sm" data-kept-act="dismiss">Dismiss</button>
+        </div>
+      </div>${keptOpen ? `<ul class="kept-list">${rows}</ul>` : ""}`;
+  }
+
+  function reapplyKept(id) {
+    const state = stateNow();
+    const k = keptEntries(state).find(x => x.id === id);
+    if (!k || !k.seat) return;
+    const patch = { ...k.plan.patch };
+    /* A writer's model still goes through the card's own mid-round confirmation. */
+    const writerModel = k.seat.writerGuard ? patch.activeModel : null;
+    if (writerModel) delete patch.activeModel;
+    if (Object.keys(patch).length) {
+      const now = Date.now();
+      const updates = [seatToRecord(k.seat, { ...patch, changedAt: now })];
+      if (patch.activeModel) {
+        updates.push({
+          id: `log:${now}-${Math.random().toString(36).slice(2, 6)}`,
+          seatId: k.seat.id, seatName: k.seat.name, fromModel: k.seat.activeModel, toModel: patch.activeModel,
+          note: "Reapplied earlier edit", at: now
+        });
+      }
+      drafts.delete(k.seat.id);
+      pendingConfirm.delete(k.seat.id);
+      upsertRecords(updates);
+    }
+    const left = k.plan.changes.filter(c => !c.allowed).map(c => c.label);
+    if (writerModel) {
+      drafts.set(k.seat.id, writerModel);
+      pendingConfirm.add(k.seat.id);
+      render();
+      const card = document.getElementById(`seat-${k.seat.id}`);
+      if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+      showToast(`Confirm ${writerModel} on ${k.name}'s card.`);
+      return;
+    }
+    showToast(`Reapplied earlier edits to ${k.name}` + (left.length ? ` · unchanged: ${left.join(", ")}` : ""));
+  }
+
+  function downloadJson(payload, filename) {
+    const blob = new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadKept() {
+    const now = new Date().toISOString();
+    const file = `s2g-roster-earlier-edits-${now.slice(0, 10)}.json`;
+    downloadJson({
+      format: "s2g-roster-earlier-edits-v1",
+      exportedAt: now,
+      currentBaseline: M.MODEL_BASELINE,
+      edits: M.listKept(store.items()).map(k => ({
+        id: k.id, seatId: k.seatId, savedAt: k.savedAt ? new Date(k.savedAt).toISOString() : null, values: k.values
+      }))
+    }, file);
+    showToast(`Downloaded ${file}`);
+  }
+
   function seatToRecord(seat, patch) {
     const base = {
-      id: `seat:${seat.id}`,
+      id: M.seatRecordId(seat.id),
       /* Build from the merged seat, never from a potentially stale stored record. */
       activeModel: seat.activeModel,
       onDash: !!seat.onDash,
@@ -169,7 +292,15 @@
 
   function applyModelChange(seat, nextModel) {
     if (!seat || seat.fixed || !nextModel || nextModel === seat.activeModel) return;
-    const prevItem = store.items().find(it => it.id === `seat:${seat.id}`) || null;
+    if (!M.seatAllowsModel(seat, nextModel, stateNow().models)) {
+      drafts.delete(seat.id);
+      pendingConfirm.delete(seat.id);
+      render();
+      showToast(`${nextModel} isn't allowed on ${seat.name}.`);
+      return;
+    }
+    const recId = M.seatRecordId(seat.id);
+    const prevItem = store.items().find(it => it.id === recId) || null;
     const now = Date.now();
     const logId = `log:${now}-${Math.random().toString(36).slice(2, 6)}`;
     const seatRec = seatToRecord(seat, { activeModel: nextModel, changedAt: now });
@@ -196,7 +327,7 @@
           if (i >= 0) curItems[i] = prevItem;
           else curItems.push(prevItem);
         } else {
-          const i = curItems.findIndex(it => it.id === `seat:${seat.id}`);
+          const i = curItems.findIndex(it => it.id === recId);
           if (i >= 0) curItems.splice(i, 1);
         }
         store.commitList(curItems);
@@ -207,13 +338,14 @@
   }
 
   function toggleOnDash(seat) {
-    const prevItem = store.items().find(it => it.id === `seat:${seat.id}`) || null;
+    const recId = M.seatRecordId(seat.id);
+    const prevItem = store.items().find(it => it.id === recId) || null;
     const nextDash = !seat.onDash;
     const rec = seatToRecord(seat, { onDash: nextDash, changedAt: Date.now() });
     upsertRecord(rec);
     const label = nextDash ? `Added ${seat.name} to Dashboard` : `Removed ${seat.name} from Dashboard`;
     showToast(label, () => {
-      const items = store.items().filter(it => it.id !== `seat:${seat.id}`);
+      const items = store.items().filter(it => it.id !== recId);
       if (prevItem) items.push(prevItem);
       store.commitList(items);
       showToast(`Restored ${seat.name} Dashboard setting`);
@@ -521,14 +653,15 @@
     const catalogRows = sortedModels.map(m => {
       const meta = M.MIND_META[m.mind] || M.MIND_META.Custom;
       if (editingModelId === m.id) {
+        const fixed = M.builtInModel(m.id) ? ` disabled title="Built-in name and Mind are fixed"` : "";
         const lvOpts = [5, 4, 3, 2, 1].map(lv => `<option value="${lv}"${m.level === lv ? " selected" : ""}>L${lv}</option>`).join("")
           + `<option value=""${m.level == null ? " selected" : ""}>—</option>`;
         return `<tr class="model-edit-row" data-model-id="${esc(m.id)}">
           <td>
-            <input class="me-input" data-me="name" type="text" maxlength="60" value="${esc(m.name)}" placeholder="Model name" aria-label="Model name">
-            <input class="me-input me-sub" data-me="shortName" type="text" maxlength="40" value="${esc(m.shortName || m.name)}" placeholder="Short label" aria-label="Short name">
+            <input class="me-input" data-me="name" type="text" maxlength="60" value="${esc(m.name)}" placeholder="Model name" aria-label="Model name"${fixed}>
+            <input class="me-input me-sub" data-me="shortName" type="text" maxlength="40" value="${esc(m.shortName || m.name)}" placeholder="Short label" aria-label="Short name"${fixed}>
           </td>
-          <td><select class="me-input" data-me="mind" aria-label="Mind">${M.MIND_ORDER.map(c => `<option value="${c}"${m.mind === c ? " selected" : ""}>${c}</option>`).join("")}</select></td>
+          <td><select class="me-input" data-me="mind" aria-label="Mind"${fixed}>${M.MIND_ORDER.map(c => `<option value="${c}"${m.mind === c ? " selected" : ""}>${c}</option>`).join("")}</select></td>
           <td><select class="me-input" data-me="level" aria-label="Level">${lvOpts}</select></td>
           <td><input class="me-input me-num" data-me="score" type="number" min="0" max="100" step="1" value="${m.score != null ? esc(m.score) : ""}" placeholder="—" aria-label="Index score"></td>
           <td><input class="me-input" data-me="where" type="text" maxlength="80" value="${esc(m.where || "")}" placeholder="Provider" aria-label="Where available"></td>
@@ -568,6 +701,8 @@
 
     $("panel-levels").innerHTML = `${legend}
       <h3 class="ref-subhead">Model catalog (${state.models.length} models) — add, edit, or delete anytime</h3>
+      <p class="small muted">Built-in names and Minds are fixed. Models you add work on every seat except the three sealed writers.</p>
+      ${state.ignoredModels.length ? `<p class="small" id="ignored-models" style="color:#fde68a">Ignored saved entries that tried to replace a built-in model: ${esc(state.ignoredModels.join(", "))}.</p>` : ""}
       <table class="ref-table"><thead><tr><th>Model</th><th>Mind</th><th>Level</th><th>Score</th><th>Access</th><th>Notes</th><th>Actions</th></tr></thead><tbody>${catalogRows}</tbody></table>
       ${addModelForm}
       <h3 class="ref-subhead">Levels summary (Dec 21, 2026)</h3>
@@ -635,6 +770,7 @@
     }
     const resetOrderBtn = $("reset-order-btn");
     if (resetOrderBtn) resetOrderBtn.hidden = !layoutPrefs.order.length;
+    renderKept(state);
     renderHeroAndHelper(state);
     renderRooms(state);
     renderRefPanels(state);
@@ -672,15 +808,7 @@
   function exportJson() {
     const payload = M.buildOnDeckExport(stateNow(), new Date());
     const date = payload.exportedAt.slice(0, 10);
-    const blob = new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `s2g-roster-on-deck-${date}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJson(payload, `s2g-roster-on-deck-${date}.json`);
     showToast(`Exported s2g-roster-on-deck-${date}.json`);
   }
 
@@ -695,13 +823,23 @@
           return;
         }
         const updates = [];
+        const sameBaseline = data.modelBaseline === M.MODEL_BASELINE;
+        const refusedModels = [];
         if (Array.isArray(data.models)) {
           for (const m of data.models) {
             if (m && m.custom && m.name) {
+              /* A file can add models. It can never replace or relabel a built-in; only a backup from this
+                 baseline may restore a built-in's level, score, access or note. */
+              const name = String(m.name).trim();
+              const own = M.builtInModel(name);
+              if (own && !(sameBaseline && m.id === own.id && name === own.name && m.mind === own.mind)) {
+                refusedModels.push(own.name);
+                continue;
+              }
               updates.push({
-                id: `model:${m.id || M.slugify(m.name)}`,
-                name: String(m.name),
-                shortName: String(m.shortName || m.name),
+                id: `model:${own ? own.id : !m.id || M.builtInModel(m.id) ? M.customModelId(name) : m.id}`,
+                name,
+                shortName: String(m.shortName || name),
                 mind: m.mind || "Custom",
                 level: m.level ?? null,
                 score: m.score ?? null,
@@ -711,7 +849,6 @@
             }
           }
         }
-        const sameBaseline = data.modelBaseline === M.MODEL_BASELINE;
         const skipped = [];
         let importedSeats = 0;
         if (sameBaseline) {
@@ -731,7 +868,7 @@
             if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
             const status = validStatuses.has(s.status) ? s.status : (current ? current.status : "Core");
             updates.push({
-              id: `seat:${s.id}`,
+              id: M.seatRecordId(s.id),
               activeModel: fits ? s.activeModel : (current ? current.activeModel : ""),
               onDash: !!s.onDash,
               level: s.level ?? null,
@@ -761,10 +898,11 @@
         if (updates.length) upsertRecords(updates);
         const menu = $("data-menu");
         if (menu) menu.open = false;
+        const refused = refusedModels.length ? ` · ignored changes to built-in ${[...new Set(refusedModels)].join(", ")}` : "";
         if (!sameBaseline) {
-          showToast("Backup came from another baseline — kept current seats (imported custom models and logs).");
+          showToast("Backup came from another baseline — kept current seats (imported custom models and logs)." + refused);
         } else {
-          showToast(`Imported ${importedSeats} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : ""));
+          showToast(`Imported ${importedSeats} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : "") + refused);
         }
       } catch {
         showToast("Could not read JSON file.");
@@ -828,23 +966,33 @@
     }
   });
 
+  /* Older versions could save a different model under a built-in's id. Before writing to that id, give the
+     other model a record of its own. */
+  function moveCustomOff(recordId) {
+    const it = store.items().find(x => x.id === recordId);
+    if (!it || !it.name || M.builtInModel(it.name)) return [];
+    return [{ ...it, id: `model:${M.customModelId(it.name)}` }];
+  }
+
   function deleteModel(modelId) {
     const state = stateNow();
     const target = state.models.find(m => m.id === modelId);
     if (!target) return;
-    const prevRec = store.items().find(it => it.id === `model:${modelId}`) || null;
     const isBaseline = M.MODEL_CATALOG.some(m => m.id === modelId);
+    const recordId = !isBaseline && target.recordId || `model:${modelId}`;
+    const moved = isBaseline ? moveCustomOff(recordId) : [];
+    const prevRec = moved.length ? null : store.items().find(it => it.id === recordId) || null;
     const inUseSeats = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === target.name.toLowerCase());
     if (isBaseline) {
-      upsertRecord({ id: `model:${modelId}`, name: target.name, removed: true });
+      upsertRecords([...moved, { id: recordId, name: target.name, removed: true }]);
     } else {
-      const nextItems = store.items().filter(it => it.id !== `model:${modelId}`);
+      const nextItems = store.items().filter(it => it.id !== recordId);
       store.commitList(nextItems);
     }
     if (editingModelId === modelId) editingModelId = null;
     const warn = inUseSeats.length ? ` (${inUseSeats.length} seat${inUseSeats.length === 1 ? "" : "s"} still set to it)` : "";
     showToast(`Deleted ${target.name}${warn}`, () => {
-      const cur = store.items().filter(it => it.id !== `model:${modelId}`);
+      const cur = store.items().filter(it => it.id !== recordId);
       if (prevRec) {
         ensureAlive([prevRec.id]);
         cur.push(prevRec);
@@ -858,10 +1006,12 @@
     const state = stateNow();
     const existing = state.models.find(m => m.id === modelId);
     if (!existing || !row) return;
-    const name = row.querySelector('[data-me="name"]').value.trim();
+    const own = M.builtInModel(modelId);
+    const name = own ? own.name : row.querySelector('[data-me="name"]').value.trim();
     if (!name) { showToast("Model name cannot be empty."); return; }
-    const shortName = row.querySelector('[data-me="shortName"]').value.trim() || name;
-    const mind = row.querySelector('[data-me="mind"]').value;
+    if (!own && M.builtInModel(name)) { showToast(`${M.builtInModel(name).name} is a built-in model. Pick another name.`); return; }
+    const shortName = own ? own.shortName : row.querySelector('[data-me="shortName"]').value.trim() || name;
+    const mind = own ? own.mind : row.querySelector('[data-me="mind"]').value;
     const rawLv = row.querySelector('[data-me="level"]').value;
     const rawScore = row.querySelector('[data-me="score"]').value;
     const where = row.querySelector('[data-me="where"]').value.trim() || "Custom";
@@ -869,8 +1019,9 @@
     const level = rawLv ? Number(rawLv) : null;
     const score = rawScore !== "" ? Number(rawScore) : null;
 
-    const updates = [{
-      id: `model:${modelId}`,
+    const recordId = !own && existing.recordId || `model:${modelId}`;
+    const updates = [...(own ? moveCustomOff(recordId) : []), {
+      id: recordId,
       name,
       shortName,
       mind,
@@ -910,6 +1061,23 @@
     if (btn.classList.contains("ref-tab")) {
       activeTab = btn.dataset.tab || "levels";
       renderRefPanels(stateNow());
+      return;
+    }
+    const keptAct = btn.dataset.keptAct;
+    if (keptAct) {
+      if (keptAct === "reapply") reapplyKept(btn.dataset.keptId);
+      else if (keptAct === "download") downloadKept();
+      else {
+        keptOpen = keptAct === "view" ? !keptOpen : false;
+        if (keptAct === "dismiss") {
+          keptSeen = new Set(M.listKept(store.items()).map(k => k.id));
+          try { localStorage.setItem(KEPT_SEEN_KEY, JSON.stringify([...keptSeen])); } catch {}
+          showToast("Earlier edits stay under Data → Earlier edits.");
+        }
+        renderKept(stateNow());
+        const again = document.querySelector('[data-kept-act="view"]');
+        if (keptAct === "view" && again) again.focus();
+      }
       return;
     }
     const act = btn.dataset.act;
@@ -1044,8 +1212,16 @@
     const rawScore = $("nm-score").value;
     const where = $("nm-where").value.trim() || "Custom";
     const note = ($("nm-note") && $("nm-note").value.trim()) || "Added manually.";
-    const id = M.slugify(name);
-    if (!id) return;
+    const own = M.builtInModel(name);
+    if (own) {
+      if (stateNow().models.some(m => m.id === own.id)) { showToast(`${own.name} is already in the catalog.`); return; }
+      store.commitList(store.items().filter(it => it.id !== `model:${own.id}`));
+      showToast(`Restored ${own.name}`);
+      return;
+    }
+    const slug = M.slugify(name);
+    if (!slug) return;
+    const id = M.builtInModel(slug) ? M.customModelId(name) : slug;
     upsertRecord({
       id: `model:${id}`,
       name,
@@ -1106,15 +1282,27 @@
     $("edit-rules-btn").setAttribute("aria-pressed", String(editRules));
     render();
   });
+  const keptBtn = $("kept-btn");
+  if (keptBtn) {
+    keptBtn.addEventListener("click", () => {
+      keptOpen = true;
+      const menu = $("data-menu");
+      if (menu) menu.open = false;
+      renderKept(stateNow());
+      $("kept-notice").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
   $("reset-btn").addEventListener("click", () => {
+    keepEarlierEdits();
     const prev = store.items().slice();
     const menu = $("data-menu");
     if (menu) menu.open = false;
-    if (!prev.length) {
+    const kept = prev.filter(it => it.id.startsWith("kept:"));
+    if (prev.length === kept.length) {
       showToast("Already at Dec 23 defaults.");
       return;
     }
-    store.commitList([]);
+    store.commitList(kept);
     drafts.clear();
     pendingConfirm.clear();
     editingModelId = null;
@@ -1132,7 +1320,8 @@
   });
 
   // Sync subscription
-  store.subscribe(() => render());
+  keepEarlierEdits();
+  store.subscribe(() => { keepEarlierEdits(); render(); });
 
   try {
     if (window.firebase && typeof firebase.database === "function") {

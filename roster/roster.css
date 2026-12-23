@@ -121,6 +121,23 @@ button{cursor:pointer}
 .search input::placeholder{color:var(--dim)}
 .baseline-note{margin-left:auto;font-size:11.5px;color:var(--dim);line-height:1.35}
 
+/* Earlier edits set aside by a baseline change */
+.kept-notice{
+  background:var(--panel);border:1px solid rgba(252,211,77,.45);border-radius:16px;padding:11px 14px;min-width:0;
+}
+.kept-top{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap}
+.kept-text{flex:1 1 260px;min-width:0}
+.kept-text h2{font-size:14.5px;font-weight:750;color:#fef3c7}
+.kept-text p{font-size:12.5px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.kept-btns{display:flex;gap:6px;flex-wrap:wrap}
+.kept-list{
+  list-style:none;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line);
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px 18px;max-height:50vh;overflow-y:auto;
+}
+.kept-item{min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+.kept-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.kept-item ul{margin:4px 0 0;padding-left:17px;color:var(--muted)}
+
 /* Scatta hero & Roadies footer */
 .hero-seat,.helper-seat{
   display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;

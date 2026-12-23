@@ -199,3 +199,68 @@ test("GrindRosterCard renders states and escapes HTML cleanly", () => {
   assert.ok(xssHtml.includes("&lt;img src=x&gt;"));
   assert.ok(xssHtml.includes("1 on deck · 2 hidden/benched"));
 });
+
+test("Writers accept only built-in models; ordinary seats may use custom ones", () => {
+  for (const [id, mind] of [["cue", "A"], ["mischief", "O"], ["cold-read-writer", "G"]]) {
+    const def = M.DEFAULT_SEATS.find(s => s.id === id).activeModel;
+    for (const model of [
+      { id: "model:deepseek-v4-1-flash", name: "DeepSeek V4.1 Flash", mind },
+      { id: "model:new-one", name: "Brand New 9", mind },
+      { id: "model:sneaky", name: "Brand New 9", shortName: def, mind },
+      { id: "model:gemini-neon", name: "Brand New 9", mind }
+    ]) {
+      for (const recId of [`seat:${id}`, M.seatRecordId(id)]) {
+        const st = M.mergeState([model, { id: recId, activeModel: model.name, baseline: M.MODEL_BASELINE }]);
+        const seat = st.seats.find(s => s.id === id);
+        assert.equal(seat.activeModel, def, `${id} ${model.id}`);
+        assert.equal(M.seatAllowsModel(seat, model.name, st.models), false);
+        assert.ok(M.eligibleModels(seat, st.models).all.every(m => M.builtInModel(m.id) && m.mind === mind));
+      }
+    }
+  }
+  const st = M.mergeState([{ id: "model:new-one", name: "Brand New 9", mind: "A" }, { id: M.seatRecordId("jig"), activeModel: "Brand New 9", baseline: M.MODEL_BASELINE }]);
+  assert.equal(st.seats.find(s => s.id === "jig").activeModel, "Brand New 9");
+});
+
+test("Saved models never replace or relabel a built-in, by id, name, case or spacing", () => {
+  const variants = ["Gemini Neon", "gemini neon", " GEMINI   NEON ", "Gemini-Neon", "GeminiNeon", "Gemini\u00a0Neon", "Gemini\u200b Neon", "Ｇemini Neon"];
+  for (const name of variants) for (const id of ["gemini-neon", "other"]) {
+    const st = M.mergeState([{ id: `model:${id}`, name, mind: "O", level: 1, replacesId: "gemini-neon" }]);
+    assert.deepEqual(st.models, M.mergeState([]).models, `${id} ${JSON.stringify(name)}`);
+    assert.deepEqual(st.ignoredModels, ["Gemini Neon"]);
+    const w = M.buildOnDeckExport(st, 0).allSeats.find(s => s.id === "cold-read-writer");
+    assert.deepEqual([w.activeModel, w.activeModelMind], ["Gemini Neon", "G"]);
+  }
+  const st = M.mergeState([{ id: "model:gemini-neon", name: "Other Model", mind: "O" }, { id: "model:x", name: "Y", mind: "O", replacesId: "gemini-neon" }]);
+  assert.equal(st.models.find(m => m.id === "gemini-neon").name, "Gemini Neon", "taking a built-in's id leaves the built-in in place");
+  assert.ok(st.models.some(m => m.name === "Other Model"), "the other model is still listed");
+});
+
+test("Earlier edits are copied once per distinct value and never replaced", () => {
+  const old = { id: "seat:jig", activeModel: "GPT Sol 6.2", level: 2, minds: '["O"]', status: "Benched", onDash: false, baseline: "live-2026-12-21", changedAt: 5 };
+  const first = M.keepStale([old]);
+  assert.equal(first.length, 1);
+  assert.deepEqual(M.keepStale([old, ...first], first.map(k => k.id)), [], "idempotent");
+  const { id, ...rest } = old;
+  assert.equal(M.keepStale([{ ...rest, id }])[0].id, first[0].id, "same id whatever the property order");
+  const second = M.keepStale([{ ...old, level: 3 }], first.map(k => k.id));
+  assert.equal(second.length, 1);
+  assert.notEqual(second[0].id, first[0].id);
+  assert.deepEqual(M.keepStale([{ ...old, id: M.seatRecordId("jig"), baseline: M.MODEL_BASELINE }]), [], "current records are not set aside");
+  assert.equal(M.listKept(first)[0].values.activeModel, "GPT Sol 6.2");
+  assert.deepEqual(M.mergeState(first).seats, M.mergeState([]).seats, "copies never affect the roster");
+});
+
+test("reapplyPlan respects writer pins, bench, Hold and On call", () => {
+  const { seats, models } = M.mergeState([]);
+  const plan = (id, v) => M.reapplyPlan(seats.find(s => s.id === id), v, models).patch;
+  assert.deepEqual(plan("jig", { activeModel: "GPT Sol 6.2", level: 2, minds: '["O"]', status: "Benched", onDash: true }),
+    { activeModel: "GPT Sol 6.2", level: 2, minds: '["O"]', status: "Benched", onDash: false });
+  for (const id of ["customs", "radar", "unc", "needle"]) {
+    assert.deepEqual(plan(id, { activeModel: "Haiku 5.5", level: 1, minds: '["A"]', status: "Active", onDash: true }), {}, id);
+  }
+  assert.deepEqual(plan("receipts", { status: "Active", onDash: true }), {}, "On call stays off deck");
+  assert.deepEqual(plan("cue", { activeModel: "GPT Astra 6.3", minds: '["A","O"]' }), {}, "writer pin");
+  assert.deepEqual(plan("cue", { activeModel: "Sonnet 5.6" }), { activeModel: "Sonnet 5.6" });
+  assert.deepEqual(plan("jig", { activeModel: "Opus 5.5" }), {}, "a model no longer in the catalog stays out");
+});

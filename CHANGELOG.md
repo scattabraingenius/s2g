@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's three findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 41fdac4. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Writers accept built-in models only:** Cue, MisChief and Cold Read · writer refuse any custom, new or unknown model, whatever Mind it is labelled with, and don't offer it. Before, relabelling DeepSeek with the pinned Mind got it onto all three. Other seats can still use custom models. `scripts/sync-roster.py` checks writers the same way.
+- **Built-in models can't be replaced or relabelled:** by id or name, including case, spacing and punctuation variants, from saved records or from old or current backups. Accounts already changed this way heal on load. Level, score, access and note of a built-in can still be edited; its name and Mind can't.
+- **Earlier edits are kept:** this version saves seat edits under new record ids, so it never overwrites what an older version saved. Older edits are also copied once to their own records in the same account storage. A notice names the seats, with View, Download and Reapply; Reapply follows the writer, bench, Hold and On call rules. No new Firebase rules or paths.
+- **Tests:** new `tests/roster-upgrade-browser.test.cjs` saves seats with the real c98c5f7 code, upgrades, then makes an unrelated edit. It also covers a second device, offline then reconnect, an older client still writing, both backup baselines and an already changed account.
+- **Known:** `tests/board-identities.test.cjs` fails the same way on unmodified origin/main (root identity is `/s2g/tracker/`, test expects `/`). Not changed here.
+- **Rollback:** revert this commit and 41fdac4 together. The version before them ignores the new edit records, so seats show their pre-upgrade edits again; nothing is deleted.
+
 ## 2026-12-23 | Roster: Dream Team v02, 20 seats | Cold Read first pass (agy gemini-4-neon-medium), Jig (Claude Opus 5.6) review and fixes
 
 Local only on `desk/dream-team-roster-1223` from c98c5f7. Not pushed or deployed. Independent QA (Tripwire) still to do.

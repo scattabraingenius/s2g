@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/roster-180.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261223-scroll1">
-<link rel="stylesheet" href="roster.css?v=20261223-dream1">
+<link rel="stylesheet" href="roster.css?v=20261223-dream2">
 <style>
 html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
 html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
@@ -49,6 +49,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
       <p>Synced per field to your signed-in account (<code>rosterSync</code>) and cached in this browser. Card order is saved on this browser. Live Hermes configs are updated separately.</p>
       <label class="btn sm file-btn">Import backup JSON<input type="file" id="import-file" accept=".json,application/json"></label>
       <button type="button" class="btn sm" id="menu-export-btn">Download full JSON</button>
+      <button type="button" class="btn sm" id="kept-btn" hidden>Earlier edits</button>
       <hr>
       <p>Reset all seat overrides, model edits/deletions, custom models, and change logs back to the Dec 23, 2026 baseline.</p>
       <button type="button" class="btn sm danger" id="reset-btn">Reset to Dec 23 defaults</button>
@@ -77,6 +78,8 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
     </div>
     <div class="baseline-note" id="baseline-note"></div>
   </section>
+
+  <section id="kept-notice" class="kept-notice" aria-label="Earlier edits" hidden></section>
 
   <section id="scatta-slot" aria-label="Commander in Chief"></section>
 
