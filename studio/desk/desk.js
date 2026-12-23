@@ -130,7 +130,8 @@ function describeSongsTab(){
 }
 function view(id){active=id;if(!phone()&&hiddenCards.delete(id))keepLayout();if(zoom&&!$(id).classList.contains('big'))zoom=false;arrange()}
 $('tabs').onclick=e=>{
- const id=e.target.dataset.tab;if(!id)return;
+ const tab=e.target.closest('[data-tab]');if(!tab)return;
+ const id=tab.dataset.tab;
  if(phone()&&id==='songs'&&active===id){
   $('filters').classList.toggle('folded');
   describeSongsTab();
@@ -229,10 +230,11 @@ function syncRow(s,skip){const r=rowOf(s),t=getTarget(s);if(!r||!t)return;r.quer
  r.querySelector('.provenance').textContent=source(t);r.querySelector('.summary').textContent=`${takes(s).length-blank(s)}/${takes(s).length} rated`;r.querySelector('.meta').textContent=`${versions(s).length}V · best ${best(s)<0?'·':best(s)}`;
 }
 function bulkState(){const n=results.filter(s=>checked.has(s.id)).length;for(const el of [$('checkAll'),$('compactKeys')]){el.checked=!!n&&n===results.length;el.indeterminate=!!n&&n<results.length;el.disabled=!results.length}$('bulk').disabled=!n;$('bulk').textContent=n?'Clear '+n+' checked':'Clear checked';$('detail').textContent=n?`${n} selected`:'Tab across · select a bar to rate'}
-function renderRows(reset=false,align=false){const top=$('scroll').scrollTop;results=filtered();for(const s of results)ensure(s,align);$('rows').innerHTML=results.map(rowHTML).join('')||'<div class="blank">No active matches. Try All or restore from History.</div>';$('scroll').scrollTop=reset?0:top;bulkState();albumOptions();overview();playerUI()}
+function songsScroller(){return phone()?$('songsBody'):$('scroll')}
+function renderRows(reset=false,align=false){const sc=songsScroller(),top=sc.scrollTop;results=filtered();for(const s of results)ensure(s,align);$('rows').innerHTML=results.map(rowHTML).join('')||'<div class="blank">No active matches. Try All or restore from History.</div>';sc.scrollTop=reset?0:top;bulkState();albumOptions();overview();playerUI()}
 function book(t){if(!t)return;const i=trail.indexOf(t);if(i>=0)trail.splice(i,1);trail.unshift(t);trail.length=Math.min(12,trail.length)}
 function select(s,t=getTarget(s),skip){const old=current,was=focusTake();current=s;if(t)target.set(s.id,t.id);if(old!==s||was!==t){lyric=t?ver(t):versions(s)[0];compare=null;pending=[];book(t);rowOf(old)?.classList.remove('current');rowOf(s)?.classList.add('current');syncRow(s,skip);work();playerUI();if(session)sessionUI()}}
-function reveal(s){const r=rowOf(s);if(r){const a=r.getBoundingClientRect(),b=$('scroll').getBoundingClientRect();if(a.top<b.top+28||a.bottom>b.bottom)$('scroll').scrollTop+=a.top-b.top-32}}
+function reveal(s){const r=rowOf(s),sc=songsScroller();if(r&&sc){const a=r.getBoundingClientRect(),b=sc.getBoundingClientRect();if(a.top<b.top+28||a.bottom>b.bottom)sc.scrollTop+=a.top-b.top-32}}
 function resetFilters(){band=-1;onlyPicks=false;$('sort').value='order';$('search').value=''}
 function filterChange(){const was=focusTake(),old=current;renderRows(true,true);if(results.length&&!results.includes(current)){current=results[0]}if(old!==current||focusTake()!==was||!current){lyric=ver(focusTake())||versions(current)[0];compare=null;pending=[]}for(const r of all('.song.current'))r.classList.remove('current');rowOf(current)?.classList.add('current');work();playerUI()}
 function setBand(n){band=n===band?-1:n;filterChange()}
@@ -559,9 +561,9 @@ window.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))
  }
  if(e.key==='Escape'){$('history').hidden=true;if(zoom){zoom=false;arrange()}pending=[];stroke=null;ghost([]);paintLines()}});
 let anchor=null,hold=0;const tops=new Map();
-function noteScroll(el){if(!el.clientHeight||performance.now()<hold)return;if(el.id==='scroll'){const b=el.getBoundingClientRect(),r=all('.song',el).find(x=>x.getBoundingClientRect().bottom>b.top+30);anchor=r&&el.scrollTop>0?{id:r.dataset.row,off:r.getBoundingClientRect().top-b.top}:null}else if(el.id)tops.set(el.id,el.scrollTop)}
+function noteScroll(el){if(!el.clientHeight||performance.now()<hold)return;if(el===songsScroller()){const b=el.getBoundingClientRect(),r=all('.song',el).find(x=>x.getBoundingClientRect().bottom>b.top+30);anchor=r&&el.scrollTop>0?{id:r.dataset.row,off:r.getBoundingClientRect().top-b.top}:null}else if(el.id)tops.set(el.id,el.scrollTop)}
 document.addEventListener('scroll',e=>{const el=e.target;if(el.id==='scroll'||el.classList?.contains('body'))noteScroll(el)},true);
-function keepScroll(){const sc=$('scroll');if(sc?.clientHeight){const r=anchor&&$('row-'+anchor.id);if(r)sc.scrollTop+=r.getBoundingClientRect().top-sc.getBoundingClientRect().top-anchor.off}for(const [id,top] of tops){const el=$(id);if(el?.clientHeight&&Math.abs(el.scrollTop-top)>1)el.scrollTop=top}}
+function keepScroll(){const sc=songsScroller();if(sc?.clientHeight){const r=anchor&&$('row-'+anchor.id);if(r)sc.scrollTop+=r.getBoundingClientRect().top-sc.getBoundingClientRect().top-anchor.off}for(const [id,top] of tops){if(id==='songsBody'&&phone())continue;const el=$(id);if(el?.clientHeight&&Math.abs(el.scrollTop-top)>1)el.scrollTop=top}}
 let settle;window.addEventListener('resize',()=>{hold=performance.now()+400;cancelAnimationFrame(settle);settle=requestAnimationFrame(keepScroll)});
 const arrangeBase=arrange;arrange=function(){arrangeBase();keepScroll()};
 const storageKey='s2g.studio.desk.v1.'+s2gOwner.scope;

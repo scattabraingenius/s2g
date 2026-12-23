@@ -63,12 +63,30 @@ async function checkAppBarOnPage(page, label, { expectProfiles, expectCurrent })
   // Profile pills only where they apply
   assert.equal(await page.locator("#profiles").count(), expectProfiles ? 1 : 0, `${label}: unexpected #profiles presence`);
 
-  // Responsive reflow: no horizontal overflow at 390, 768, 1440
+  // Responsive reflow: no horizontal overflow at 390, 768, 1440; icon-only top nav at 390px
   for (const w of [390, 768, 1440]) {
     await page.setViewportSize({ width: w, height: 860 });
     await page.waitForTimeout(60);
     const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
     assert.ok(dims.sw <= dims.iw + 1, `${label}: horizontal overflow at ${w}px (${dims.sw} > ${dims.iw})`);
+    if (w === 390) {
+      const navCheck = await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll(".rw-nav > a, .rw-nav > details > summary"));
+        const labelsHidden = btns.every(b => {
+          const textSpan = b.querySelector("span:not(.rw-ico)");
+          return textSpan && getComputedStyle(textSpan).display === "none";
+        });
+        const allFit = btns.every(b => {
+          const r = b.getBoundingClientRect();
+          return r.width >= 36 && r.left >= -1 && r.right <= window.innerWidth + 1;
+        });
+        const nav = document.querySelector(".rw-nav");
+        return { count: btns.length, labelsHidden, allFit, navSw: nav.scrollWidth, navCw: nav.clientWidth };
+      });
+      assert.equal(navCheck.count, 7, `${label}: expected 7 nav buttons at 390px`);
+      assert.ok(navCheck.labelsHidden, `${label}: expected nav text labels hidden at 390px`);
+      assert.ok(navCheck.allFit, `${label}: expected all 7 nav icons to fit within 390px viewport`);
+    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }

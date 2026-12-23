@@ -255,16 +255,19 @@ with sync_playwright() as pw:
     L('[data-tab="words"]').click();assert box('#words') and not box('#songs')
     tab=L('[data-tab="songs"]')
     tab.click();assert box('#filters')
-    height=box('#scroll')['height']
-    E("$('scroll').scrollTop=150")
-    state="[current.id,$('scroll').scrollTop,$('search').value,album,mode]"
+    E("$('songsBody').scrollTop=0")
+    assert E("$('songsBody').scrollHeight>$('songsBody').clientHeight")
+    E("$('songsBody').scrollTop=420")
+    assert box('#filters')['y']+box('#filters')['height']<=box('#songsBody')['y']+2
+    assert abs(box('.headings')['y']-box('#songsBody')['y'])<=2
+    state="[current.id,$('songsBody').scrollTop,$('search').value,album,mode]"
     before=E(state)
     tab.click();assert not box('#filters') and tab.get_attribute('aria-expanded')=='false'
-    assert box('#scroll')['height']>height and E(state)==before
+    assert E("[current.id,$('search').value,album,mode]")==[before[0],before[2],before[3],before[4]]
     fits="document.documentElement.scrollWidth<=innerWidth && $('songsBody').scrollWidth<=$('songsBody').clientWidth"
     assert E(fits)
     L('[data-tab="bench"]').click();tab.click();assert not box('#filters')
-    tab.click();assert box('#filters') and tab.get_attribute('aria-expanded')=='true'
+    tab.locator('span').click();assert box('#filters') and tab.get_attribute('aria-expanded')=='true'
     tab.click()
     p.set_viewport_size({'width':1440,'height':900})
     assert box('#filters') and E(fits)

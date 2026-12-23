@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/studio-desk-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/studio-desk-180.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="../../shared/appbar.css?v=20261218-nav1">
+<link rel="stylesheet" href="../../shared/appbar.css?v=20261223-scroll1">
 <style>
 :root{color-scheme:dark;--bg:#0c0814;--panel:#150f22;--well:#110b1c;--lift:#1b1430;--edge:#2b2142;--muted:#b3aacd;--ink:#efeafd;--warm:#c084fc;--ice:#e9c2ff;--bad:#f87171;--mono:ui-monospace,'SF Mono',Consolas,monospace;font:13px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
 
@@ -95,7 +95,12 @@ section.big .body:not(#songsBody){width:100%;max-width:850px;align-self:center}
 #songsBody{padding:0;display:flex;flex-direction:column;overflow:hidden}
 #filters{padding:var(--gap) var(--pad);background:#1b1430;border-bottom:1px solid var(--edge);flex:none}
 #filters>*+*{margin-top:7px}
-@media(max-width:810px){#filters.folded{display:none}}
+@media(max-width:810px){
+  #filters.folded{display:none}
+  #songsBody{display:block;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#54436f #150f22;scroll-padding-top:28px;overflow-anchor:none;overscroll-behavior:contain}
+  #songsBody #filters{max-height:none;overflow:visible}
+  #songsBody #scroll{overflow:visible;flex:none}
+}
 #bands{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 #bands button{position:relative;display:block;text-align:left;overflow:hidden;background:#110b1c;border-color:#2b2142;padding:5px 7px 6px;line-height:1.18}
 #bands button:after{content:'';position:absolute;bottom:0;left:0;height:3px;background:var(--c);width:100%}
@@ -552,7 +557,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <div id="ownerGate"><section><h1>S2G · Studio Desk</h1><p role="status" id="ownerStatus">Checking your S2G sign-in…</p><button type="button" id="ownerLogin" hidden>Sign in with Google</button><br><a href="../../dash/">Back to S2G</a></section></div>
 
 <header class="rw-bar" id="rw-bar" data-root="../../" data-current="studio"></header>
-<script src="../../shared/appbar.js?v=20261219-roster1"></script>
+<script src="../../shared/appbar.js?v=20261223-scroll1"></script>
 <header id="top">
  <div class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 11 14 5h13M3 18l11-6h13M3 25l11-6h13"/></svg>S2G Studio</div>
  <div id="local"><a href="../">Classic</a><button id="saveState" aria-haspopup="dialog" aria-label="Local save status, JSON backup and restore" aria-live="polite">Local saves</button></div>

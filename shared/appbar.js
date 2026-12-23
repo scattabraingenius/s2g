@@ -55,7 +55,7 @@
 
     const navButtons = navItems.map(function (it) {
       const cur = current === it.id ? ' aria-current="page"' : '';
-      return '<a class="rw-btn" href="' + it.href + '" data-nav="' + it.id + '"' + cur + '>' +
+      return '<a class="rw-btn" href="' + it.href + '" data-nav="' + it.id + '" title="' + it.label + '" aria-label="' + it.label + '"' + cur + '>' +
         '<span class="rw-ico" style="--x:' + it.x + ';--y:' + it.y + '" aria-hidden="true"></span>' +
         '<span>' + it.label + '</span></a>';
     }).join('');
@@ -76,12 +76,12 @@
       '<nav class="rw-nav" aria-label="S2G apps">' +
         navButtons +
         '<details class="rw-life" id="rw-life">' +
-          '<summary class="rw-btn"><span class="rw-ico" style="--x:0;--y:2" aria-hidden="true"></span><span>Life</span>' +
+          '<summary class="rw-btn" title="Life" aria-label="Life"><span class="rw-ico" style="--x:0;--y:2" aria-hidden="true"></span><span>Life</span>' +
             '<svg class="rw-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
           '</summary>' +
           '<div class="rw-menu">' + lifeLinks + '</div>' +
         '</details>' +
-        '<a class="rw-btn" href="' + root + '../" data-nav="all-apps" title="Front door: every app">' +
+        '<a class="rw-btn" href="' + root + '../" data-nav="all-apps" title="All apps" aria-label="All apps">' +
           '<span class="rw-ico" style="--x:2;--y:2" aria-hidden="true"></span><span>All apps</span>' +
         '</a>' +
       '</nav>'
