@@ -121,14 +121,16 @@ function makeUsageFixture() {
     await page.waitForSelector("#runway svg");
     await page.waitForSelector("#trackerBody .tr-row");
 
-    // 2. Legacy layout fell back cleanly to new defaults (weather not hidden, all 7 usage cards visible)
-    const splitCards = ["usage-chart", "usage-codex", "usage-claude", "usage-antigravity", "usage-alerts", "usage-daily", "usage-logs"];
+    // 2. Legacy layout fell back cleanly to new defaults (weather not hidden, all 8 usage cards visible)
+    const splitCards = ["usage-summary", "usage-chart", "usage-codex", "usage-claude", "usage-antigravity", "usage-alerts", "usage-daily", "usage-logs"];
     for (const id of splitCards) {
       assert.equal(await page.locator(`main.grid [data-card="${id}"]`).isVisible(), true, `Split card ${id} should be visible`);
     }
+    assert.equal(await page.locator("#feedAge").count(), 0, "Feed age must be removed");
+    assert.equal(await page.locator(".cc-bar, [data-show]").count(), 0, "Provider filter bar must be removed");
     assert.equal(await page.locator('main.grid [data-card="weather"]').isVisible(), true, "Weather should be visible after legacy layout fallback");
     assert.equal(await page.locator('main.grid [data-card="usage"]').count(), 0, "Old monolithic usage card must not exist");
-    ok("Legacy saved layout falls back cleanly and all 7 split AI usage cards render");
+    ok("Legacy saved layout falls back cleanly and all 8 split AI usage cards render");
 
     // 3. No raw unrounded floats anywhere in the page text
     const bodyText = await page.evaluate(() => document.body.innerText);
@@ -145,11 +147,13 @@ function makeUsageFixture() {
     assert.equal(await page.locator('#trackerCard a[href="../tracker/"]').count(), 1);
     ok("Tracker card renders open items read-only with title, profile, and Open Tracker link");
 
-    // 5. Up Next is inside main.grid, movable (drag handle) and resizable (corner drag) in Edit layout mode
+    // 5. Up Next is inside main.grid, movable (drag handle) and resizable (edge + corner handles) in Edit layout mode
     assert.equal(await page.locator('main.grid > [data-card="up-next"]#upNext').count(), 1);
     await page.click("#editLayout");
     assert.equal(await page.locator('#upNext > .card-tools .ct-drag').count(), 1);
     assert.equal(await page.locator('#upNext > .card-resize').count(), 1);
+    assert.equal(await page.locator('#upNext > .card-resize-e').count(), 1);
+    assert.equal(await page.locator('#upNext > .card-resize-s').count(), 1);
     assert.equal(await page.locator('.card-tools button[data-act="wide"], .card-tools button[data-act="prev"]').count(), 0, "old +/-/arrow buttons are gone");
     const beforeOrder = await page.$$eval("main.grid > [data-card]", els => els.map(e => e.dataset.card));
     const h = await page.locator('#upNext > .card-tools .ct-drag').boundingBox();

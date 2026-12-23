@@ -201,10 +201,10 @@ function insightsHtml(model){
 }
 
 /* The weekly chart. Real clock on x; each provider keeps its own start, even-pace line and reset. */
-function runway(model,W=600,show='both'){
+function runway(model,W=600,show='both',H_in=null){
  const vis=model.ids.filter(id=>show==='both'||show===id).map(id=>model.P[id].weekly).filter(ok);
  if(!vis.length)return {svg:'<div class="empty">No weekly quota window to chart.</div>'};
- const H=W<560?230:280,pad={l:38,r:14,t:14,b:26};
+ const H=Number.isFinite(H_in)&&H_in>=140?Math.round(H_in):(W<560?230:280),pad={l:38,r:14,t:14,b:26};
  const t0=Math.min(...vis.map(m=>m.start)),t1=Math.max(...vis.map(m=>m.end));
  const X=t=>pad.l+(t-t0)/(t1-t0)*(W-pad.l-pad.r),Y=v=>pad.t+(100-v)/100*(H-pad.t-pad.b);
  let g='';

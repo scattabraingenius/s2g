@@ -11,7 +11,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261218-nav1">
 <link rel="stylesheet" href="../capture/capture.css?v=20261109-vault2">
-<link rel="stylesheet" href="dashboard.css?v=20261219-roster1">
+<link rel="stylesheet" href="dashboard.css?v=20261221-dash4">
 </head>
 <body>
 <header class="rw-bar" id="rw-bar" data-root="../" data-current="dash"></header>
@@ -26,11 +26,17 @@
       <a hidden style="display:none" data-owner-link class="chip" href="../tracker/">Tracker</a>
       <a hidden style="display:none" data-owner-link class="chip" href="../studio/desk/">Studio Desk</a>
       <a hidden style="display:none" data-owner-link class="chip" href="../roster/">Roster</a>
+      <div class="profile-ctl" id="profileCtl">
+        <label class="sr" for="profileSelect">Layout profile</label>
+        <select id="profileSelect" class="chip profile-select" title="Switch layout profile"></select>
+        <button type="button" class="chip" id="manageProfiles" aria-expanded="false" aria-controls="profilePanel" title="Create, rename, duplicate or delete layout profiles">Profiles</button>
+      </div>
       <button type="button" class="chip" id="editLayout" aria-pressed="false" title="Reorder, resize or hide cards">Edit layout</button>
       <a class="back" href="../">← SB2G</a>
     </div>
   </header>
   <div class="layout-bar" id="layoutBar" hidden></div>
+  <section class="profile-panel" id="profilePanel" aria-label="Layout profiles" hidden></section>
 
   <main class="grid">
     <section class="tile clock" data-card="clock" aria-label="Clock">
@@ -79,24 +85,18 @@
       <div id="rosterBody"><p class="empty">Loading Roster…</p></div>
     </section>
 
-    <section class="tile usage-cc" data-card="usage-chart" aria-label="AI usage chart">
+    <section class="tile usage-summary" data-card="usage-summary" aria-label="AI usage summary">
       <div class="tile-head">
         <span>AI usage</span>
-        <span class="cc-right">
-          <span class="small" id="feedAge" role="status"></span>
-          <button class="chip" id="refreshUsage" type="button">Refresh</button>
-        </span>
+        <button class="chip" id="refreshUsage" type="button">Refresh</button>
       </div>
       <div id="resetNotice" role="status"></div>
       <p class="verdict" id="usageVerdict">Loading usage…</p>
-      <div class="cc-bar">
-        <div class="chips" role="group" aria-label="Show provider">
-          <button class="chip" type="button" data-show="both" aria-pressed="true">All</button>
-          <button class="chip" type="button" data-show="codex" aria-pressed="false">Codex</button>
-          <button class="chip" type="button" data-show="claude" aria-pressed="false">Claude</button>
-          <button class="chip" type="button" data-show="antigravity" aria-pressed="false" hidden>Antigravity</button>
-        </div>
-        <span class="small muted">Weekly quota remaining · each provider resets separately</span>
+    </section>
+
+    <section class="tile usage-cc" data-card="usage-chart" aria-label="Weekly quota chart">
+      <div class="tile-head">
+        <span>Weekly quota</span>
       </div>
       <div class="runway-wrap" id="runwayWrap"><div id="runway"></div><div class="tip" id="runwayTip" hidden></div></div>
       <div class="legend" id="runwayLegend"></div>
@@ -186,8 +186,9 @@
 
   <p class="foot muted small">Usage comes from CodexBar and the Antigravity CLI on the Mac. Weather: Open-Meteo.</p>
 </div>
-<script src="usage-widgets.js?v=20261218-dash2"></script>
+<script src="usage-widgets.js?v=20261221-dash4"></script>
 <script src="../sync/list-sync.js?v=20261109-tasks2"></script>
+<script src="../sync/list-store.js?v=20261109-tasks2"></script>
 <script src="tracker-card.js?v=20261218-dash2"></script>
 <script src="../roster/roster-model.js?v=20261221-roster5"></script>
 <script src="roster-card.js?v=20261219-roster1"></script>
@@ -196,9 +197,9 @@
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="../capture/capture-ui.js?v=20261109-vault2"></script>
 <script src="next-task.js?v=20261109-vault2"></script>
-<script src="layout.js?v=20261218-dash3"></script>
+<script src="layout.js?v=20261221-dash4"></script>
 <script src="hourly.js?v=20261109-vault2"></script>
-<script src="dashboard.js?v=20261219-roster1"></script>
+<script src="dashboard.js?v=20261221-dash4"></script>
 <script src="up-next.js?v=20261218-dash2"></script>
 <script src="../sync/owner-board.js"></script>
 </body>

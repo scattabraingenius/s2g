@@ -90,3 +90,53 @@ test('any card can keep a height; null clears it; saved heights survive resolve'
  l=L.setHeight(l,'weather',null);assert.deepEqual(l.height,{});
  assert.deepEqual(L.resolve({height:{usage:700,clock:'x',weather:5}},REG).height,{usage:700,weather:60});
 });
+test('exactSpans keeps each card at its own span without rubber-band row stretching',()=>{
+ const l=L.resolve(null,REG);
+ assert.deepEqual(L.exactSpans(l,6),{clock:1,calendar:1,weather:3,usage:6});
+ assert.deepEqual(L.exactSpans(L.setHidden(l,'calendar',true),4),{clock:1,weather:2,usage:4});
+ assert.deepEqual(L.exactSpans(L.resize(l,'weather',-1,6),6),{clock:1,calendar:1,weather:2,usage:6});
+});
+test('profile helpers clean names, generate unique slug ids, normalize, create, rename, and delete',()=>{
+ assert.equal(L.cleanProfileName('  4K   Landscape \n '), '4K Landscape');
+ assert.equal(L.cleanProfileName('x'.repeat(60)).length, 40);
+ assert.equal(L.profileIdFor('4K Landscape', [], 'ab12'), '4k-landscape-ab12');
+ assert.equal(L.profileIdFor('4K Landscape', ['4k-landscape-ab12'], 'ab12'), '4k-landscape-ab12-2');
+ assert.equal(L.profileIdFor('!!!', [], ''), 'profile');
+
+ const norm=L.normalizeProfiles({
+  default:{order:['clock','usage','weather'],frac:{clock:.5},hidden:['weather'],name:'Main Desk'},
+  tablet:{order:['calendar','clock'],name:'iPad Portrait',created:50},
+ },REG,{legacyIds:['usage'],ensureId:'wall-left',now:100});
+ assert.equal(norm.default.name,'Main Desk');
+ assert.deepEqual(norm.default.order,REG.map(c=>c.id));
+ assert.deepEqual(norm.default.hidden,[]);
+ assert.equal(norm.tablet.name,'iPad Portrait');
+ assert.deepEqual(norm.tablet.order,['calendar','clock','weather','usage']);
+ assert.equal(norm['wall-left'].name,'Wall Left');
+ assert.deepEqual(L.listProfiles(norm).map(p=>p.id),['default','tablet','wall-left']);
+
+ const empty=L.normalizeProfiles(null,REG);
+ assert.deepEqual(Object.keys(empty),['default']);
+ assert.equal(empty.default.name,'Default');
+
+ assert.ok(L.createProfile(empty,'   ',null,REG).error);
+ assert.ok(L.createProfile(empty,'default',null,REG).error);
+ const c1=L.createProfile(empty,'4K Landscape',empty.default,REG,{suffix:'aa11',now:20});
+ assert.equal(c1.profile.id,'4k-landscape-aa11');
+ assert.equal(c1.profile.name,'4K Landscape');
+ assert.ok(L.createProfile(c1.profiles,'4k landscape',null,REG).error);
+
+ const c2=L.createProfile(c1.profiles,'2K Portrait',null,REG,{reservedIds:['2k-portrait-bb22'],suffix:'bb22',now:30});
+ assert.equal(c2.profile.id,'2k-portrait-bb22-2');
+
+ assert.ok(L.renameProfile(c2.profiles,'default','4K Landscape').error);
+ assert.ok(L.renameProfile(c2.profiles,'default','  ').error);
+ const rn=L.renameProfile(c2.profiles,'default','Desktop HD',{now:40});
+ assert.equal(rn.profile.name,'Desktop HD');
+ assert.equal(rn.profile.id,'default');
+
+ assert.ok(L.deleteProfile(empty,'default').error);
+ const del=L.deleteProfile(rn.profiles,'2k-portrait-bb22-2');
+ assert.equal(del.profiles['2k-portrait-bb22-2'],undefined);
+ assert.equal(del.nextActiveId,'default');
+});

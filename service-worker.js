@@ -1,4 +1,4 @@
-const CACHE_NAME = "scattabrain-unified-shell-v5-8f07d0f3fcd6";
+const CACHE_NAME = "scattabrain-unified-shell-v5-96b6c9c5776c";
 // Cache Storage is per-origin, not per service-worker scope: /the-grind/ and /s2g/ share one
 // origin (scattabraingenius.github.io), so an unqualified CACHE_NAME could let one site's
 // activate cleanup delete the other site's live cache once their content hashes diverge.
@@ -64,13 +64,13 @@ const APP_SHELL = [
   "./studio/app.js?v=20261210-triage2",
   "./dash/",
   "./dash/index.html",
-  "./dash/dashboard.js?v=20261219-roster1",
-  "./dash/dashboard.css?v=20261219-roster1",
+  "./dash/dashboard.js?v=20261221-dash4",
+  "./dash/dashboard.css?v=20261221-dash4",
   "./dash/up-next.js?v=20261218-dash2",
-  "./dash/usage-widgets.js?v=20261218-dash2",
+  "./dash/usage-widgets.js?v=20261221-dash4",
   "./dash/tracker-card.js?v=20261218-dash2",
   "./dash/roster-card.js?v=20261219-roster1",
-  "./dash/layout.js?v=20261218-dash3",
+  "./dash/layout.js?v=20261221-dash4",
   "./dash/hourly.js?v=20261109-vault2",
   "./dash/next-task.js?v=20261109-vault2",
   "./capture/",
