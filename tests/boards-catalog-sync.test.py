@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -143,6 +144,37 @@ class CatalogSyncTest(unittest.TestCase):
         for private in [self.repo/'report', self.studio/'report']:
             with self.assertRaisesRegex(ValueError, 'outside'):
                 sync.sync(self.studio, self.catalog, private, write=True)
+
+    def test_archived_non_packet_lyric_keeps_logical_stem(self):
+        archived = self.studio/'99 Archive/Old Working Folders/01 Songs/Older/Lyrics/Older - Lyrics - v00 full - Scatta.md'
+        archived.parent.mkdir(parents=True)
+        archived.write_text('# Older\n\nArchived library lyric', encoding='utf-8')
+        self.add_file(archived, 'Older', 'v00')
+        self.save_catalog()
+        sync.sync(self.studio, self.catalog, self.private, write=True)
+        songs = sync.read_js(self.repo/'lyrics/songs.js')
+        older = next(s for s in songs if s['slug'] == 'older')
+        stem = older['versions'][0]['stem']
+        self.assertEqual(stem, 'studio/01 Songs/Older/Lyrics/Older - Lyrics - v00 full - Scatta.md')
+        self.assertNotIn('99 Archive', stem)
+
+    def test_archived_batches_produce_byte_identical_boards(self):
+        repo_archived = self.base/'repo-archived'
+        shutil.copytree(self.repo, repo_archived)
+        outputs = ['lyrics/songs.js', 'audio/tracks.js', 'lyrics/audio-links.js', 'studio/catalog.js']
+        sync.sync(self.studio, self.catalog, self.private/'unmoved', write=True)
+        unmoved = {rel: (self.repo/rel).read_bytes() for rel in outputs}
+        archive_dir = self.studio/'99 Archive/Old Working Folders'
+        archive_dir.mkdir(parents=True)
+        shutil.move(self.studio/'07 Batches', archive_dir/'07 Batches')
+        for row in self.rows:
+            if row['path'].startswith('07 Batches/'):
+                row['path'] = '99 Archive/Old Working Folders/' + row['path']
+        self.save_catalog()
+        sync.ROOT = repo_archived
+        sync.sync(self.studio, self.catalog, self.private/'archived', write=True)
+        archived = {rel: (repo_archived/rel).read_bytes() for rel in outputs}
+        self.assertEqual(unmoved, archived)
 
 
 class InstrumentalTitleTest(unittest.TestCase):
