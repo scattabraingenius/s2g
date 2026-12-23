@@ -212,6 +212,20 @@ def deck_claims(seat, rows):
     return claims
 
 
+def off_deck_writers(deck, rows):
+    """Writers the deck list has but the full list leaves out or doesn't mark on deck, as (deck seat, warning)."""
+    out = []
+    for seat, claims in deck:
+        for wid in writers_named(claims):
+            mine = [s for s, c in rows if wid in writers_named(c)]
+            if any(s.get("onDash") in (True, "true") for s in mine):
+                continue
+            why = "the full list doesn't mark it on deck" if mine else "it is missing from the full list"
+            out.append((seat, f"Writer check: {seat.get('name') or seat.get('id')} ({wid}) is in the deck list, but {why}. Kept off deck."))
+            break
+    return out
+
+
 def is_unknown_writer(seat):
     return bool(seat.get("invalidAssignment")) and seat.get("writerGuard") is True and not seat.get("minds")
 
@@ -378,6 +392,7 @@ def parse_export(path):
     deck = [(s, deck_claims(s, rows)) for s in given_deck or []]
     # Compared as the file gives them, before the checks below change anything.
     shared = shared_writers(rows, deck)
+    off_deck = off_deck_writers(deck, rows)
     for s, claims in rows:
         writer_warnings = check_writer(s, claims)
         if writer_warnings is not None:
@@ -398,10 +413,12 @@ def parse_export(path):
         warning = refuse_writer(*refusal)
         if warning not in warnings:
             warnings.append(warning)
+    warnings.extend(w for _, w in off_deck)
     if given_deck is None:
         data["onDeck"] = [s for s in data["allSeats"] if s.get("onDash")]
     else:
-        data["onDeck"] = [s for s in given_deck if not is_unknown_writer(s) and not any(is_unknown_writer(r) for r, _ in matching_rows(s, rows))]
+        data["onDeck"] = [s for s in given_deck if not is_unknown_writer(s) and not any(s is o for o, _ in off_deck)
+                          and not any(is_unknown_writer(r) for r, _ in matching_rows(s, rows))]
     return data, warnings
 
 

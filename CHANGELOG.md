@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's round 4 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 5f72428. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Catalog edits:** saving a model wrote all its fields, so of two devices' edits one was lost with no notice. An edit now saves only the fields it changes, and custom and built-in models settle field by field, like seats. Different fields both count. For the same field every device uses the same value, and the other is in the notice, Earlier edits and Export JSON, where it can be reapplied. An edit made after seeing another always wins, whatever the clocks say.
+- **Delete, rename, add, reset:** a model with an edit the delete hadn't seen stays, and the delete is listed. Seats set to a model's earlier name follow a rename. A model added on two devices lists the values not used. An edit made while another device resets keeps the whole model.
+- **Older version writing at the same time:** its model values are used where this version hasn't changed the field, and listed where they differ.
+- **Assigned while a reset cleared it:** the notice says the model left the catalog, and Reapply adds it back with its details.
+- **Open model row:** synced data arriving no longer clears what is typed. If the same field changed elsewhere, a message says so before you save.
+- **Importer:** a writer in the deck list that the full list omits or doesn't mark on deck is reported and kept off deck.
+- **Known:** Minds and model are separate fields, so if one device removes a Mind while another picks a model from it, the seat keeps both changes and shows a model outside its Minds; writers can't. Opening a page with thousands of edits is still slow. `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, 871b065, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
 ## 2026-12-23 | Roster: fixes for Tripwire's round 3 findings | Jig (Claude Opus 5.6)
 
 Local only on `desk/dream-team-roster-1223`, on top of 765b9f9. Not pushed or deployed. Tripwire re-review still to do.

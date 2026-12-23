@@ -339,3 +339,137 @@ test("An incomplete copy is repaired; a complete one is left alone", () => {
   assert.deepEqual(M.keepStale([], [], [old]), [], "a deleted source never starts a copy");
   assert.deepEqual(M.keepStale([old, { ...full, savedAt: 1 }]), []);
 });
+
+/* ---------- the model catalog, edited on several devices ---------- */
+const QA = { name: "QA Test", shortName: "QA", mind: "G", level: 3, score: 50, where: "Custom", note: "initial" };
+const modelEdit = (token, fields, seen, now, modelId = "qa-test") => M.stampRecords([{ id: `model-edit:${token}`, modelId, ...fields, at: now }], seen, now)[0];
+const added = modelEdit("0", QA, [], 100);
+const catalogModel = (list, id = "qa-test") => M.mergeState(list).models.find(m => m.id === id);
+const lost = list => M.mergeState(list).conflicts.map(({ seatId, values: { baseline, modelName, ...v } }) => [seatId, v]);
+const shuffled = list => list.map((r, i) => [(i * 7919 + 13) % 101, r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+
+test("Catalog: edits to different fields both count, for custom and built-in models, whatever the clocks say", () => {
+  for (const [id, start] of [["qa-test", [added]], ["sonnet-5-6", []]]) for (const [t1, t2] of [[200, 900], [900, 200], [500, 500]]) {
+    const a = modelEdit("a", { score: 88 }, start, t1, id), b = modelEdit("b", { note: "offline" }, start, t2, id), c = modelEdit("c", { level: 2 }, start, 300, id);
+    for (const list of [[...start, a, b, c], shuffled([...start, a, b, c])]) {
+      const m = catalogModel(list, id);
+      assert.deepEqual([m.score, m.note, m.level], [88, "offline", 2]);
+      assert.deepEqual(lost(list), []);
+    }
+  }
+});
+
+test("Catalog: the same field settles the same everywhere, the other value stays listed until an edit that saw it", () => {
+  for (const [id, start] of [["qa-test", [added]], ["sonnet-5-6", []]]) {
+    const a = modelEdit("a", { note: "from A" }, start, 900, id), b = modelEdit("b", { note: "from B", score: 7 }, start, 200, id);
+    const all = [...start, a, b];
+    for (const list of [all, all.slice().reverse()]) {
+      assert.deepEqual([catalogModel(list, id).note, catalogModel(list, id).score], ["from A", 7]);
+      assert.deepEqual(lost(list), [[`model:${id}`, { note: "from B" }]]);
+    }
+    const entry = M.buildOnDeckExport(M.mergeState(all)).earlierEdits[0];
+    const { patch } = M.modelPlan(id, entry.values, M.mergeState(all).models);
+    assert.deepEqual(patch, { note: "from B" });
+    const again = [...all, modelEdit("c", patch, all, 1, id)];
+    assert.deepEqual([catalogModel(again, id).note, lost(again)], ["from B", []], "a slow clock still wins over what it saw");
+    assert.deepEqual([catalogModel([...all, { id: `undo:${a.id}`, seq: 1 }], id).note, lost([...all, { id: `undo:${a.id}`, seq: 1 }])], ["from B", []]);
+    const kept = M.keptFromBackup(M.buildOnDeckExport(M.mergeState(all), 0), start);
+    assert.deepEqual(M.listKept(kept).map(k => [k.seatId, k.values.note]), [[`model:${id}`, "from B"]], "a backup restores it elsewhere");
+  }
+});
+
+test("Catalog: delete against edit, add against add, and rename", () => {
+  const del = modelEdit("d", { name: "QA Test", removed: true, usedBy: "[]" }, [added], 900), edit = modelEdit("e", { note: "kept" }, [added], 200);
+  const all = [added, del, edit];
+  assert.equal(catalogModel(all).note, "kept", "an edit the delete hadn't seen keeps the model");
+  assert.equal(catalogModel(all).score, 50);
+  assert.deepEqual(lost(all), [["model:qa-test", { removed: true }]]);
+  assert.deepEqual(M.modelPlan("qa-test", { removed: true }, M.mergeState(all).models).patch, { removed: true });
+  const both = [...all, modelEdit("f", { removed: true }, all, 1)];
+  assert.deepEqual([catalogModel(both), lost(both)], [undefined, []]);
+  assert.equal(catalogModel([added, del]), undefined);
+  assert.equal(catalogModel([added, del, { id: `undo:${del.id}`, seq: 1 }]).score, 50, "delete undone");
+  const back = modelEdit("g", { ...QA, note: "again" }, [added, del], 1);
+  assert.deepEqual([catalogModel([added, del, back]).note, lost([added, del, back])], ["again", []]);
+
+  const other = modelEdit("0b", { ...QA, score: 60 }, [], 300);
+  assert.deepEqual([catalogModel([added, other]).score, lost([added, other])], [60, [["model:qa-test", { score: 50 }]]]);
+
+  const rename = modelEdit("r", { name: "QA Two" }, [added], 900);
+  const seat = seatEdit("s", { activeModel: "QA Test" }, [added], 950), note = modelEdit("n", { note: "still here" }, [added], 200);
+  const st = M.mergeState([added, rename, seat, note]);
+  assert.equal(st.seats.find(s => s.id === "jig").activeModel, "QA Two", "a seat moved to the old name follows the rename");
+  assert.deepEqual([st.models.find(m => m.id === "qa-test").note, st.conflicts], ["still here", []]);
+  const clash = modelEdit("x", { ...QA, name: "QA Two", score: 9 }, [added], 950, "qa-two");
+  const two = M.mergeState([added, rename, clash]);
+  assert.equal(two.models.filter(m => m.name === "QA Two").length, 1);
+  assert.deepEqual(two.conflicts.map(c => c.values.score), [50], "two models given one name: the other's details are listed");
+});
+
+test("Catalog: a reset elsewhere leaves an unseen edit whole, and an unseen assignment's model recoverable", () => {
+  const reset = resetOf("r", [added], 900), edit = modelEdit("e", { note: "offline" }, [added], 200);
+  assert.deepEqual(catalogModel([added, ...reset, edit]), { ...QA, id: "qa-test", note: "offline", custom: true });
+  const seat = seatEdit("s", { activeModel: "QA Test" }, [added], 200), all = [added, ...reset, seat];
+  const st = M.mergeState(all);
+  assert.equal(st.seats.find(s => s.id === "jig").activeModel, "QA Test");
+  assert.equal(st.conflicts.length, 1);
+  const plan = M.modelPlan("qa-test", st.conflicts[0].values, st.models);
+  const { name, ...rest } = QA;
+  assert.deepEqual(plan.patch, { name, ...rest });
+  const fixed = [...all, modelEdit("f", plan.patch, all, 1)];
+  assert.deepEqual([catalogModel(fixed).score, lost(fixed)], [50, []]);
+  const del = modelEdit("d", { removed: true, usedBy: '["jig"]' }, [added, seat], 900);
+  assert.deepEqual(lost([added, seat, del]), [], "deleting a model you know is in use is not a conflict");
+});
+
+test("Catalog: an older version writing whole records can't silently replace a newer edit", () => {
+  const old = { id: "model:qa-test", ...QA, updated: 5 };
+  const mine = modelEdit("a", { score: 88 }, [old], 200);
+  assert.deepEqual([catalogModel([old, mine]).score, lost([old, mine])], [88, []]);
+  const theirs = { ...old, score: 70, note: "older page", updated: 9e12 };
+  const m = catalogModel([theirs, mine]);
+  assert.deepEqual([m.score, m.note, lost([theirs, mine])], [88, "older page", [["model:qa-test", { score: 70 }]]]);
+  assert.equal(catalogModel([mine]).note, "initial", "after the older version's Reset the edit still has its model");
+  const seen = modelEdit("b", { score: 71 }, [theirs, mine], 1);
+  assert.deepEqual(lost([theirs, mine, seen]), []);
+});
+
+test("Every value is in use, replaced by an edit that saw it, or listed: random histories on three devices", () => {
+  let n = 42;
+  const rnd = k => (n = (Math.imul(n, 1103515245) + 12345) >>> 0, Math.floor(n / 65536) % k);
+  const kinds = { "qa-test": { note: () => `n${rnd(1e4)}`, score: () => rnd(100), level: () => 1 + rnd(5) }, "sonnet-5-6": { note: () => `n${rnd(1e4)}`, score: () => rnd(100) } };
+  for (let round = 0; round < 150; round++) {
+    const seen = [[added], [added], [added]], seenBy = new Map(), all = [added];
+    for (let i = 0; i < 9; i++) {
+      const d = rnd(3);
+      if (rnd(3) === 0) { const from = seen[rnd(3)]; seen[d] = [...new Set([...seen[d], ...from])]; continue; }
+      const id = Object.keys(kinds)[rnd(2)], names = Object.keys(kinds[id]), f = names[rnd(names.length)];
+      const r = modelEdit(`${round}-${i}`, { [f]: kinds[id][f]() }, seen[d], rnd(1000), id);
+      seenBy.set(r, new Set(seen[d]));
+      seen[d] = [...seen[d], r];
+      all.push(r);
+    }
+    const st = M.mergeState(all);
+    assert.deepEqual(M.mergeState(shuffled(all)), st, "same on every device");
+    for (const r of all.slice(1)) for (const f of Object.keys(kinds[r.modelId])) {
+      if (r[f] === undefined) continue;
+      const used = st.models.find(m => m.id === r.modelId)[f] === r[f];
+      const replaced = all.some(x => x.modelId === r.modelId && x[f] !== undefined && seenBy.get(x) && seenBy.get(x).has(r));
+      const listed = st.conflicts.some(c => c.id === r.id && c.values[f] === r[f]);
+      assert.ok(used || replaced || listed, `${r.id} ${f}`);
+    }
+  }
+});
+
+test("Catalog: built-in delete or restore, two renames, a cleared value and an assignment, each against an unseen edit", () => {
+  const id = "sonnet-5-6", note = modelEdit("b", { note: "mine" }, [], 2, id);
+  const del = [modelEdit("a", { removed: true, usedBy: "[]" }, [], 9, id), note];
+  assert.deepEqual([catalogModel(del, id).note, lost(del)], ["mine", [[`model:${id}`, { removed: true }]]]);
+  assert.deepEqual(lost([modelEdit("a", { cleared: true }, [], 9, id), note]), [[`model:${id}`, { note: "mine" }]]);
+  const names = [added, modelEdit("a", { name: "One" }, [added], 900), modelEdit("b", { name: "Two" }, [added], 200)];
+  assert.deepEqual([catalogModel(names).name, lost(names)], ["One", [["model:qa-test", { name: "Two" }]]]);
+  const cleared = [added, modelEdit("a", { score: "" }, [added], 900), modelEdit("b", { score: 7 }, [added], 200)];
+  assert.deepEqual([catalogModel(cleared).score, lost(cleared)], [null, [["model:qa-test", { score: 7 }]]]);
+  const gone = [added, modelEdit("a", { removed: true, usedBy: "[]" }, [added], 900), seatEdit("s", { activeModel: "QA Test" }, [added], 200)];
+  assert.deepEqual([catalogModel(gone), lost(gone)], [undefined, [["model:qa-test", QA]]]);
+});

@@ -696,6 +696,224 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       ok(`Resetting device's clock ${clock}: resets, undos, offline and concurrent edits end the same on both devices and a fresh one`);
     }
 
+    /* ---------- the model catalog on several devices ---------- */
+    const QA = { id: "qa-test", name: "QA Test", shortName: "QA", mind: "G", level: 3, score: 50, where: "Custom", note: "initial", custom: true };
+    const row = (page, id) => page.locator(`tr[data-model-id="${id}"]`);
+    const openRow = (page, id) => page.click(`[data-act="edit-model"][data-model-id="${id}"]`);
+    async function fillRow(page, fields) {
+      for (const [f, v] of Object.entries(fields)) await (f === "level" || f === "mind" ? page.selectOption(`[data-me="${f}"]`, v) : page.fill(`[data-me="${f}"]`, v));
+    }
+    async function editModel(page, id, fields) {
+      await openRow(page, id);
+      await fillRow(page, fields);
+      await page.click('[data-act="save-model"]');
+      assert.match(await page.textContent("#toast"), /Saved/);
+    }
+    const catalogOf = async (page, id) => (await download(page, "#export-json-btn")).models.find(m => m.id === id) || null;
+    const has = (m, want) => (want ? !!m && Object.entries(want).every(([k, v]) => m[k] === v) : !m);
+    /* Every device, and one opened now, has the model like this and lists exactly these other values. */
+    async function catalogAgrees(fb, devices, id, want, listed, label) {
+      const fresh = await device(fb);
+      for (const [i, d] of [...devices, fresh].entries()) {
+        const who = `${label}: ${i === devices.length ? "fresh device" : `device ${i + 1}`}`;
+        await synced(d.page);
+        await waitFor(async () => has(await catalogOf(d.page, id), want), 5000, `${who}: ${JSON.stringify(want)}`);
+        await waitFor(async () => (await statusOf(d.page)).trim() === "Synced", 5000, `${who}: nothing waiting`);
+        const out = (await download(d.page, "#export-json-btn")).earlierEdits.map(({ values: { baseline, modelName, ...v } }) => v);
+        assert.deepEqual(out, listed, `${who}: Export JSON`);
+        const text = await conflictText(d.page);
+        if (listed.length) assert.match(text, /saved in your account/, who);
+        else assert.equal(text, "", `${who}: no notice`);
+      }
+      await fresh.close();
+    }
+    async function reapply(page, name) {
+      if (!(await page.locator(".kept-item").count())) await page.click('[data-kept-act="view"]');
+      await page.locator(".kept-item", { hasText: name }).locator('[data-kept-act="reapply"]').first().click();
+      await synced(page);
+    }
+    async function devices(count, withModel = true) {
+      const fb = createBackend(), list = [];
+      for (let i = 0; i < count; i++) list.push(await device(fb));
+      if (withModel) {
+        await importJson(list[0].page, { modelBaseline: M.MODEL_BASELINE, models: [QA] });
+        for (const d of list) await row(d.page, QA.id).waitFor({ state: "attached" });
+      }
+      return { fb, list, end: async () => { for (const d of list) await d.close(); } };
+    }
+
+    for (const id of [QA.id, "sonnet-5-6"]) {
+      const noteOnly = async p => editModel(p, id, { note: "unique offline note" }), scoreOnly = async p => editModel(p, id, { score: "88" });
+      for (const [offline, online] of [[noteOnly, scoreOnly], [scoreOnly, noteOnly]]) {
+        const { fb, list: [a, b, c], end } = await devices(3);
+        await setOnline(b.page, false);
+        await setOnline(c.page, false);
+        await offline(b.page);
+        await online(a.page);
+        await editModel(c.page, id, { level: "2" });
+        await setOnline(b.page, true);
+        await setOnline(c.page, true);
+        await catalogAgrees(fb, [a, b, c], id, { score: 88, note: "unique offline note", level: 2 }, [], `${id}, different fields`);
+        await end();
+      }
+      for (const [clock, skew] of Object.entries(SKEWS)) {
+        const { fb, list: [a, b], end } = await devices(2);
+        await setClock(a.page, skew);
+        await setOnline(b.page, false);
+        await editModel(b.page, id, { note: "note from B", score: "77" });
+        await editModel(a.page, id, { note: "note from A" });
+        await setOnline(b.page, true);
+        await waitFor(async () => has(await catalogOf(a.page, id), { score: 77 }), 5000, "B's edit reached A");
+        const win = (await catalogOf(a.page, id)).note, lose = win === "note from A" ? "note from B" : "note from A";
+        await catalogAgrees(fb, [a, b], id, { note: win, score: 77 }, [{ note: lose }], `${id}, same field, clock ${clock}`);
+        assert.match(await conflictText(b.page), /Two devices changed the same model/);
+        await b.page.click('[data-kept-act="view"]');
+        assert.match(await b.page.textContent(".kept-item"), new RegExp(`${win} → ${lose}`));
+        await reapply(b.page, lose);
+        await catalogAgrees(fb, [a, b], id, { note: lose, score: 77 }, [], `${id}, other value reapplied, clock ${clock}`);
+        await end();
+      }
+    }
+    ok("Catalog edits on two and three devices: different fields all survive, a lost value is listed, exported and reapplied, custom and built-in");
+
+    {
+      const { fb, list: [a, b, c], end } = await devices(3);
+      await setOnline(b.page, false);
+      await editModel(b.page, QA.id, { note: "edited offline" });
+      await a.page.click('[data-act="delete-model"][data-model-id="qa-test"]');
+      await synced(a.page);
+      await setOnline(b.page, true);
+      await catalogAgrees(fb, [a, b, c], QA.id, { note: "edited offline", score: 50 }, [{ removed: true }], "delete against edit");
+      await reapply(c.page, "QA Test");
+      await catalogAgrees(fb, [a, b, c], QA.id, null, [], "delete reapplied");
+      await importJson(a.page, { modelBaseline: M.MODEL_BASELINE, models: [QA] });
+      await row(c.page, QA.id).waitFor({ state: "attached" });
+      await c.page.click('[data-act="delete-model"][data-model-id="qa-test"]');
+      await synced(c.page);
+      await undo(c.page);
+      await catalogAgrees(fb, [a, b, c], QA.id, QA, [], "added again, deleted and undone");
+      await end();
+    }
+    {
+      const { fb, list: [a, b, c], end } = await devices(3);
+      for (const d of [b, c]) await setOnline(d.page, false);
+      await changeModel(a.page, "ledger", "QA Test");
+      await editModel(a.page, QA.id, { name: "QA Renamed" });
+      await editModel(b.page, QA.id, { score: "91" });
+      await editOffline(c.page, "jig", "QA Test");
+      for (const d of [b, c]) await setOnline(d.page, true);
+      await catalogAgrees(fb, [a, b, c], QA.id, { name: "QA Renamed", score: 91, note: "initial" }, [], "rename");
+      for (const d of [a, b, c]) for (const id of ["ledger", "jig"]) await shows(d.page, id, "QA Renamed");
+      await end();
+    }
+    {
+      const { fb, list: [a, b], end } = await devices(2, false);
+      await setOnline(b.page, false);
+      const add = async (p, score) => { await p.fill("#nm-name", "Both Added"); await p.fill("#nm-score", score); await p.click('#add-model-form button[type="submit"]'); };
+      await add(b.page, "11");
+      await add(a.page, "22");
+      await setOnline(b.page, true);
+      await waitFor(() => board(fb).conflicts.length === 1, 5000, "both adds arrived");
+      const { score } = board(fb).models.find(m => m.id === "both-added");
+      await catalogAgrees(fb, [a, b], "both-added", { score }, [{ score: score === 11 ? 22 : 11 }], "added on both");
+      await end();
+    }
+    ok("Catalog: delete against edit, rename against edit and assignment, and the same model added twice lose nothing silently");
+
+    {
+      const { fb, list: [a, b, c], end } = await devices(3);
+      await setOnline(b.page, false);
+      await reset(a.page);
+      await editOffline(b.page, "jig", "QA Test");
+      await setOnline(b.page, true);
+      const { id, custom, ...details } = QA;
+      await catalogAgrees(fb, [a, b, c], QA.id, null, [details], "assigned while a reset cleared it");
+      for (const d of [a, b, c]) {
+        await shows(d.page, "jig", "QA Test");
+        assert.match(await conflictText(d.page), /No longer in the model catalog, but still chosen by an edit made on another device: QA Test\. Reapply adds it back/);
+      }
+      await reapply(a.page, "QA Test");
+      await catalogAgrees(fb, [a, b, c], QA.id, QA, [], "definition reapplied");
+      await end();
+    }
+    {
+      const { fb, list: [a, b], end } = await devices(2);
+      await setOnline(b.page, false);
+      await reset(a.page);
+      await editModel(b.page, QA.id, { note: "edited offline" });
+      await setOnline(b.page, true);
+      await catalogAgrees(fb, [a, b], QA.id, { ...QA, note: "edited offline" }, [], "edited while a reset cleared it");
+      await reset(a.page);
+      await waitFor(async () => !(await row(b.page, QA.id).count()), 5000, "cleared by a reset that saw the edit");
+      await undo(a.page);
+      await catalogAgrees(fb, [a, b], QA.id, { ...QA, note: "edited offline" }, [], "reset undone");
+      await end();
+    }
+    ok("Catalog: a reset on another device leaves an offline edit's model whole and an assigned model's details recoverable");
+
+    {
+      const { fb, list: [a, b, c], end } = await devices(3);
+      await setOnline(b.page, false);
+      await editModel(b.page, QA.id, { score: "88" });
+      await importJson(a.page, { modelBaseline: M.MODEL_BASELINE, models: [{ ...QA, note: "from a backup" }] });
+      const o = await device(fb, { old: true });
+      await importJson(o.page, { models: [{ ...QA, level: 1, note: "from the older version" }, { ...QA, id: "old-only", name: "Old Only" }] });
+      await o.page.click('[data-act="edit-model"][data-model-id="old-only"]');
+      await o.page.fill('[data-me="score"]', "33");
+      await o.page.click('[data-act="save-model"]');
+      await synced(o.page);
+      assert.match(await statusOf(b.page), /1 waiting/);
+      await b.open();
+      await waitFor(() => board(fb).models.find(m => m.id === QA.id).score === 88, 5000, "the queued edit was sent after a reload");
+      await catalogAgrees(fb, [a, b, c], QA.id, { score: 88, note: "from a backup" }, board(fb).conflicts.map(({ values: { baseline, modelName, ...v } }) => v), "reload, import and an older version");
+      assert.ok(board(fb).conflicts.some(x => x.values.note === "from the older version"), "the older version's note is listed");
+      await editModel(c.page, "old-only", { note: "newer note" });
+      await reset(o.page);
+      await catalogAgrees(fb, [a, b, c], "old-only", { score: 33, note: "newer note" }, board(fb).conflicts.map(({ values: { baseline, modelName, ...v } }) => v), "older version's reset");
+      await o.close();
+      await end();
+    }
+    ok("Catalog: a queued edit survives a reload, an import and an older version editing and resetting at the same time");
+
+    {
+      const { fb, list: [a, b], end } = await devices(2);
+      await openRow(b.page, QA.id);
+      await fillRow(b.page, { note: "half typed", score: "60" });
+      await editModel(a.page, QA.id, { score: "70", level: "5" });
+      await waitFor(async () => /Changed on another device while you were editing: Index score \(now 70\)/.test(await b.page.textContent("#toast")), 5000, "clash is reported");
+      assert.deepEqual([await b.page.inputValue('[data-me="note"]'), await b.page.inputValue('[data-me="score"]'), await b.page.inputValue('[data-me="level"]')], ["half typed", "60", "5"]);
+      await b.page.fill('[data-me="score"]', "70");
+      await b.page.click('[data-act="save-model"]');
+      await synced(b.page);
+      await catalogAgrees(fb, [a, b], QA.id, { score: 70, level: 5, note: "half typed" }, [], "typed while synced data arrived");
+      await end();
+    }
+    ok("Catalog: what is typed in an open row survives another device's edit arriving");
+
+    {
+      const { fb, list: [a, b, c], end } = await devices(3, false);
+      for (const d of [b, c]) await setOnline(d.page, false);
+      await changeModel(a.page, "jig", "Sonnet 5.6");
+      await b.page.click("#edit-rules-btn");
+      await b.page.selectOption('[data-rule-level="jig"]', "2");
+      await c.page.click('#seat-jig button[data-act="toggle-dash"]');
+      await c.page.click("#edit-rules-btn");
+      await c.page.selectOption('[data-rule-status="jig"]', "On call");
+      for (const d of [b, c]) await setOnline(d.page, true);
+      await agree(fb, [a, b, c], { jig: "Sonnet 5.6" }, "", "seat fields");
+      const s = seatIn(fb, "jig");
+      assert.deepEqual([s.activeModel, s.level, s.onDash, s.status], ["Sonnet 5.6", 2, false, "On call"]);
+      for (const d of [a, b]) await setOnline(d.page, false);
+      if (!(await a.page.locator('[data-rule-level="jig"]').count())) await a.page.click("#edit-rules-btn");
+      await a.page.selectOption('[data-rule-level="jig"]', "3");
+      await b.page.selectOption('[data-rule-level="jig"]', "1");
+      for (const d of [a, b]) await setOnline(d.page, true);
+      await agree(fb, [a, b, c], { jig: "Sonnet 5.6" }, "Jig", "same seat field");
+      assert.deepEqual([seatIn(fb, "jig").level, board(fb).conflicts.map(x => x.values.level)].flat().sort(), [1, 3]);
+      await end();
+    }
+    ok("Seats: model, level, On Dash and status changed on three devices all survive; a clash on one field is listed");
+
     console.log(`\nPASS: ${pass}/${pass} roster upgrade checks`);
   } finally {
     await browser.close();

@@ -362,6 +362,28 @@ class SyncRosterTests(unittest.TestCase):
             data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
             self.assertEqual([s["activeModel"] for s in data["onDeck"]], ["Opus 5.6", "GPT Sol 6.2", "Gemini Helium", "GPT Astra 6.3"])
 
+    def test_deck_writer_the_full_list_does_not_back(self):
+        """A writer in the deck list that the full list omits, or doesn't mark on deck, is reported and kept off."""
+        cue = {"id": "cue", "name": "Cue", "minds": ["A"], "activeModel": "Opus 5.6", "onDash": True}
+        jig = {"id": "jig", "name": "Jig", "minds": ["A"], "activeModel": "Opus 5.6", "onDash": True}
+        unmarked = {k: v for k, v in cue.items() if k != "onDash"}
+        cases = [([jig], "missing from the full list"), ([jig, {**cue, "onDash": False}], "doesn't mark it on deck"),
+                 ([jig, unmarked], "doesn't mark it on deck"), ([jig, cue], None)]
+        with tempfile.TemporaryDirectory() as td:
+            export, out_dir = Path(td) / "export.json", Path(td) / "out"
+            for all_seats, why in cases:
+                for deck_cue in (cue, {"name": "CUE", "activeModel": "Opus 5.6"}):
+                    export.write_text(json.dumps({"format": "s2g-roster-on-deck-v1", "allSeats": all_seats, "onDeck": [jig, deck_cue]}), encoding="utf-8")
+                    res = self.run_cli("--from-export", str(export), "--out-dir", str(out_dir), "--write")
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    names = [s["name"].lower() for s in json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))["onDeck"]]
+                    if why:
+                        self.assertEqual(res.stderr.count("Kept off deck"), 1, res.stderr)
+                        self.assertIn(why, res.stderr)
+                        self.assertEqual(names, ["jig"])
+                    else:
+                        self.assertEqual((res.stderr, names), ("", ["jig", "cue"]))
+
     def test_refuses_write_inside_repo(self):
         with tempfile.TemporaryDirectory() as td:
             export = Path(td) / "export.json"
