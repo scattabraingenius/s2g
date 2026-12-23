@@ -29,6 +29,12 @@ SHORT_ALIASES = {
     "terra 6.1": "GPT Terra 6.1",
     "luna 6": "GPT Luna 6",
 }
+WRITER_GUARD_IDS = {"cue", "mischief", "cold-read-writer"}
+STATUS_TAGS = {
+    "benched": "Benched",
+    "hold": "Hold",
+    "on call": "On call",
+}
 
 
 def infer_mind(model_name):
@@ -51,21 +57,26 @@ def slugify(text):
     return re.sub(r"[^a-z0-9]+", "-", (text or "").lower().strip()).strip("-")
 
 
+def read_ods_row_cells(tr):
+    cells = []
+    for tc in tr.findall("table:table-cell", NS):
+        rep_c = int(tc.attrib.get(f"{{{NS['table']}}}number-columns-repeated", "1"))
+        texts = ["".join(p.itertext()) for p in tc.findall("text:p", NS)]
+        val = " / ".join(t for t in texts if t != "")
+        if rep_c > 30 and not val:
+            continue
+        for _ in range(min(rep_c, 25)):
+            cells.append(val)
+    while cells and cells[-1] == "":
+        cells.pop()
+    return cells
+
+
 def read_ods_rows(sheet_elem):
     rows = []
     for tr in sheet_elem.findall("table:table-row", NS):
         rep_r = int(tr.attrib.get(f"{{{NS['table']}}}number-rows-repeated", "1"))
-        cells = []
-        for tc in tr.findall("table:table-cell", NS):
-            rep_c = int(tc.attrib.get(f"{{{NS['table']}}}number-columns-repeated", "1"))
-            texts = ["".join(p.itertext()) for p in tc.findall("text:p", NS)]
-            val = " / ".join(t for t in texts if t != "")
-            if rep_c > 30 and not val:
-                continue
-            for _ in range(min(rep_c, 25)):
-                cells.append(val)
-        while cells and cells[-1] == "":
-            cells.pop()
+        cells = read_ods_row_cells(tr)
         if cells:
             for _ in range(min(rep_r, 5)):
                 rows.append(cells)
@@ -86,10 +97,16 @@ def parse_ods(path):
     roster_sheet = sheets["Roster"]
     header = []
     for hr in roster_sheet.findall(".//table:table-header-rows/table:table-row", NS):
-        cells = [" / ".join("".join(pe.itertext()) for pe in c.findall("text:p", NS)) for c in hr.findall("table:table-cell", NS)]
+        cells = read_ods_row_cells(hr)
         if any(cells):
             header = [c.strip() for c in cells]
             break
+    if not header:
+        for row in read_ods_rows(roster_sheet):
+            low = [c.strip().lower() for c in row]
+            if "name" in low and ("status" in low or "hermes id" in low):
+                header = [c.strip() for c in row]
+                break
 
     def col_idx(name, default):
         for i, h in enumerate(header):
@@ -132,7 +149,14 @@ def parse_ods(path):
         level = int(lv_raw) if lv_raw.isdigit() else None
         minds = [m for m in get(i_mind).split() if m in ("A", "O", "G", "Custom")]
         status = get(i_status) or "Active"
-        fixed = active.lower() == "brain" or get(i_hid).lower() == "(human)"
+        status_low = status.lower()
+        hid = get(i_hid)
+        hid_low = hid.lower()
+        seat_id = slugify(get(i_aka) if name.lower().startswith("scattabrain") else name)
+        fixed = active.lower() == "brain" or hid_low == "(human)"
+        helper = hid_low == "(setting)"
+        role_card = hid_low == "(role card)"
+        writer_guard = seat_id in WRITER_GUARD_IDS
         if not fixed and minds and active:
             m_mind = infer_mind(active)
             if m_mind not in minds:
@@ -140,7 +164,7 @@ def parse_ods(path):
                     f"Mind mismatch: {name} has allowed Minds {minds} but Active Model '{active}' infers Mind '{m_mind}'."
                 )
         seats.append({
-            "id": slugify(get(i_aka) if name.lower().startswith("scattabrain") else name),
+            "id": seat_id,
             "num": num,
             "name": name,
             "aka": get(i_aka),
@@ -152,8 +176,11 @@ def parse_ods(path):
             "activeModel": active,
             "activeModelMind": None if fixed else infer_mind(active),
             "modelOptions": options_by_name.get(name, []),
-            "onDash": (not fixed) and status == "Active" and get(i_hid).lower() != "(setting)",
-            "hermesId": get(i_hid),
+            "onDash": (not fixed) and (not helper) and (not role_card) and status_low in ("core", "active"),
+            "writerGuard": writer_guard,
+            "roleCard": role_card,
+            "helper": helper,
+            "hermesId": hid,
         })
 
     on_deck = [s for s in seats if s["onDash"]]
@@ -201,13 +228,21 @@ def format_markdown(data):
     for s in data.get("onDeck", []):
         lv = f"L{s['level']}" if s.get("level") is not None else "—"
         minds = " ".join(s.get("minds") or []) or "—"
-        tag = " (Benched)" if s.get("status") == "Benched" else " (Trial)" if s.get("trial") else ""
+        status_tag = STATUS_TAGS.get((s.get("status") or "").strip().lower())
+        tag = f" ({status_tag})" if status_tag else " (Trial)" if s.get("trial") else ""
         lines.append(f"| {s.get('name', '')}{tag} | {s.get('room', '')} | {lv} | {minds} | {s.get('activeModel', '')} |")
 
     others = [s for s in data.get("allSeats", []) if not s.get("onDash") and s.get("id") != "scatta"]
     if others:
+        def other_prefix(s):
+            status_tag = STATUS_TAGS.get((s.get("status") or "").strip().lower())
+            if status_tag:
+                return f"{status_tag}, "
+            if s.get("helper"):
+                return "Helper, "
+            return ""
         summary = ", ".join(
-            f"{s.get('name')} ({'Benched, ' if s.get('status') == 'Benched' else 'Helper, ' if s.get('helper') else ''}{s.get('activeModel')})"
+            f"{s.get('name')} ({other_prefix(s)}{s.get('activeModel')})"
             for s in others
         )
         lines.extend(["", f"Off dash / benched: {summary}."])

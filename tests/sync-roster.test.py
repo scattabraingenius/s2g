@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "sync-roster.py"
@@ -78,6 +79,34 @@ def build_synthetic_ods(path: Path):
         z.writestr("content.xml", content_xml)
 
 
+def build_ods_from_rows(path: Path, headers, rows):
+    def render_row(cells):
+        inner = "".join(
+            f"<table:table-cell><text:p>{escape(str(c))}</text:p></table:table-cell>"
+            for c in cells
+        )
+        return f"<table:table-row>{inner}</table:table-row>"
+
+    header_xml = render_row(headers)
+    rows_xml = "\n      ".join(render_row(r) for r in rows)
+    content_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content
+  xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+  <office:body><office:spreadsheet>
+    <table:table table:name="Roster">
+      <table:table-header-rows>
+        {header_xml}
+      </table:table-header-rows>
+      {rows_xml}
+    </table:table>
+  </office:spreadsheet></office:body>
+</office:document-content>"""
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("content.xml", content_xml)
+
+
 class SyncRosterTests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, "-B", str(SCRIPT), *args], capture_output=True, text=True)
@@ -142,6 +171,94 @@ class SyncRosterTests(unittest.TestCase):
             res = self.run_cli("--from-export", str(export), "--out-dir", str(ROOT / "roster-tmp"), "--write")
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("Refusing to write", res.stderr)
+
+    def test_new_14_col_20_seat_workbook(self):
+        headers = [
+            "#", "Name", "Aka", "Active Model", "Level", "Mind", "Model Options",
+            "Role", "Job", "Room", "Status", "Hermes ID", "Formerly", "Notes",
+        ]
+        rows = [
+            ["1", "ScattaBrain", "Scatta", "Brain", "", "", "", "Owner", "Calls the shots", "All", "Owner", "(human)", "", ""],
+            ["2", "Switchboard", "sb", "Opus 5.5", "5", "A O G", "Opus 5.5", "Coordinator", "Routes tasks", "Control", "Core", "default", "", ""],
+            ["3", "Talkback", "tb", "Opus 5.5", "5", "A O G", "Opus 5.5", "Producer", "Guides sessions", "Booth", "Core", "talkback", "", ""],
+            ["4", "Cue", "cue", "Opus 5.5", "5", "A", "Opus 5.5", "Writer", "Drafts hooks", "Booth", "Core", "cue", "", ""],
+            ["5", "MisChief", "mc", "GPT Astra 6.3", "5", "O", "Astra 6.3", "Writer", "Drafts verses", "Booth", "Core", "mischief", "", ""],
+            ["6", "Cold Read · writer", "cw", "Gemini Neon", "4", "G", "Gemini Neon", "Writer", "Cold reads drafts", "Booth", "core", "cold-read-writer", "", ""],
+            ["7", "Receipts", "rc", "Gemini Neon", "4", "G A", "Gemini Neon", "Research", "Checks facts", "Records", "Core", "receipts", "", ""],
+            ["8", "Ledger", "lg", "Sonnet 5.5", "4", "A G", "Sonnet 5.5", "Records", "Files notes", "Records", "Core", "ledger", "", ""],
+            ["9", "Jig", "jg", "GPT Astra 6.3", "5", "O A", "Astra 6.3", "Builder", "Builds tools", "Lab", "Core", "jig", "", ""],
+            ["10", "Tripwire", "tw", "Sonnet 5.5", "4", "A O", "Sonnet 5.5", "QA", "Tests builds", "Lab", "Core", "tripwire", "", ""],
+            ["11", "Fader", "fd", "Sonnet 5.5", "3", "A", "Sonnet 5.5", "Mix", "Balances levels", "Booth", "On call", "(role card)", "", ""],
+            ["12", "Sightline", "sl", "Gemini Neon", "3", "G", "Gemini Neon", "Visuals", "Checks layout", "Lab", "On call", "(role card)", "", ""],
+            ["13", "Patchbay", "pb", "GPT Sol 6.2", "3", "O", "Sol 6.2", "Wiring", "Maps routes", "Lab", "Hold", "(role card)", "", ""],
+            ["14", "Vault", "vt", "Sonnet 5.5", "3", "A", "Sonnet 5.5", "Archive", "Stores logs", "Records", "Hold", "(role card)", "", ""],
+            ["15", "Needle", "nd", "Gemini Neon", "4", "G", "Gemini Neon", "Audio", "Listens closely", "Booth", "On call", "needle", "", ""],
+            ["16", "Bench One", "b1", "GPT Sol 6.2", "3", "O", "Sol 6.2", "Support", "Stands by", "Guest", "Hold", "bench-one", "", ""],
+            ["17", "Radar", "rd", "OpenRouter Auto", "2", "Custom", "OpenRouter Auto", "Scout", "Scans updates", "Guest", "Benched", "radar", "", ""],
+            ["18", "Backup", "bk", "GPT Terra 6.1", "2", "O", "Terra 6.1", "Reserve", "Keeps warm", "Guest", "benched", "backup", "", ""],
+            ["19", "Roadie A", "ra", "GPT Terra 6.1", "1", "O", "Terra 6.1", "Helper", "Carries gear", "All", "Active", "(setting)", "", ""],
+            ["20", "Roadie B", "rb", "Haiku 5", "1", "A", "Haiku 5", "Helper", "Runs errands", "All", "Active", "(setting)", "", ""],
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            ods = tdp / "roster-14col.ods"
+            out_dir = tdp / "out"
+            build_ods_from_rows(ods, headers, rows)
+            res = self.run_cli("--ods", str(ods), "--out-dir", str(out_dir), "--write")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Seats: 20 total, 9 on deck", res.stdout)
+            data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(data["allSeats"]), 20)
+            self.assertEqual(len(data["onDeck"]), 9)
+            by_id = {s["id"]: s for s in data["allSeats"]}
+            self.assertIn("cold-read-writer", by_id)
+            self.assertTrue(by_id["cold-read-writer"]["onDash"])
+            self.assertTrue(by_id["cold-read-writer"]["writerGuard"])
+            self.assertTrue(by_id["cue"]["writerGuard"])
+            self.assertTrue(by_id["mischief"]["writerGuard"])
+            self.assertFalse(by_id["switchboard"]["writerGuard"])
+            for rid in ("fader", "sightline", "patchbay", "vault"):
+                self.assertTrue(by_id[rid]["roleCard"])
+                self.assertFalse(by_id[rid]["onDash"])
+            for oid in ("bench-one", "radar", "backup", "roadie-a", "roadie-b"):
+                self.assertFalse(by_id[oid]["onDash"])
+            self.assertTrue(by_id["roadie-a"]["helper"])
+            md = (out_dir / "on-deck.md").read_text(encoding="utf-8")
+            self.assertIn("Fader (On call, Sonnet 5.5)", md)
+            self.assertIn("Bench One (Hold, GPT Sol 6.2)", md)
+            self.assertIn("Backup (Benched, GPT Terra 6.1)", md)
+            self.assertIn("Roadie A (Helper, GPT Terra 6.1)", md)
+
+    def test_legacy_rank_column_workbook(self):
+        headers = [
+            "#", "Name", "Aka", "Active Model", "Level", "Mind", "Model Options",
+            "Role", "Job", "Room", "Status", "Rank", "Hermes ID", "Formerly", "Notes",
+        ]
+        rows = [
+            ["1", "ScattaBrain", "Scatta", "Brain", "", "", "", "Owner", "Calls the shots", "All", "Active", "0", "(human)", "", ""],
+            ["2", "Switchboard", "sb", "GPT Astra 6.3", "5", "A O G", "Astra 6.3", "Ops", "Runs ops", "The Lab", "Active", "1", "default", "", ""],
+            ["3", "Roadie A", "ra", "GPT Terra 6.1", "1", "O", "Terra 6.1", "Helper", "Carries gear", "All", "Active", "9", "(setting)", "", ""],
+            ["4", "Radar", "rd", "OpenRouter Auto", "2", "Custom", "OpenRouter Auto", "Scout", "Scans updates", "Guest", "Benched", "10", "radar", "", ""],
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            ods = tdp / "roster-legacy.ods"
+            out_dir = tdp / "out"
+            build_ods_from_rows(ods, headers, rows)
+            res = self.run_cli("--ods", str(ods), "--out-dir", str(out_dir), "--write")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Seats: 4 total, 1 on deck", res.stdout)
+            data = json.loads((out_dir / "on-deck.json").read_text(encoding="utf-8"))
+            by_id = {s["id"]: s for s in data["allSeats"]}
+            self.assertEqual(by_id["switchboard"]["hermesId"], "default")
+            self.assertTrue(by_id["switchboard"]["onDash"])
+            self.assertEqual(by_id["scatta"]["hermesId"], "(human)")
+            self.assertFalse(by_id["scatta"]["onDash"])
+            self.assertEqual(by_id["roadie-a"]["hermesId"], "(setting)")
+            self.assertTrue(by_id["roadie-a"]["helper"])
+            self.assertFalse(by_id["roadie-a"]["onDash"])
+            self.assertEqual(by_id["radar"]["hermesId"], "radar")
+            self.assertFalse(by_id["radar"]["onDash"])
 
 
 if __name__ == "__main__":

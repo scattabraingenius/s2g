@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23 | Roster: Dream Team v02, 20 seats | Cold Read first pass (agy gemini-4-neon-medium), Jig (Claude Opus 5.6) review and fixes
+
+Local only on `desk/dream-team-roster-1223` from c98c5f7. Not pushed or deployed. Independent QA (Tripwire) still to do.
+
+- **Seats:** 20 records in five rooms. 9 Core on deck, 5 On call (Receipts plus role cards Fader, Sightline, Patchbay, Vault), Needle on Hold, Customs, Radar and Unc Benched, plus Scatta (Owner) and Roadies (helper). Cold Read · writer is its own sealed seat, separate from Cold Read the challenger.
+- **Models:** active models are what Hermes runs now, not the workbook's first choices. Changed since Dec 21: Switchboard is on Opus 5.6, Tripwire on GPT Astra 6.3.
+- **Guards:** writer Minds are pinned (A / O / G) against saved records, imports, rule edits and relabelled catalog models. Records and backups from an older baseline can't change model, level, Minds or status, or put Hold, Benched or On call seats on deck. An older "hide from dash" is still honored. Restoring a pre-Dec 23 backup now keeps current seats and brings in only its custom models and logs.
+- **Importer:** `scripts/sync-roster.py` counts Core seats as on deck (it returned 0 for the new workbook) and still reads older Rank-column sheets the same way.
+- **First pass:** Cold Read ran three sandboxed prompts with credits off and no fallback. Jig then added the relabelled-model guard, fixed option order and asset versions, and extended the tests.
+- **Checks (macOS, headless Chrome, simulated accounts only):** roster unit 10/10, roster browser 14/14 (Grid and Rooms overflow at 1920/1440/768/390, Dashboard card at 1440/390), importer 6/6, list-sync 19/19, unified PWA passed, separate PWA identities 6/6, app bar 11/11, dashboard rebuild 8/8. The v02 workbook imports as 20 seats, 9 on deck.
+- **Rollback:** revert this commit. The older code ignores the models in records saved on this baseline, but does read their status, level, Minds and On Dash.
+
 ## 2026-12-21 05:48 EST | Switchboard (GPT-6.3-astra) + Cold Read (agy gemini-4-neon-medium) | Desk vocals
 
 Local only: desk/voices-1221 from 525b7d8. Added exactly 12 verified Never Enough and Mouth Open vocals, 6 matching lyric versions and two ordered sessions. 533 older take records kept. Updated cache and parity assertions. No ratings accessed. Both widths tested with synthetic owner: exact words/IDs, session selection and order, score and ink reload. Sync 13 passed; active parity passed. Legacy tracker harness timed out at owner-open also on base. Whole-inventory comparison requires private companion fixtures and removal approval, not used. Hold Pages release for explicit approval of these tracks and lyrics.

@@ -34,7 +34,7 @@
 
   function selectLineup(records, modelApi) {
     const M = modelApi || globalThis.S2GRosterModel;
-    if (!M) return { seats: [], models: [], totalOnDash: 0, totalActive: 0, totalBenched: 0, hiddenCount: 0 };
+    if (!M) return { seats: [], models: [], totalOnDash: 0, totalActive: 0, totalCore: 0, totalOnCall: 0, totalHold: 0, totalBenched: 0, hiddenCount: 0 };
     const state = M.mergeState(records);
     const sel = M.selectOnDash(state.seats);
     return Object.assign({ models: state.models }, sel);
@@ -70,12 +70,16 @@
       const rc = roomColor(seat.room, M);
       const displayModel = mInfo && mInfo.shortName && !seat.fixed ? mInfo.shortName : seat.activeModel;
       const lvl = Number.isFinite(seat.level) ? `<span class="ro-lvl">L${seat.level}</span>` : "";
+      const statusTag = (seat.status === "Hold" || seat.status === "Benched" || seat.status === "On call")
+        ? `<span class="ro-trial" title="${esc(seat.status)}">${esc(seat.status)}</span>`
+        : "";
       const trial = seat.trial ? `<span class="ro-trial" title="Trial">Trial</span>` : "";
       return `<li class="ro-row">
         <a class="ro-link" href="../roster/#seat-${encodeURIComponent(seat.id)}">
           <span class="ro-seat">
             <span class="ro-room-dot" style="background:${esc(rc)}" title="${esc(seat.room)}" aria-hidden="true"></span>
             <span class="ro-name">${esc(seat.name)}</span>
+            ${statusTag}
             ${trial}
           </span>
           <span class="ro-model">

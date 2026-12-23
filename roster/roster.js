@@ -153,16 +153,15 @@
   }
 
   function seatToRecord(seat, patch) {
-    const existing = store.items().find(it => it.id === `seat:${seat.id}`);
     const base = {
       id: `seat:${seat.id}`,
-      /* The merged seat value, not the stored one: a stored model older than the baseline is stale. */
+      /* Build from the merged seat, never from a potentially stale stored record. */
       activeModel: seat.activeModel,
-      onDash: existing && typeof existing.onDash === "boolean" ? existing.onDash : !!seat.onDash,
-      level: existing && existing.level !== undefined ? existing.level : seat.level,
-      minds: existing && existing.minds != null ? existing.minds : JSON.stringify(seat.minds || []),
-      status: existing && existing.status ? existing.status : seat.status,
-      changedAt: existing && existing.changedAt ? existing.changedAt : 0,
+      onDash: !!seat.onDash,
+      level: seat.level ?? null,
+      minds: JSON.stringify(Array.isArray(seat.minds) ? seat.minds : []),
+      status: seat.status,
+      changedAt: seat.changedAt || 0,
       baseline: M.MODEL_BASELINE
     };
     return Object.assign(base, patch);
@@ -230,15 +229,17 @@
   }
 
   function matchesFilter(seat) {
-    if (filterMode === "active" && seat.status !== "Active") return false;
+    if (filterMode === "core" && seat.status !== "Core") return false;
+    if (filterMode === "oncall" && seat.status !== "On call") return false;
     if (filterMode === "ondash" && !seat.onDash) return false;
+    if (filterMode === "hold" && seat.status !== "Hold") return false;
     if (filterMode === "benched" && seat.status !== "Benched") return false;
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       const hay = [
         seat.name, seat.aka, seat.role, seat.job, seat.room,
         seat.activeModel, seat.status, seat.hermesId, seat.formerly,
-        (seat.minds || []).join(" "), seat.notes
+        seat.runBy, (seat.minds || []).join(" "), seat.notes
       ].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -279,25 +280,38 @@
     return `<select class="model-select" data-seat="${esc(seat.id)}" aria-label="Choose active model for ${esc(seat.name)}">${groups.join("")}</select>`;
   }
 
+  function statusClass(status) {
+    if (status === "Core") return "core";
+    if (status === "On call") return "oncall";
+    if (status === "Hold") return "hold";
+    if (status === "Benched") return "benched";
+    if (status === "Active") return "active";
+    return "core";
+  }
+
   function renderRulesBox(seat) {
     if (!editRules || seat.fixed) return "";
     const levelOpts = [5, 4, 3, 2, 1].map(lv =>
       `<option value="${lv}"${seat.level === lv ? " selected" : ""}>Level ${lv}</option>`
     ).join("");
+    const dis = seat.writerGuard ? " disabled" : "";
     const mindChecks = M.MIND_ORDER.map(code => {
       const checked = (seat.minds || []).includes(code) ? " checked" : "";
       const meta = M.MIND_META[code];
-      return `<label><input type="checkbox" data-rule-mind="${esc(code)}" data-seat="${esc(seat.id)}"${checked}>${esc(meta.code)}</label>`;
+      return `<label><input type="checkbox" data-rule-mind="${esc(code)}" data-seat="${esc(seat.id)}"${checked}${dis}>${esc(meta.code)}</label>`;
     }).join("");
-    const statusOpts = ["Active", "Benched"].map(st =>
-      `<option value="${st}"${seat.status === st ? " selected" : ""}>${st}</option>`
+    const statuses = Array.isArray(M.STATUSES) && M.STATUSES.length
+      ? M.STATUSES
+      : ["Core", "On call", "Hold", "Benched", "Active"];
+    const statusOpts = statuses.map(st =>
+      `<option value="${esc(st)}"${seat.status === st ? " selected" : ""}>${esc(st)}</option>`
     ).join("");
     return `<div class="rules-box" aria-label="Rules for ${esc(seat.name)}">
       <div class="rules-row">
         <label>Level <select data-rule-level="${esc(seat.id)}" aria-label="Seat level for ${esc(seat.name)}">${levelOpts}</select></label>
         <label>Status <select data-rule-status="${esc(seat.id)}" aria-label="Status for ${esc(seat.name)}">${statusOpts}</select></label>
       </div>
-      <div class="rules-row"><span class="dim">Minds:</span>${mindChecks}</div>
+      <div class="rules-row"><span class="dim">Minds:</span>${mindChecks}${seat.writerGuard ? `<span class="dim small">Pinned</span>` : ""}</div>
     </div>`;
   }
 
@@ -306,7 +320,8 @@
     if (seat.logo) {
       return `<div class="seat-logo-wrap${cls}" aria-hidden="true"><img class="seat-logo" src="${esc(seat.logo)}" alt="" loading="lazy" decoding="async"></div>`;
     }
-    const initials = seat.id === "customs" ? "Cu" : seat.name.split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase().slice(0, 2);
+    const initials = seat.initials
+      || (seat.id === "customs" ? "Cu" : seat.name.split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase().slice(0, 2));
     const rc = roomMeta(seat.room).color;
     return `<div class="avatar-badge${cls}" style="--av:${esc(rc)}" aria-hidden="true">${esc(initials)}</div>`;
   }
@@ -317,8 +332,9 @@
     const rMeta = roomMeta(seat.room);
     const draft = drafts.has(seat.id) ? drafts.get(seat.id) : seat.activeModel;
     const dirty = draft !== seat.activeModel;
-    const statusCls = seat.status === "Benched" ? "benched" : "active";
-    const statusText = seat.status === "Benched" ? "Benched" : "Active";
+    const statusText = seat.status || "Active";
+    const statusCls = statusClass(statusText);
+    const cardStateCls = seat.status === "Benched" ? " benched" : (seat.status === "Hold" ? " hold" : "");
     const confirming = pendingConfirm.has(seat.id) && dirty;
 
     const confirmHtml = confirming ? `
@@ -333,15 +349,17 @@
     const notesParts = [];
     if (seat.job) notesParts.push(`<p class="seat-job">${esc(seat.job)}</p>`);
     if (seat.notes) notesParts.push(`<p class="seat-note-text">${esc(seat.notes)}</p>`);
-    if (seat.audioGuard) notesParts.push(`<p class="small" style="color:#fde68a">Blind audio qualification pending.</p>`);
+    if (seat.audioGuard) notesParts.push(`<p class="small" style="color:#fde68a">On hold. No audio authority until blind qualification passes.</p>`);
 
-    return `<article class="seat-card${seat.status === "Benched" ? " benched" : ""}" id="seat-${esc(seat.id)}" data-seat-id="${esc(seat.id)}" data-room="${esc(seat.room)}" style="--rc:${esc(rMeta.color)}">
+    return `<article class="seat-card${cardStateCls}" id="seat-${esc(seat.id)}" data-seat-id="${esc(seat.id)}" data-room="${esc(seat.room)}" style="--rc:${esc(rMeta.color)}">
       <div class="seat-top">
         ${renderAvatar(seat, "sm")}
         <div class="seat-id">
           <div class="seat-name-row">
             <h3 class="seat-name">${esc(seat.name)}</h3>
-            <span class="tag ${statusCls}">${statusText}</span>
+            <span class="tag ${statusCls}">${esc(statusText)}</span>
+            ${seat.writerGuard ? `<span class="tag sealed">Sealed writer${seat.credit ? ` · ${esc(seat.credit)}` : ""}</span>` : ""}
+            ${seat.roleCard ? `<span class="tag card">Role card</span>` : ""}
             ${seat.trial ? `<span class="tag trial">Trial</span>` : ""}
           </div>
           <div class="seat-role">${esc(seat.role)}</div>
@@ -359,7 +377,7 @@
         ${renderMindBadges(seat.minds)}
       </div>
       <div class="active-line">
-        <span class="active-label">Active</span>
+        <span class="active-label">${seat.roleCard ? "First choice" : "Active"}</span>
         <span class="active-val">
           <span class="mind-dot ${esc(mMeta.cls)}" aria-hidden="true"></span>
           <span>${esc(seat.activeModel)}</span>
@@ -375,6 +393,7 @@
         ${notesParts.join("")}
         <dl class="seat-kv">
           <dt>ID</dt><dd>${esc(seat.hermesId)}</dd>
+          ${seat.roleCard && seat.runBy ? `<dt>Runs via</dt><dd>${esc(seat.runBy)}</dd>` : ""}
           <dt>Aka</dt><dd>${esc(seat.aka || "—")}</dd>
           <dt>Was</dt><dd>${esc(seat.formerly || "—")}</dd>
           ${seat.changedAt ? `<dt>Updated</dt><dd>${esc(fmtTime(seat.changedAt))}</dd>` : ""}
@@ -393,7 +412,7 @@
           <div class="hero-left">
             ${renderAvatar(scatta, "lg")}
             <div class="hero-meta">
-              <h2>${esc(scatta.name)} <span class="tag active">Active</span></h2>
+              <h2>${esc(scatta.name)} <span class="tag core">${esc(scatta.status || "Owner")}</span></h2>
               <p>${esc(scatta.role)} · ${esc(scatta.job)}</p>
             </div>
           </div>
@@ -606,7 +625,7 @@
     const noteEl = $("baseline-note");
     if (noteEl) {
       const updated = state.lastChangedAt ? ` · Last change: ${fmtTime(state.lastChangedAt)}` : "";
-      noteEl.textContent = `${sel.totalOnDash} on deck · ${sel.totalActive} active · ${sel.totalBenched} benched · ${M.BASELINE_NOTE}${updated}`;
+      noteEl.textContent = `${sel.totalOnDash} on deck · ${sel.totalCore} core · ${sel.totalOnCall} on call · ${sel.totalHold} hold · ${sel.totalBenched} benched · ${M.BASELINE_NOTE}${updated}`;
     }
     for (const p of document.querySelectorAll(".f-pill[data-filter]")) {
       p.setAttribute("aria-pressed", String(p.dataset.filter === filterMode));
@@ -692,28 +711,37 @@
             }
           }
         }
-        const defaultIds = new Set(M.DEFAULT_SEATS.map(s => s.id));
-        const live = stateNow();
-        const catalog = live.models.concat(updates.map(u => ({ ...u, id: u.id.slice(6) })));
+        const sameBaseline = data.modelBaseline === M.MODEL_BASELINE;
         const skipped = [];
-        for (const s of data.allSeats) {
-          if (!s || !defaultIds.has(s.id)) continue;
-          const current = live.seats.find(x => x.id === s.id);
-          const importedMinds = M.normalizeMinds(Array.isArray(s.minds) ? s.minds : []);
-          const minds = importedMinds && importedMinds.length ? importedMinds : (current ? current.minds : []);
-          /* Same rule as the dropdown: a seat may only run a model from one of its allowed Minds. */
-          const fits = typeof s.activeModel === "string" && s.activeModel.trim() && M.modelFitsMinds(s.activeModel, minds, catalog);
-          if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
-          updates.push({
-            id: `seat:${s.id}`,
-            activeModel: fits ? s.activeModel : (current ? current.activeModel : ""),
-            onDash: !!s.onDash,
-            level: s.level ?? null,
-            minds: JSON.stringify(Array.isArray(s.minds) ? s.minds : []),
-            status: s.status === "Benched" ? "Benched" : "Active",
-            baseline: M.MODEL_BASELINE,
-            changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now()
-          });
+        let importedSeats = 0;
+        if (sameBaseline) {
+          const defaultIds = new Set(M.DEFAULT_SEATS.map(s => s.id));
+          const validStatuses = new Set(Array.isArray(M.STATUSES) ? M.STATUSES : ["Core", "On call", "Hold", "Benched", "Active"]);
+          const live = stateNow();
+          const catalog = live.models.concat(updates.map(u => ({ ...u, id: u.id.slice(6) })));
+          for (const s of data.allSeats) {
+            if (!s || !defaultIds.has(s.id)) continue;
+            const current = live.seats.find(x => x.id === s.id);
+            const importedMinds = M.normalizeMinds(Array.isArray(s.minds) ? s.minds : []);
+            const minds = current && current.writerGuard
+              ? (current.minds || [])
+              : (importedMinds && importedMinds.length ? importedMinds : (current ? current.minds : []));
+            /* Same rule as the dropdown: a seat may only run a model from one of its allowed Minds. */
+            const fits = typeof s.activeModel === "string" && s.activeModel.trim() && M.seatAllowsModel({ minds, writerGuard: !!(current && current.writerGuard) }, s.activeModel, catalog);
+            if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
+            const status = validStatuses.has(s.status) ? s.status : (current ? current.status : "Core");
+            updates.push({
+              id: `seat:${s.id}`,
+              activeModel: fits ? s.activeModel : (current ? current.activeModel : ""),
+              onDash: !!s.onDash,
+              level: s.level ?? null,
+              minds: JSON.stringify(minds),
+              status,
+              baseline: M.MODEL_BASELINE,
+              changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now()
+            });
+            importedSeats++;
+          }
         }
         if (Array.isArray(data.recentChanges)) {
           for (const l of data.recentChanges) {
@@ -730,10 +758,14 @@
             }
           }
         }
-        upsertRecords(updates);
+        if (updates.length) upsertRecords(updates);
         const menu = $("data-menu");
         if (menu) menu.open = false;
-        showToast(`Imported ${data.allSeats.length} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : ""));
+        if (!sameBaseline) {
+          showToast("Backup came from another baseline — kept current seats (imported custom models and logs).");
+        } else {
+          showToast(`Imported ${importedSeats} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : ""));
+        }
       } catch {
         showToast("Could not read JSON file.");
       }
@@ -767,13 +799,21 @@
     }
     if (t.dataset.ruleStatus) {
       const seat = stateNow().seats.find(s => s.id === t.dataset.ruleStatus);
-      if (seat) updateSeatRule(seat, { status: t.value }, `${seat.name} marked ${t.value}`);
+      const allowed = Array.isArray(M.STATUSES) ? M.STATUSES : [];
+      if (seat && (!allowed.length || allowed.includes(t.value))) {
+        updateSeatRule(seat, { status: t.value }, `${seat.name} marked ${t.value}`);
+      }
       return;
     }
     if (t.dataset.ruleMind) {
       const seatId = t.dataset.seat;
       const seat = stateNow().seats.find(s => s.id === seatId);
       if (!seat) return;
+      if (seat.writerGuard) {
+        t.checked = (seat.minds || []).includes(t.dataset.ruleMind);
+        showToast(`${seat.name}'s Mind is pinned.`);
+        return;
+      }
       const code = t.dataset.ruleMind;
       const cur = new Set(seat.minds || []);
       if (t.checked) cur.add(code);
@@ -1071,14 +1111,14 @@
     const menu = $("data-menu");
     if (menu) menu.open = false;
     if (!prev.length) {
-      showToast("Already at Dec 21 defaults.");
+      showToast("Already at Dec 23 defaults.");
       return;
     }
     store.commitList([]);
     drafts.clear();
     pendingConfirm.clear();
     editingModelId = null;
-    showToast("Reset to Dec 21, 2026 defaults", () => {
+    showToast("Reset to Dec 23, 2026 defaults", () => {
       ensureAlive(prev.map(it => it.id));
       store.commitList(prev);
       showToast("Restored previous roster settings");

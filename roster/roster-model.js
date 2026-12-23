@@ -8,12 +8,13 @@
 })(typeof window === "object" ? window : globalThis, function () {
   "use strict";
 
-  const BASELINE_DATE = "2026-12-21";
-  const BASELINE_NOTE = "Opus 5.6 & Sonnet 5.6 baseline (Dec 21, 2026). Changes here don't change Hermes.";
+  const BASELINE_DATE = "2026-12-23";
+  const BASELINE_NOTE = "Dream Team v02 baseline (Dec 23, 2026). Changes here don't change Hermes.";
   /* Each saved seat record is stamped with the baseline it was written against. Records from an older baseline
      (including On Dash toggles, which snapshot the model) don't override activeModel, so a live-config refresh
      wins. Change this tag with each refresh. */
-  const MODEL_BASELINE = "live-2026-12-21";
+  const MODEL_BASELINE = "live-2026-12-23-dreamteam";
+  const STATUSES = ["Core", "On call", "Hold", "Benched", "Active"];
   const MIND_ORDER = ["A", "O", "G", "Custom"];
 
   const MIND_META = {
@@ -25,28 +26,36 @@
 
   const ROOMS = [
     {
-      id: "lab",
-      name: "The Lab",
+      id: "control",
+      name: "Control",
       lead: "Switchboard",
-      color: "#3b82f6",
-      cls: "room-lab",
-      summary: "Switchboard sets priorities. Jig builds. Tripwire verifies and never fixes what it reviews."
+      color: "#ec4899",
+      cls: "room-control",
+      summary: "Switchboard turns your ask into one job with one owner. Cold Read challenges assumptions and delivers bounded first passes across rooms."
     },
     {
       id: "booth",
-      name: "The Booth",
+      name: "Booth",
       lead: "Talkback",
       color: "#a855f7",
       cls: "room-booth",
-      summary: "Talkback runs the room. Cue and MisChief write separately from the same brief. Needle reports what it hears once blind qualification passes. Scatta makes the artistic call."
+      summary: "Talkback sets one brief and opens all three drafts at reunion. Three writers work sealed from the same brief (Cue, MisChief, Cold Read · writer). Fader plans beats and mixes. Needle is on hold until blind qualification passes. Scatta makes the artistic call."
     },
     {
-      id: "research",
-      name: "Research Desk",
-      lead: "Receipts",
+      id: "lab",
+      name: "Lab",
+      lead: "Jig",
+      color: "#3b82f6",
+      cls: "room-lab",
+      summary: "Jig builds reversible changes. Tripwire tries to disprove the result and never patches. Sightline designs working screens. Patchbay reconciles IDs across Suno, catalog and Desk."
+    },
+    {
+      id: "records",
+      name: "Records",
+      lead: "Ledger",
       color: "#22c55e",
-      cls: "room-research",
-      summary: "Receipts checks public evidence. Ledger finds internal records and files approved material."
+      cls: "room-records",
+      summary: "Ledger finds the controlling copy and verifies filing. Receipts checks claims against dated primary sources. Vault keeps restricted work in a separate, scoped workspace."
     },
     {
       id: "guest",
@@ -54,7 +63,7 @@
       lead: "Switchboard",
       color: "#f59e0b",
       cls: "room-guest",
-      summary: "Public, non-sensitive work only, never an automatic fallback. Cold Read tests independently. Customs checks public sources before a change. Radar is an optional scout."
+      summary: "Benched public-only profiles (Customs, Radar, Unc). Profiles kept with no assignments or council work."
     }
   ];
 
@@ -110,30 +119,30 @@
       activeModel: "Brain", level: null, minds: [], modelOptions: [],
       room: "All", role: "Commander in Chief",
       job: "Plants every seed. Makes the final call on releases, spending and approvals.",
-      status: "Active", hermesId: "(human)", formerly: "—",
+      status: "Owner", hermesId: "(human)", formerly: "—",
       notes: "Nobody substitutes for his ear, his spending approval or his signature. Full name: ScattaBrain Genius.",
       onDash: false, fixed: true
     },
     {
       id: "switchboard", num: 2, name: "Switchboard", aka: "sb",
       logo: "logos/switchboard.png",
-      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "The Lab", role: "Operations lead",
-      job: "Assigns work across rooms, settles priorities, brings verified results to Scatta.",
-      status: "Active", hermesId: "default", formerly: "Orch",
-      notes: "Swaps between Claude and GPT by usage. Dec 19, 1 PM: moved to Astra 6.3 because it was ~95% of Claude burn and Claude was on pace to run out Wed (resets Fri 9 AM). ID stays default (Hermes can't rename it).",
+      activeModel: "Opus 5.6", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "Opus 5.6", "Gemini Neon"],
+      room: "Control", role: "Executive producer",
+      job: "Turn your ask into one job with one owner. Decide routine calls and bring back proof, not a pile of replies.",
+      status: "Core", hermesId: "default", formerly: "Orch",
+      notes: "Protect the original ask. Only a verified host may run tools. Keep a recoverable work log.",
       onDash: true
     },
     {
       id: "talkback", num: 3, name: "Talkback", aka: "talk",
       logo: "logos/talkback.png",
-      activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "The Booth", role: "Producer · Booth lead",
-      job: "Sets the brief, directs revisions, decides what's ready for Scatta's listen.",
-      status: "Active", hermesId: "talkback", formerly: "Studio / Studio Pro / prod-cue",
-      notes: "Claude sign-in issue not yet re-verified (see Open Items).",
+      activeModel: "Opus 5.6", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["Opus 5.6", "GPT Astra 6.3", "Gemini Neon"],
+      room: "Booth", role: "Song producer",
+      job: "Translate the seed into one saved brief, open all three drafts, route the miss and deliver the performance bundle.",
+      status: "Core", hermesId: "talkback", formerly: "Studio / Studio Pro / prod-cue",
+      notes: "Do not write the take you direct. No paper winner or automatic regeneration.",
       onDash: true
     },
     {
@@ -141,117 +150,168 @@
       logo: "logos/cue.png",
       activeModel: "Opus 5.6", level: 5, minds: ["A"],
       modelOptions: ["Opus 5.6"],
-      room: "The Booth", role: "Writer · Claude voice",
-      job: "Writes one independent take on the brief and owns its revisions.",
-      status: "Active", hermesId: "cue", formerly: "—",
-      notes: "Warrant = top expert who commands no one. Never swap a writer's model mid-round. Mind fixed to A (Dec 19 sheet had O).",
-      onDash: true, writerGuard: true
+      room: "Booth", role: "Blind writer · A",
+      job: "Write a complete independent take from the sealed brief. Revise one named version when assigned.",
+      status: "Core", hermesId: "cue", formerly: "—",
+      notes: "No sibling, ratings or key. Claude stays for this round, even at quota.",
+      onDash: true, writerGuard: true, credit: "c"
     },
     {
       id: "mischief", num: 5, name: "MisChief", aka: "misc",
       activeModel: "GPT Astra 6.3", level: 5, minds: ["O"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2"],
-      room: "The Booth", role: "Writer · GPT voice",
-      job: "Writes the other independent take on the same brief.",
-      status: "Active", hermesId: "mischief", formerly: "Misc",
-      notes: "Capital C. Old files keep the Misc credit. Never swap a writer's model mid-round. Mind fixed to O (Dec 19 sheet had A).",
-      onDash: true, writerGuard: true
+      modelOptions: ["GPT Astra 6.3"],
+      room: "Booth", role: "Blind writer · O",
+      job: "Write a second complete take from the identical brief. Preserve the parent and credit every revision.",
+      status: "Core", hermesId: "mischief", formerly: "Misc",
+      notes: "No sibling draft or scores. GPT stays for this round. All three drafts survive reunion.",
+      onDash: true, writerGuard: true, credit: "m"
     },
     {
       id: "receipts", num: 6, name: "Receipts", aka: "rec",
       logo: "logos/receipts.png",
       activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "Research Desk", role: "Research Desk lead · Fact-checker",
-      job: "Checks public evidence and verifies claims before approval.",
-      status: "Active", hermesId: "receipts", formerly: "Footnote / Rese / researcher-misc",
-      notes: "Model rotates by usage.",
-      onDash: true
+      modelOptions: ["Gemini Neon", "Opus 5.6", "GPT Astra 6.3", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Records", role: "Evidence editor",
+      job: "Check claims against dated primary sources. Take over public pre-change checks from Customs.",
+      status: "On call", hermesId: "receipts", formerly: "Footnote / Rese / researcher-misc",
+      notes: "Public evidence only, web only. No internal archive, live change or self-approval.",
+      onDash: false
     },
     {
       id: "tripwire", num: 7, name: "Tripwire", aka: "tw",
       logo: "logos/tripwire.png",
-      activeModel: "Opus 5.6", level: 5, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "The Lab", role: "QA reviewer",
-      job: "Reproduces failures in a build, or signs off that it passed. Never fixes what it reviews.",
-      status: "Active", hermesId: "tripwire", formerly: "Check / Reviewer",
-      notes: "Independent of Jig and outranks the builder, so review means something.",
+      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "Opus 5.6", "Gemini Neon"],
+      room: "Lab", role: "Independent QA",
+      job: "Try to disprove the result. Reproduce against baseline and exact candidate. Verify recovery, not just success.",
+      status: "Core", hermesId: "tripwire", formerly: "Check / Reviewer",
+      notes: "Never patch. Use a fresh reviewer outside the build; prefer another Mind. Return failures to Jig.",
       onDash: true
     },
     {
       id: "ledger", num: 8, name: "Ledger", aka: "led",
       activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["Opus 5.6", "Sonnet 5.6"],
-      room: "Research Desk", role: "Records custodian",
-      job: "Finds the authoritative version, checks where it came from, files notes and sheets.",
-      status: "Active", hermesId: "1st-press", formerly: "1st Press / Lib / Librarian",
-      notes: "Can stop a filing when the source is unclear. Keep filed_by: librarian (it's the write-gate value, not a name).",
+      modelOptions: ["Opus 5.6", "GPT Astra 6.3", "Gemini Neon", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Records", role: "Records custodian",
+      job: "Find the controlling copy. Preserve raw words, seed IDs, credits, versions and two-way links. Verify the filing.",
+      status: "Core", hermesId: "1st-press", formerly: "1st Press / Lib / Librarian",
+      notes: "Only file authorized material. Reject unclear provenance. Keep filed_by: librarian (the write-gate value).",
       onDash: true
     },
     {
       id: "jig", num: 9, name: "Jig", aka: "jig",
       logo: "logos/jig.png",
       activeModel: "Opus 5.6", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "The Lab", role: "Builder",
-      job: "Builds code, tools and tests, and writes the handoff. Never signs off on its own fix.",
-      status: "Active", hermesId: "jig", formerly: "Rivet / Breaksmith / Coder / Builder",
-      notes: "Upgraded to Opus 5.6 on Dec 21. Astra 6.3 and Sol 6.2 are the other options.",
+      modelOptions: ["Gemini Neon", "GPT Astra 6.3", "Opus 5.6", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Lab", role: "Builder",
+      job: "Ship the smallest reversible change with fixtures, tests, migration path and undo. Cold Read builds first on G.",
+      status: "Core", hermesId: "jig", formerly: "Rivet / Breaksmith / Coder / Builder",
+      notes: "Never sign your own work or deploy on a test result. Keep owner edits intact.",
       onDash: true
     },
     {
       id: "needle", num: 10, name: "Needle", aka: "need",
-      activeModel: "GPT Astra 6.3", level: 4, minds: ["A", "O", "G"],
-      modelOptions: ["GPT Astra 6.3", "GPT Sol 6.2", "Opus 5.6"],
-      room: "The Booth", role: "Listening judge",
-      job: "Listens blind and reports what changed, where in the take, and whether it helps.",
-      status: "Active", trial: true, hermesId: "needle", formerly: "The Ear",
-      notes: "Model settled: Astra 6.3 (Dec 17). Verdicts count only after blind qualification against Scatta's scores (on hold). A transcript is not a listen.",
-      onDash: true, audioGuard: true
+      activeModel: "GPT Astra 6.3", level: 4, minds: ["O"],
+      modelOptions: ["GPT Astra 6.3"],
+      room: "Booth", role: "Listening adviser",
+      job: "Only after permission and qualification: point to a change at a real timestamp in blind audio.",
+      status: "Hold", hermesId: "needle", formerly: "The Ear",
+      notes: "On hold. No transcript substitute. No audio test now. A new route must qualify separately.",
+      onDash: false, audioGuard: true
     },
     {
       id: "cold-read", num: 11, name: "Cold Read", aka: "cold",
-      activeModel: "Gemini Neon", level: 4, minds: ["G"],
-      modelOptions: ["Gemini Neon"],
-      room: "Guest", role: "Default runner · Outside reader",
-      job: "Does most bounded work for Switchboard: planning, builds, tests and reviews. Also challenges assumptions and runs model tests.",
-      status: "Active", hermesId: "neon", formerly: "Bad News",
-      notes: "Default executor since Dec 13 (Scatta: \"have Neon do most the work\"). Assignments run on Gemini Neon through Antigravity (agy, Google AI Pro), with no fallback. Standing approval for S2G and Studio work. The separate neon Hermes profile (OpenRouter) stays public and non-sensitive only. Took Unc's spot.",
+      activeModel: "Gemini Neon", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["Gemini Neon", "GPT Astra 6.3", "Opus 5.6"],
+      room: "Control", role: "Independent challenger",
+      job: "Find the strongest alternate route, test a premise or deliver a bounded first pass across rooms.",
+      status: "Core", hermesId: "agy", formerly: "Bad News",
+      notes: "One hat per job. If Cold Read built it, somebody else tests it. Never reviews a round it is writing in. Runs through Antigravity (agy, Google AI Pro) with no fallback.",
       onDash: true
     },
     {
-      id: "customs", num: 12, name: "Customs", aka: "cus",
+      id: "cold-read-writer", num: 12, name: "Cold Read · writer", aka: "cold · r",
+      initials: "CW",
+      activeModel: "Gemini Neon", level: 5, minds: ["G"],
+      modelOptions: ["Gemini Neon"],
+      room: "Booth", role: "Blind writer · G",
+      job: "Write a third complete take, lyrics and beat blueprint, from the identical brief. Credit every version as r.",
+      status: "Core", hermesId: "agy (sealed)", formerly: "—",
+      notes: "Fresh sealed run with the brief only: no Cold Read memory, sibling, ratings or key. Gemini stays for this round.",
+      onDash: true, writerGuard: true, credit: "r"
+    },
+    {
+      id: "fader", num: 13, name: "Fader", aka: "fad",
+      activeModel: "Gemini Neon", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["Gemini Neon", "Opus 5.6", "GPT Astra 6.3", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Booth", role: "Beat & mix planner",
+      job: "Turn a beat choice into a rehearsal map, then turn time-coded mix notes into the smallest fix list.",
+      status: "On call", hermesId: "(role card)", formerly: "—",
+      notes: "Not an ear or DAW operator. You or the mixer perform, listen and reopen the export.",
+      onDash: false, roleCard: true, runBy: "Talkback's worker"
+    },
+    {
+      id: "sightline", num: 14, name: "Sightline", aka: "sight",
+      activeModel: "Gemini Neon", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["Gemini Neon", "GPT Astra 6.3", "Opus 5.6", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Lab", role: "Product & visual design",
+      job: "Turn a repeated frustration into a working screen and a measurable interaction test, before code spreads.",
+      status: "On call", hermesId: "(role card)", formerly: "—",
+      notes: "Keep the pattern and exact value visible. No hidden details or extra Save step.",
+      onDash: false, roleCard: true, runBy: "Design role card"
+    },
+    {
+      id: "patchbay", num: 15, name: "Patchbay", aka: "patch",
+      activeModel: "Gemini Helium", level: 4, minds: ["A", "O", "G"],
+      modelOptions: ["Gemini Neon", "GPT Astra 6.3", "Opus 5.6", "GPT Sol 6.2", "Sonnet 5.6", "Gemini Helium"],
+      room: "Lab", role: "Catalog & sync operator",
+      job: "Join exact clip, version and take IDs across Suno, catalog and Desk. Reconcile retries, devices and backups.",
+      status: "On call", hermesId: "(role card)", formerly: "—",
+      notes: "Stop on ambiguity. No title-only joins, duplicate spends, deletes or unapproved writes.",
+      onDash: false, roleCard: true, runBy: "Jig's worker"
+    },
+    {
+      id: "vault", num: 16, name: "Vault", aka: "vlt",
+      activeModel: "GPT Astra 6.3", level: 5, minds: ["A", "O", "G"],
+      modelOptions: ["GPT Astra 6.3", "Opus 5.6", "Gemini Neon"],
+      room: "Records", role: "Private case steward",
+      job: "Keep restricted work in a separate, scoped workspace. Supply synthetic fixtures to the Lab.",
+      status: "On call", hermesId: "(role card)", formerly: "—",
+      notes: "Policy pointer only: follows the existing sensitive-model policy. No routing, shared memory or automatic handoff.",
+      onDash: false, roleCard: true, runBy: "Policy pointer only"
+    },
+    {
+      id: "customs", num: 17, name: "Customs", aka: "cus",
       activeModel: "DeepSeek V4.1 Flash", level: 3, minds: ["Custom"],
       modelOptions: ["DeepSeek V4.1 Flash"],
       room: "Guest", role: "Pre-change checker",
       job: "Checks a planned change against public docs and code; returns a verdict per claim.",
-      status: "Active", hermesId: "overseas", formerly: "Overseas",
-      notes: "Public, non-sensitive only. Web tools only. Reports; doesn't approve or run the change. Runs via OpenRouter.",
-      onDash: true
+      status: "Benched", hermesId: "overseas", formerly: "Overseas",
+      notes: "Profile kept. No assignments or council work.",
+      onDash: false
     },
     {
-      id: "radar", num: 13, name: "Radar", aka: "rad",
+      id: "radar", num: 18, name: "Radar", aka: "rad",
       activeModel: "OpenRouter Auto", level: 2, minds: ["Custom"],
       modelOptions: ["OpenRouter Auto"],
       room: "Guest", role: "Model scout",
       job: "Lets OpenRouter pick the model per request, to catch new models worth a look.",
       status: "Benched", hermesId: "openr", formerly: "Substitute",
-      notes: "Optional, never an automatic fallback. Public, non-sensitive only.",
+      notes: "Profile kept. No assignments or council work.",
       onDash: false
     },
     {
-      id: "unc", num: 14, name: "Unc", aka: "unc",
+      id: "unc", num: 19, name: "Unc", aka: "unc",
       activeModel: "DeepSeek V4.1 Flash Uncensored", level: 2, minds: ["Custom"],
       modelOptions: ["DeepSeek V4.1 Flash Uncensored"],
       room: "Guest", role: "Uncensored second reader",
       job: "Gives uncensored second reads on public research.",
       status: "Benched", hermesId: "unc-deepseek", formerly: "—",
-      notes: "Replaced by Cold Read for now. Public, non-sensitive only. Runs via Venice.",
+      notes: "Profile kept. No assignments or council work.",
       onDash: false
     },
     {
-      id: "roadies", num: 15, name: "Roadies", aka: "road",
+      id: "roadies", num: 20, name: "Roadies", aka: "road",
       logo: "logos/roadies.png",
       activeModel: "Haiku 5.5", level: 1, minds: ["A", "O", "G"],
       modelOptions: ["Haiku 5.5"],
@@ -264,6 +324,7 @@
   ];
 
   const BASELINE_HISTORY = [
+    { date: "2026-12-23", seat: "All", change: "Seats updated per Dream Team v02 (20 seats across Control, Booth, Lab, Records and Guest). Live models re-read: Switchboard GPT Astra 6.3 → Opus 5.6, Tripwire Opus 5.6 → GPT Astra 6.3." },
     { date: "2026-12-21", seat: "Talkback, Cue, Receipts, Tripwire, Ledger, Jig", change: "Replaced Opus 5.5 → Opus 5.6 and Sonnet 5.5 → Sonnet 5.6 across catalog and active seats (Opus 5.6 released Dec 21)." },
     { date: "2026-12-19", seat: "Switchboard", change: "Quota plan: Opus 5.5 → GPT Astra 6.3. Claude 79% left but burning 18–19%/d against a 13.5%/d budget (out Wed, resets Fri); Codex 78% left, 6–12%/d against 15.2%/d. Other seats unchanged." },
     { date: "2026-12-19", seat: "Switchboard, Talkback, Tripwire, Jig", change: "Active model refreshed from live Hermes configs: GPT Astra 6.3 → Opus 5.5. Cold Read's role updated to default runner (Neon via agy since Dec 13)." },
@@ -275,8 +336,8 @@
 
   const OPEN_ITEMS = [
     { item: "Receipts job description", status: "To do", next: "Confirm the existing job text before replacing the placeholder.", added: "Dec 11" },
-    { item: "Verify Talkback's Claude sign-in", status: "To do", next: "Live config runs Talkback on Opus 5.5 (Claude subscription) as of Dec 19. Run one test call before closing.", added: "Nov 23" },
-    { item: "Roster workbook Active Model column", status: "To do", next: "Dec 19 workbook still lists Astra 6.3 for Switchboard, Talkback, Tripwire and Jig; live configs run Opus 5.5. Decide whether the sheet tracks intended or live models.", added: "Dec 19" },
+    { item: "Verify Talkback's Claude sign-in", status: "To do", next: "Live config runs Talkback on Opus 5.6 (Claude subscription). Run one test call before closing.", added: "Nov 23" },
+    { item: "Roster workbook Active Model column", status: "To do", next: "Workbook lists first choices; S2G Roster lists live models. Keep the two clearly labeled when syncing.", added: "Dec 19" },
     { item: "PC-side Misc seat naming", status: "To do", next: "Decide whether PC-side Misc shares the MisChief seat or stays separate.", added: "Nov 23" },
     { item: "Repoint remaining agent profiles to dated roster", status: "To do", next: "Update profile docs still referencing the legacy spreadsheet version.", added: "Dec 4" },
     { item: "Leftover profile folder review", status: "To do", next: "Review unused legacy profile folders before keeping or archiving.", added: "Nov 23" },
@@ -353,7 +414,7 @@
     const optSet = new Set((seat.modelOptions || []).map(o => canonicalModelName(o, list).toLowerCase()));
     const seatLevel = Number.isFinite(seat.level) ? seat.level : null;
 
-    const matching = list.filter(m => allowedMinds.has(m.mind));
+    const matching = list.filter(m => allowedMinds.has(m.mind) && (!seat.writerGuard || seatAllowsModel(seat, m.name, list)));
     const primary = [];
     const stepDown = [];
 
@@ -380,6 +441,15 @@
     const allowed = Array.isArray(minds) ? minds : [];
     const m = modelByName(modelName, catalog);
     return !!(m && allowed.includes(m.mind));
+  }
+
+  /* Writer seats also reject a model whose name belongs to another Mind, so relabelling a catalog entry
+     (e.g. a GPT model saved as Mind A) can't get around the pin. */
+  function seatAllowsModel(seat, modelName, catalog) {
+    if (!seat || !modelFitsMinds(modelName, seat.minds, catalog)) return false;
+    if (!seat.writerGuard) return true;
+    const byName = inferMind(canonicalModelName(modelName, catalog));
+    return byName === "Custom" || seat.minds.includes(byName);
   }
 
   function normalizeMinds(minds) {
@@ -459,28 +529,45 @@
       const seat = clone(base);
       const ov = seatOverrides.get(seat.id);
       if (ov) {
-        if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim() && ov.baseline === MODEL_BASELINE) {
-          seat.activeModel = canonicalModelName(ov.activeModel, models);
-        }
-        if (typeof ov.onDash === "boolean") seat.onDash = ov.onDash;
-        else if (ov.onDash === "true" || ov.onDash === "false") seat.onDash = ov.onDash === "true";
+        const isCurrent = ov.baseline === MODEL_BASELINE;
 
-        if (!seat.fixed && (ov.level === null || Number.isFinite(Number(ov.level)))) {
-          const lv = ov.level === null || ov.level === "" ? null : Number(ov.level);
-          if (lv === null) seat.level = null;
-          else if (lv >= 1 && lv <= 5) seat.level = Math.round(lv);
-        }
-        if (!seat.fixed && ov.minds != null) {
-          let parsed = ov.minds;
-          if (typeof parsed === "string") {
-            try { parsed = JSON.parse(parsed); } catch { parsed = parsed.split(",").map(x => x.trim()).filter(Boolean); }
+        let onDashVal = null;
+        if (typeof ov.onDash === "boolean") onDashVal = ov.onDash;
+        else if (ov.onDash === "true" || ov.onDash === "false") onDashVal = ov.onDash === "true";
+
+        if (onDashVal !== null) {
+          if (isCurrent || onDashVal === false) {
+            seat.onDash = onDashVal;
+          } else if (base.status === "Core" || base.status === "Owner" || base.status === "Active") {
+            seat.onDash = true;
           }
-          const norm = normalizeMinds(parsed);
-          if (norm && norm.length) seat.minds = norm;
         }
-        if (!seat.fixed && (ov.status === "Active" || ov.status === "Benched")) {
-          seat.status = ov.status;
+
+        if (isCurrent) {
+          if (!seat.fixed && (ov.level === null || Number.isFinite(Number(ov.level)))) {
+            const lv = ov.level === null || ov.level === "" ? null : Number(ov.level);
+            if (lv === null) seat.level = null;
+            else if (lv >= 1 && lv <= 5) seat.level = Math.round(lv);
+          }
+          if (!seat.fixed && !seat.writerGuard && ov.minds != null) {
+            let parsed = ov.minds;
+            if (typeof parsed === "string") {
+              try { parsed = JSON.parse(parsed); } catch { parsed = parsed.split(",").map(x => x.trim()).filter(Boolean); }
+            }
+            const norm = normalizeMinds(parsed);
+            if (norm && norm.length) seat.minds = norm;
+          }
+          if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim()) {
+            const cand = canonicalModelName(ov.activeModel, models);
+            if (!seat.writerGuard || seatAllowsModel(seat, cand, models)) {
+              seat.activeModel = cand;
+            }
+          }
+          if (!seat.fixed && typeof ov.status === "string" && STATUSES.includes(ov.status)) {
+            seat.status = ov.status;
+          }
         }
+
         if (typeof ov.note === "string") seat.customNote = ov.note;
         if (Number.isFinite(Number(ov.changedAt)) && Number(ov.changedAt) > 0) {
           seat.changedAt = Number(ov.changedAt);
@@ -500,12 +587,18 @@
     const list = Array.isArray(seats) ? seats : [];
     const sorted = list.slice().sort((a, b) => (a.num || 0) - (b.num || 0));
     const onDeck = sorted.filter(s => !!s.onDash);
-    const totalActive = sorted.filter(s => s.status === "Active").length;
+    const totalActive = sorted.filter(s => s.status !== "Benched" && s.status !== "Hold").length;
+    const totalCore = sorted.filter(s => s.status === "Core").length;
+    const totalOnCall = sorted.filter(s => s.status === "On call").length;
+    const totalHold = sorted.filter(s => s.status === "Hold").length;
     const totalBenched = sorted.filter(s => s.status === "Benched").length;
     return {
       seats: onDeck,
       totalOnDash: onDeck.length,
       totalActive,
+      totalCore,
+      totalOnCall,
+      totalHold,
       totalBenched,
       hiddenCount: sorted.length - onDeck.length
     };
@@ -532,6 +625,8 @@
         onDash: !!seat.onDash,
         trial: !!seat.trial,
         helper: !!seat.helper,
+        writerGuard: !!seat.writerGuard,
+        roleCard: !!seat.roleCard,
         hermesId: seat.hermesId,
         changedAt: seat.changedAt ? new Date(seat.changedAt).toISOString() : null
       };
@@ -542,6 +637,7 @@
       format: "s2g-roster-on-deck-v1",
       exportedAt: ts,
       baselineDate: BASELINE_DATE,
+      modelBaseline: MODEL_BASELINE,
       lastChangedAt: s.lastChangedAt ? new Date(s.lastChangedAt).toISOString() : null,
       onDeck,
       allSeats,
@@ -565,6 +661,7 @@
   function formatOnDeckMarkdown(state, now) {
     const data = buildOnDeckExport(state, now);
     const datePart = data.exportedAt.slice(0, 10);
+    const taggedStatuses = new Set(["Benched", "Hold", "On call"]);
     const lines = [
       `# Lower Education — On Deck (${datePart})`,
       "",
@@ -574,12 +671,15 @@
     for (const s of data.onDeck) {
       const lv = s.level != null ? `L${s.level}` : "—";
       const minds = s.minds && s.minds.length ? s.minds.join(" ") : "—";
-      const tag = s.status === "Benched" ? " (Benched)" : s.trial ? " (Trial)" : "";
+      const tag = taggedStatuses.has(s.status) ? ` (${s.status})` : s.trial ? " (Trial)" : "";
       lines.push(`| ${s.name}${tag} | ${s.room} | ${lv} | ${minds} | ${s.activeModel} |`);
     }
     const others = data.allSeats.filter(s => !s.onDash && !s.fixed);
     if (others.length) {
-      const summary = others.map(s => `${s.name} (${s.status === "Benched" ? "Benched, " : s.helper ? "Helper, " : ""}${s.activeModel})`).join(", ");
+      const summary = others.map(s => {
+        const prefix = taggedStatuses.has(s.status) ? `${s.status}, ` : s.helper ? "Helper, " : "";
+        return `${s.name} (${prefix}${s.activeModel})`;
+      }).join(", ");
       lines.push("", `Off dash / benched: ${summary}.`);
     }
     lines.push("", `_Baseline: ${data.baselineDate}. Active model choices from S2G Roster (live Hermes configs update separately)._`);
@@ -590,6 +690,7 @@
     BASELINE_DATE,
     BASELINE_NOTE,
     MODEL_BASELINE,
+    STATUSES,
     MIND_ORDER,
     MIND_META,
     ROOMS,
@@ -603,6 +704,7 @@
     modelByName,
     eligibleModels,
     modelFitsMinds,
+    seatAllowsModel,
     normalizeMinds,
     mergeState,
     selectOnDash,
