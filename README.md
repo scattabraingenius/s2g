@@ -6,7 +6,7 @@ On phones, tap the active Songs tab to hide or show the score chart, filters and
 
 Studio Desk: search Songs or Library for `Cold Read v2` or `MisChief v4`. Lowercase v is the writer version from the original Suno title, not the Desk V number. See Library for the source. These are title-derived credits, not confirmed authorship.
 
-Desk → All takes → Vocals 027 for the paired comparisons or Radio 003 for alternating songs. Each take has its own score. Both performances of one lyric draft share its highlighting; highlights are local to the browser.
+Desk → All takes → Vocals 027 for the paired comparisons or Radio 003 for alternating songs. For the Dec 23 batch, pick Vocals 028 for paired takes or Vocals 029 for spread-out takes. Takes without a confirmed Suno runtime are held out of the rating queue. Each take has its own score. Both performances of one lyric draft share its highlighting; highlights are local to the browser.
 
 From `dash/`, the designated Google account sees **Studio Desk** and **Tracker**. Use the existing S2G profile, not a private window. `sync/owner-board.js` checks the Firebase session before loading either board. A direct link stays locked for other users, offline verification failures, frames and layout mode. Signing out of S2G closes the boards. GitHub Pages and the existing catalog are public. This is a display gate, not a server ACL or encryption of browser storage. Use a trusted browser profile. Never put personal records, backups or credentials in the site tree.
 

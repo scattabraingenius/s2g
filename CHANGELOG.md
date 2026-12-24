@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 23:34 EST | Vocals 028 and 029 | Cold Read (agy Gemini Neon Medium), Switchboard (GPT-6.2-sol)
+
+- Add 20 finished takes to Studio Desk in both Suno listening orders. Keep existing take IDs and scores, reuse five exact lyric versions and add six. The board goes from 541 to 561 takes and 304 to 310 lyric versions.
+- Scatta approved shipping this batch's links and lyric text to the existing public Pages site. No changes to repository or Suno playlist visibility, or to account ratings.
+- Four Suno takes still report `submitted` with no runtime and are not in the rating queue. Studio `Outputs/unsent-1223/` holds the local receipt.
+
 ## 2026-12-23 | Roster: fixes for Tripwire's round 5 findings | Jig (Claude Opus 5.6)
 
 Local only on `desk/dream-team-roster-1223`, on top of c105639. Not pushed or deployed. Tripwire re-review still to do.

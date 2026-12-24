@@ -74,6 +74,18 @@ async function rate(page, take, values) {
     const A = await device(browser, fb, server.url); pages.push(A.page);
     const mobile = await device(browser, createBackend(), server.url);
     const p = mobile.page;
+    for(const width of [390,1440]){
+      await p.setViewportSize({width,height:900});
+      for (const [id,label] of [['vocals-028','Vocals 028 | Back to back'],['vocals-029','Vocals 029 | Spread out']]) {
+        const option = p.locator(`#session option[value="${id}"]`);
+        assert.equal(await option.textContent(), `${label} · 0/20`);
+        await p.locator('#session').selectOption(id);
+        assert.ok(await p.evaluate(id => session.id===id && sessionTakes(session).every((t,i)=>t.stem===session.takes[i]) && sessionTakes(session).length===20 && focusTake().stem===session.takes[0], id));
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      await p.locator('#session').selectOption('');
+    }
+    ok('Vocals 028 and 029: Desk dropdown and all 20 rateable takes in session order at both widths');
     await p.evaluate(() => {
       window.launches=[];
       document.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();launches.push([a.href,a.target,a.rel])}},true);
