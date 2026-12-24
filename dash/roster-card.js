@@ -70,7 +70,7 @@
     if (!seats.length) return `<p class="empty">No seats selected for the dashboard. Pick seats on Roster.</p>`;
 
     const rows = seats.map(seat => {
-      const mInfo = M && typeof M.modelByName === "function" ? M.modelByName(seat.activeModel, models) : null;
+      const mInfo = M && typeof M.seatModel === "function" ? M.seatModel(seat, models) : null;
       const mindCode = mInfo && !seat.fixed ? mInfo.mind : "";
       const mindMeta = M && M.MIND_META && mindCode ? M.MIND_META[mindCode] : null;
       const dotCls = mindMeta ? mindMeta.cls : "mind-c";

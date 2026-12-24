@@ -13,13 +13,14 @@
 
   const LAYOUT_KEY = "s2g.roster.layout.v1";
   const store = LS.create({ list: "roster", label: "Roster" });
-  const drafts = new Map();         // seatId -> pending selected model name
+  const drafts = new Map();         // seatId -> pending selected model {id, name}
   const pendingConfirm = new Set(); // seatIds showing inline writer-guard confirmation
   let filterMode = "all";
   let searchQuery = "";
   let editRules = false;
   let activeTab = "levels";
   let editingModelId = null;        // model id currently open for inline edit
+  let editingModel = null;          // that model as last seen in the catalog
   let toastTimer = 0;
   let connected = false;
   let connRef = null;
@@ -142,12 +143,24 @@
   /* A custom model that only an older version's record holds would go with that version's Reset, so an edit that
      uses one adds a record for it. That record changes nothing; stampRecords puts the model's details in `base`. */
   function modelCopies(recs, now) {
-    const used = new Set(recs.map(r => r.activeModel).filter(n => n && !M.builtInModel(n)));
-    return used.size ? M.mergeState(now).models.filter(m => m.savedByOlder && used.has(m.name))
+    const used = new Set(recs.map(r => r.pick).filter(Boolean));
+    return used.size ? M.mergeState(now).models.filter(m => m.savedByOlder && used.has(m.id))
       .map(m => ({ id: `model-edit:${token()}`, modelId: m.id })) : [];
   }
   function undoRecords(ids) {
     return addRecords(ids.map(id => ({ id: `undo:${id}`, at: Date.now() })));
+  }
+  /* The part of a seat edit that moves the seat to this model: by id, so a later rename or a reused name can't. */
+  const pickModel = m => ({ activeModel: m.name, ...(M.builtInModel(m.id) ? {} : { pick: m.id }) });
+  /* Why this can't be a model's name (or short label), or "". */
+  function nameProblem(name, models, exceptId, isShort) {
+    if (!/[\p{L}\p{N}]/u.test(name)) return `${isShort ? "Short labels" : "Model names"} need a letter or number.`;
+    const own = M.builtInModel(name), taken = M.nameTaken(name, models, exceptId);
+    if (own) return `${own.name} is a built-in model. Pick another ${isShort ? "short label" : "name"}.`;
+    if (!taken) return "";
+    const sameName = [taken.name, taken.savedName].some(n => n && M.nameKey(n) === M.nameKey(name));
+    return sameName ? `${taken.name} is already in the catalog. Pick another ${isShort ? "short label" : "name"}: case, spaces and punctuation don't count as a difference.`
+      : `"${name}" is already the short label of ${taken.name}. Pick another ${isShort ? "short label" : "name"}, or change that label first.`;
   }
 
   /* ---------- edits saved before this baseline ----------
@@ -190,12 +203,18 @@
       if (k.seatId.startsWith("model:")) {
         const modelId = k.seatId.slice(6), plan = M.modelPlan(modelId, k.values, state.models);
         const name = plan.target ? plan.target.name : String(k.values.name || k.values.modelName || modelId);
-        return { ...k, modelId, name, plan, conflict, missing: !plan.target && !!plan.patch.name, differs: plan.changes.length > 0 };
+        const missing = !plan.target && !!k.values.name;
+        return { ...k, modelId, name, plan, conflict, missing, aside: missing && k.id.startsWith("kept:"), differs: plan.changes.length > 0 };
       }
       const seat = state.seats.find(s => s.id === k.seatId) || null;
-      const plan = M.reapplyPlan(seat, k.values, state.models);
+      const plan = M.reapplyPlan(seat, k.values, state.models, k.pickId);
       return { ...k, seat, name: seat ? seat.name : k.seatId, plan, conflict, differs: !seat || plan.changes.length > 0 };
-    }).filter(k => k.differs || !k.conflict);
+    }).filter(k => k.differs || !k.conflict).concat(state.choices.map(c => {
+      if (c.type === "name") return { ...c, plan: { changes: [], patch: {} }, differs: true };
+      const seat = state.seats.find(s => s.id === c.seatId);
+      return { ...c, seat, differs: true, plan: { patch: { minds: JSON.stringify(c.minds) },
+        changes: [{ label: "Minds", from: seat.minds.join(" "), to: c.minds.join(" "), allowed: true }] } };
+    }));
   }
 
   function renderKept(state) {
@@ -208,14 +227,26 @@
     box.hidden = !show;
     if (!show) { box.innerHTML = ""; return; }
     const namesOf = list => [...new Set(list.map(k => k.name))].join(", ");
-    const old = all.filter(k => !k.conflict), gone = all.filter(k => k.conflict && k.missing), both = all.filter(k => k.conflict && !k.missing);
+    const saved = all.filter(k => !k.type), twins = all.filter(k => k.type === "name"), minds = all.filter(k => k.type === "mind");
+    const old = saved.filter(k => !k.conflict), gone = saved.filter(k => k.conflict && k.missing && !k.aside);
+    const aside = saved.filter(k => k.conflict && k.aside), both = saved.filter(k => k.conflict && !k.missing);
     const idsOf = list => list.map(k => k.source || k.id);
     const names = namesOf(old.filter(k => k.differs)), text = [];
     if (names) text.push(`The Dec 23 baseline replaced settings saved before it for ${names}. ${keptSavedText(old.map(k => k.id), "The earlier settings")}`);
     else if (old.length) text.push("Settings saved before the Dec 23 baseline match the roster now.");
     if (both.length) text.push(`Changed on two devices before they synced: ${namesOf(both)}. The roster uses one change and lists the other here. ${keptSavedText(idsOf(both), "The listed changes")}`);
     if (gone.length) text.push(`No longer in the model catalog, but still chosen by an edit made on another device: ${namesOf(gone)}. Reapply adds it back with the details listed here. ${keptSavedText(idsOf(gone), "The model details")}`);
+    if (aside.length) text.push(`In a backup but not in the model catalog: ${namesOf(aside)}. Reapply adds it, once its name is free. ${keptSavedText(idsOf(aside), "The model details")}`);
+    if (twins.length) text.push(`Saved under a name another model already had: ${twins.map(k => `${k.savedName}, shown as ${k.name}`).join("; ")}. Both models are kept and seats stay on the one they had. Rename one to tell them apart.`);
+    if (minds.length) text.push(`Needs a choice: ${minds.map(k => `${k.name} is set to ${k.model}, but its Minds leave out ${M.MIND_META[k.mind].label}`).join("; ")}. Allow that Mind, or choose another model on the seat's card.`);
     const rows = all.map(k => {
+      if (k.type === "name") {
+        return `<li class="kept-item" data-kept="${esc(k.id)}">
+        <div class="kept-head"><b>${esc(k.name)}</b>
+          <button type="button" class="btn xs" data-act="edit-model" data-model-id="${esc(k.modelId)}">Rename</button></div>
+        <ul><li>Saved as ${esc(k.savedName)}. ${esc(k.otherName)} is a different model.</li></ul>
+      </li>`;
+      }
       const can = Object.keys(k.plan.patch).length > 0;
       const list = !k.seat && k.modelId === undefined ? `<li>This seat is no longer on the roster.</li>`
         : k.plan.changes.length
@@ -223,12 +254,16 @@
           : `<li class="dim">Same as the current settings.</li>`;
       return `<li class="kept-item" data-kept="${esc(k.id)}">
         <div class="kept-head"><b>${esc(k.name)}</b>${k.savedAt ? ` <span class="dim small">saved ${esc(fmtTime(k.savedAt))}</span>` : ""}
-          ${can ? `<button type="button" class="btn xs" data-kept-act="reapply" data-kept-id="${esc(k.id)}" aria-label="Reapply earlier edits to ${esc(k.name)}">Reapply</button>` : ""}</div>
+          ${can ? `<button type="button" class="btn xs" data-kept-act="reapply" data-kept-id="${esc(k.id)}" ${k.type === "mind" ? `>Allow ${esc(M.MIND_META[k.mind].label)}` : `aria-label="Reapply earlier edits to ${esc(k.name)}">Reapply`}</button>` : ""}</div>
         <ul>${list}</ul>
       </li>`;
     }).join("");
+    const heading = old.length ? "Earlier edits were set aside"
+      : both.length ? (both.some(k => k.modelId === undefined) ? "Two devices changed the same seat" : "Two devices changed the same model")
+        : gone.length ? "A model in use left the catalog" : aside.length ? "A model from a backup was set aside"
+          : minds.length ? "A seat needs a choice" : "Two models have the same name";
     box.innerHTML = `<div class="kept-top">
-        <div class="kept-text"><h2>${old.length ? "Earlier edits were set aside" : !both.length ? "A model in use left the catalog" : both.some(k => k.modelId === undefined) ? "Two devices changed the same seat" : "Two devices changed the same model"}</h2>
+        <div class="kept-text"><h2>${heading}</h2>
           <p>${esc(text.join(" "))}</p></div>
         <div class="kept-btns">
           <button type="button" class="btn sm" data-kept-act="view" aria-expanded="${keptOpen}">${keptOpen ? "Hide edits" : "View edits"}</button>
@@ -241,11 +276,15 @@
   function reapplyKept(id) {
     const state = stateNow();
     const k = keptEntries(state).find(x => x.id === id);
+    if (k && k.type === "mind") {
+      updateSeatRule(k.seat, k.plan.patch, `${k.name} may now run ${M.MIND_META[k.mind].label} models`);
+      return;
+    }
     if (k && k.modelId !== undefined) {
       const { patch, target, changes } = k.plan;
       if (patch.removed) { deleteModel(target.id); return; }
       if (!Object.keys(patch).length) return;
-      changeModelDetails(state, target ? target.id : k.modelId, patch);
+      changeModelDetails(k.modelId, patch);
       const kept = changes.filter(c => !c.allowed).map(c => c.label);
       showToast((target ? `Reapplied earlier edits to ${k.name}` : `Added ${k.name} back to the catalog`) + (kept.length ? ` · unchanged: ${kept.join(", ")}` : ""));
       return;
@@ -271,7 +310,7 @@
     }
     const left = k.plan.changes.filter(c => !c.allowed).map(c => c.label);
     if (writerModel) {
-      drafts.set(k.seat.id, writerModel);
+      drafts.set(k.seat.id, { id: M.builtInModel(writerModel).id, name: writerModel });
       pendingConfirm.add(k.seat.id);
       render();
       const card = document.getElementById(`seat-${k.seat.id}`);
@@ -301,7 +340,7 @@
       format: "s2g-roster-earlier-edits-v1",
       exportedAt: now,
       currentBaseline: M.MODEL_BASELINE,
-      edits: M.exportKept(keptEntries(stateNow()))
+      edits: M.exportKept(keptEntries(stateNow()).filter(k => !k.type))
     }, file);
     showToast(`Downloaded ${file}`);
   }
@@ -317,8 +356,9 @@
     };
   }
 
-  function applyModelChange(seat, nextModel) {
-    if (!seat || seat.fixed || !nextModel || nextModel === seat.activeModel) return;
+  function applyModelChange(seat, model) {
+    if (!seat || seat.fixed || !model || M.isOnModel(seat, model)) return;
+    const nextModel = model.name;
     if (!M.seatAllowsModel(seat, nextModel, stateNow().models)) {
       drafts.delete(seat.id);
       pendingConfirm.delete(seat.id);
@@ -338,11 +378,12 @@
     };
     drafts.delete(seat.id);
     pendingConfirm.delete(seat.id);
-    const added = addRecords([seatEdit(seat, { activeModel: nextModel, changedAt: now }), logRec]);
+    const added = addRecords([seatEdit(seat, { ...pickModel(model), changedAt: now }), logRec]);
     showToast(`Switched ${seat.name} to ${nextModel}`, () => {
       undoRecords(added);
       const back = stateNow().seats.find(s => s.id === seat.id);
-      showToast(back.activeModel === seat.activeModel ? `Reverted ${seat.name} back to ${back.activeModel}`
+      const same = back.modelRef || seat.modelRef ? !!back.modelRef && !!seat.modelRef && back.modelRef.id === seat.modelRef.id : back.activeModel === seat.activeModel;
+      showToast(same ? `Reverted ${seat.name} back to ${back.activeModel}`
         : `Undone, but ${seat.name} was also changed elsewhere and is on ${back.activeModel}`);
     });
   }
@@ -392,20 +433,33 @@
     }).join("");
   }
 
+  /* The name shown as chosen for a seat: its pending pick, else the model it runs. */
+  const chosenName = (seat, models) => (drafts.has(seat.id) ? (models.find(m => m.id === drafts.get(seat.id).id) || drafts.get(seat.id)).name : seat.activeModel);
+  /* A pending pick whose model was deleted meanwhile can't be made any more. */
+  function dropDeletedPicks(state) {
+    const lost = [...drafts].filter(([, d]) => !state.models.some(m => m.id === d.id));
+    for (const [seatId] of lost) { drafts.delete(seatId); pendingConfirm.delete(seatId); }
+    if (lost.length) showToast(`${lost.map(([, d]) => d.name).join(", ")} left the catalog before you pressed Change. Choose another model.`);
+  }
+
   function renderSelectHtml(seat, models) {
     const elig = M.eligibleModels(seat, models);
     const active = seat.activeModel;
-    const draft = drafts.has(seat.id) ? drafts.get(seat.id) : active;
+    const draft = chosenName(seat, models);
     const optHtml = m => {
       const label = m.shortName || m.name;
       const parts = [label];
       if (Number.isFinite(m.level)) parts.push(`L${m.level}`);
       if (Number.isFinite(m.score)) parts.push(`#${m.score}`);
       const sel = m.name === draft ? " selected" : "";
-      return `<option value="${esc(m.name)}"${sel}>${esc(parts.join(" · "))}</option>`;
+      return `<option value="${esc(m.name)}" data-model-id="${esc(m.id)}"${sel}>${esc(parts.join(" · "))}</option>`;
     };
 
     const groups = [];
+    /* The model it runs can be outside the list: deleted, or of a Mind the seat no longer allows. */
+    if (elig.all.length && !elig.all.some(m => m.name === active)) {
+      groups.push(`<optgroup label="Current"><option value="${esc(active)}"${draft === active ? " selected" : ""}>${esc(active)}</option></optgroup>`);
+    }
     if (elig.primary.length) {
       groups.push(`<optgroup label="Recommended">${elig.primary.map(optHtml).join("")}</optgroup>`);
     }
@@ -465,10 +519,10 @@
   }
 
   function renderSeatCard(seat, models) {
-    const mInfo = M.modelByName(seat.activeModel, models);
+    const mInfo = M.seatModel(seat, models);
     const mMeta = mInfo && M.MIND_META[mInfo.mind] ? M.MIND_META[mInfo.mind] : M.MIND_META.Custom;
     const rMeta = roomMeta(seat.room);
-    const draft = drafts.has(seat.id) ? drafts.get(seat.id) : seat.activeModel;
+    const draft = chosenName(seat, models);
     const dirty = draft !== seat.activeModel;
     const statusText = seat.status || "Active";
     const statusCls = statusClass(statusText);
@@ -571,9 +625,9 @@
     const roadiesSlot = $("roadies-slot");
     if (roadiesSlot) {
       if (roadies && matchesFilter(roadies)) {
-        const draft = drafts.has(roadies.id) ? drafts.get(roadies.id) : roadies.activeModel;
+        const draft = chosenName(roadies, state.models);
         const dirty = draft !== roadies.activeModel;
-        const mInfo = M.modelByName(roadies.activeModel, state.models);
+        const mInfo = M.seatModel(roadies, state.models);
         const mMeta = mInfo && M.MIND_META[mInfo.mind] ? M.MIND_META[mInfo.mind] : M.MIND_META.Custom;
         roadiesSlot.hidden = false;
         roadiesSlot.innerHTML = `<article class="helper-seat" id="seat-roadies" data-seat-id="roadies">
@@ -635,12 +689,12 @@
      another device has changed the same field meanwhile, as saving would replace that. */
   function typedModelFields() {
     const row = document.querySelector("tr.model-edit-row");
-    if (!row) return () => {};
+    if (!row) return { count: 0, restore() {} };
     const id = row.dataset.modelId;
     const initial = el => (el.tagName === "SELECT" ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value : el.defaultValue);
     const typed = [...row.querySelectorAll("[data-me]")].filter(el => el.value !== initial(el)).map(el => [el.dataset.me, el.value, initial(el)]);
     const focus = row.contains(document.activeElement) ? document.activeElement.dataset.me : "";
-    return () => {
+    return { count: typed.length, restore() {
       const next = [...document.querySelectorAll("tr.model-edit-row")].find(r => r.dataset.modelId === id);
       if (!next) return;
       const clash = [];
@@ -652,10 +706,35 @@
       const again = focus && next.querySelector(`[data-me="${focus}"]`);
       if (again) again.focus();
       if (clash.length) showToast(`Changed on another device while you were editing: ${clash.join(", ")}. Save replaces it.`);
+    } };
+  }
+  /* The same for the Add model form. */
+  function typedAddForm() {
+    const form = $("add-model-form");
+    if (!form) return () => {};
+    const values = [...form.querySelectorAll("input, select")].map(el => [el.id, el.value]);
+    const focus = form.contains(document.activeElement) ? document.activeElement.id : "";
+    return () => {
+      for (const [id, value] of values) if ($(id)) $(id).value = value;
+      if (focus && $(focus)) $(focus).focus();
     };
   }
 
   function renderRefPanels(state) {
+    /* A model that leaves the catalog while its row is open: what was typed stays, and Save adds the model back. */
+    const typed = typedModelFields(), restoreAddForm = typedAddForm();
+    let goneRow = null;
+    if (editingModelId) {
+      const live = state.models.find(m => m.id === editingModelId);
+      if (live) editingModel = live;
+      else if (typed.count && editingModel) {
+        goneRow = editingModel;
+        if (!document.querySelector(".model-gone-row")) showToast(`${goneRow.name} left the catalog while you were editing it. Your changes are still in the table: Save adds it back.`);
+      } else {
+        if (editingModel) showToast(`${editingModel.name} left the catalog, so its edit row was closed.`);
+        editingModelId = null;
+      }
+    }
     const legend = `<div class="legend-strip">
       <b>Minds:</b>
       ${M.MIND_ORDER.map(c => {
@@ -680,13 +759,13 @@
       return sb - sa || a.name.localeCompare(b.name);
     });
 
-    const catalogRows = sortedModels.map(m => {
+    const catalogRows = (goneRow ? [goneRow] : []).concat(sortedModels).map(m => {
       const meta = M.MIND_META[m.mind] || M.MIND_META.Custom;
       if (editingModelId === m.id) {
         const fixed = M.builtInModel(m.id) ? ` disabled title="Built-in name and Mind are fixed"` : "";
         const lvOpts = [5, 4, 3, 2, 1].map(lv => `<option value="${lv}"${m.level === lv ? " selected" : ""}>L${lv}</option>`).join("")
           + `<option value=""${m.level == null ? " selected" : ""}>—</option>`;
-        return `<tr class="model-edit-row" data-model-id="${esc(m.id)}">
+        return `${m === goneRow ? `<tr class="model-gone-row"><td colspan="7" style="color:#fde68a">${esc(m.name)} was deleted or reset while you were editing it. Save adds it back with what you typed; Cancel drops your changes.</td></tr>` : ""}<tr class="model-edit-row" data-model-id="${esc(m.id)}">
           <td>
             <input class="me-input" data-me="name" type="text" maxlength="60" value="${esc(m.name)}" placeholder="Model name" aria-label="Model name"${fixed}>
             <input class="me-input me-sub" data-me="shortName" type="text" maxlength="40" value="${esc(m.shortName || m.name)}" placeholder="Short label" aria-label="Short name"${fixed}>
@@ -702,7 +781,7 @@
           </td>
         </tr>`;
       }
-      const inUse = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === m.name.toLowerCase()).length;
+      const inUse = state.seats.filter(s => M.isOnModel(s, m)).length;
       return `<tr data-model-id="${esc(m.id)}">
         <td><b>${esc(m.name)}</b>${m.custom ? ` <span class="tag">Edited/Custom</span>` : ""}${inUse ? ` <span class="tag active" title="${inUse} seat(s) running this model">${inUse} active</span>` : ""}</td>
         <td><span class="tag ${esc(meta.cls)}">${esc(meta.code)}</span></td>
@@ -729,7 +808,6 @@
         <button type="submit" class="btn sm primary">+ Add model</button>
       </form>`;
 
-    const restoreTyped = typedModelFields();
     $("panel-levels").innerHTML = `${legend}
       <h3 class="ref-subhead">Model catalog (${state.models.length} models) — add, edit, or delete anytime</h3>
       <p class="small muted">Built-in names and Minds are fixed. Models you add work on every seat except the three sealed writers.</p>
@@ -738,7 +816,8 @@
       ${addModelForm}
       <h3 class="ref-subhead">Levels summary (Dec 21, 2026)</h3>
       <table class="ref-table"><thead><tr><th>Level</th><th>Models</th><th>Basis</th></tr></thead><tbody>${summaryRows}</tbody></table>`;
-    restoreTyped();
+    restoreAddForm();
+    typed.restore();
 
     $("panel-rooms").innerHTML = `<div class="rooms-ref-grid">${M.ROOMS.map(r => `
       <div class="room-ref-card" style="--rc:${esc(r.color)}">
@@ -802,6 +881,7 @@
     }
     const resetOrderBtn = $("reset-order-btn");
     if (resetOrderBtn) resetOrderBtn.hidden = !layoutPrefs.order.length;
+    dropDeletedPicks(state);
     renderKept(state);
     renderHeroAndHelper(state);
     renderRooms(state);
@@ -855,44 +935,15 @@
           return;
         }
         const updates = [];
-        const newModels = [];
         const live = stateNow();
         const sameBaseline = data.modelBaseline === M.MODEL_BASELINE;
-        const refusedModels = [];
-        if (Array.isArray(data.models)) {
-          for (const m of data.models) {
-            if (m && m.custom && m.name) {
-              /* A file can add models. It can never replace or relabel a built-in; only a backup from this
-                 baseline may restore a built-in's level, score, access or note. */
-              const name = String(m.name).trim();
-              const own = M.builtInModel(name);
-              if (own && !(sameBaseline && m.id === own.id && name === own.name && m.mind === own.mind)) {
-                refusedModels.push(own.name);
-                continue;
-              }
-              const model = {
-                modelId: own ? own.id : !m.id || M.builtInModel(m.id) ? M.customModelId(name) : String(m.id),
-                name,
-                shortName: String(m.shortName || name),
-                mind: m.mind || "Custom",
-                level: m.level ?? null,
-                score: m.score ?? null,
-                where: m.where || "Custom",
-                note: m.note || "Imported custom model."
-              };
-              newModels.push({ ...model, id: model.modelId });
-              const have = live.models.find(x => x.id === model.modelId);
-              const patch = Object.fromEntries(M.MODEL_FIELDS.map(f => [f, M.modelValue(f, model[f])]).filter(([f, v]) => !have || (m[f] !== undefined && v !== M.modelValue(f, have[f]))));
-              if (Object.keys(patch).length) updates.push({ id: `model-edit:${token()}`, modelId: model.modelId, ...patch, at: Date.now() });
-            }
-          }
-        }
-        const skipped = [];
+        const models = M.importModels(data, live);
+        for (const edit of models.edits) updates.push({ id: `model-edit:${token()}`, ...edit, at: Date.now() });
+        const skipped = [], unnamed = [];
         let importedSeats = 0;
         if (sameBaseline) {
           const defaultIds = new Set(M.DEFAULT_SEATS.map(s => s.id));
           const validStatuses = new Set(Array.isArray(M.STATUSES) ? M.STATUSES : ["Core", "On call", "Hold", "Benched", "Active"]);
-          const catalog = live.models.concat(newModels);
           for (const s of data.allSeats) {
             if (!s || !defaultIds.has(s.id)) continue;
             const current = live.seats.find(x => x.id === s.id);
@@ -900,13 +951,18 @@
             const minds = current && current.writerGuard
               ? (current.minds || [])
               : (importedMinds && importedMinds.length ? importedMinds : (current ? current.minds : []));
-            /* Same rule as the dropdown: a seat may only run a model from one of its allowed Minds. */
-            const fits = typeof s.activeModel === "string" && s.activeModel.trim() && M.seatAllowsModel({ minds, writerGuard: !!(current && current.writerGuard) }, s.activeModel, catalog);
-            if (!fits && typeof s.activeModel === "string" && s.activeModel.trim()) skipped.push(current ? current.name : s.id);
+            /* Same rule as the dropdown: a seat may only run a model from one of its allowed Minds. A backup marks a
+               seat that was already outside them (needsChoice), and that comes back as it was, notice included. */
+            const pick = current.fixed ? null : models.resolve(s);
+            const fits = !!pick && !pick.refused && (current.writerGuard ? !pick.id && M.seatAllowsModel(current, pick.name)
+              : minds.includes(pick.mind) || s.needsChoice === true);
+            if (pick && !fits) (pick.refused ? unnamed : skipped).push(current.name);
             const status = validStatuses.has(s.status) ? s.status : (current ? current.status : "Core");
-            const want = { activeModel: fits ? s.activeModel : current.activeModel, onDash: !!s.onDash, level: s.level ?? null, minds: JSON.stringify(minds), status };
-            const now = { activeModel: current.activeModel, onDash: !!current.onDash, level: current.level ?? null, minds: JSON.stringify(current.minds || []), status: current.status };
+            const want = { onDash: !!s.onDash, level: s.level ?? null, minds: JSON.stringify(minds), status };
+            const now = { onDash: !!current.onDash, level: current.level ?? null, minds: JSON.stringify(current.minds || []), status: current.status };
             const patch = Object.fromEntries(Object.entries(want).filter(([k, v]) => v !== null && v !== now[k]));
+            const moved = fits && (pick.id ? !(current.modelRef && current.modelRef.id === pick.id) : !!current.modelRef || pick.name !== current.activeModel);
+            if (moved) Object.assign(patch, { activeModel: pick.name, ...(pick.id ? { pick: pick.id } : {}), ...(pick.model ? { model: pick.model } : {}) });
             if (Object.keys(patch).length) {
               updates.push(seatEdit(current, { ...patch, changedAt: s.changedAt ? Date.parse(s.changedAt) || Date.now() : Date.now() }));
             }
@@ -931,17 +987,24 @@
             }
           }
         }
-        const earlier = M.keptFromBackup(data, records());
-        addRecords(updates);
+        const have = new Set(records().map(r => r.id));
+        const earlier = M.keptFromBackup(data, records(), models.ids);
+        for (const k of models.kept) if (!have.has(k.id) && !earlier.some(x => x.id === k.id)) earlier.push(k);
+        const added = addRecords(updates);
         saveKept(earlier);
         const menu = $("data-menu");
         if (menu) menu.open = false;
-        const refused = (refusedModels.length ? ` · ignored changes to built-in ${[...new Set(refusedModels)].join(", ")}` : "")
+        const list = names => [...new Set(names)].join(", ");
+        const refused = (unnamed.length ? ` · kept current model for ${list(unnamed)} (its model wasn't added)` : "")
+          + (models.refused.length ? ` · ignored changes to built-in ${list(models.refused)}` : "")
+          + (models.taken.length ? ` · name already used by another model: ${list(models.taken)}` : "")
+          + (models.updated.length ? ` · updated ${list(models.updated)}` : "")
           + (earlier.length ? ` · ${earlier.length} added to Earlier edits` : "");
+        const undo = added.length ? () => { undoRecords(added); showToast("Undid the import"); } : null;
         if (!sameBaseline) {
-          showToast("Backup came from another baseline — kept current seats (imported custom models and logs)." + refused);
+          showToast("Backup came from another baseline — kept current seats (imported custom models and logs)." + refused, undo);
         } else {
-          showToast(`Imported ${importedSeats} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : "") + refused);
+          showToast(`Imported ${importedSeats} roster seats` + (skipped.length ? ` · kept current model for ${skipped.join(", ")} (Mind not allowed)` : "") + refused, undo);
         }
       } catch {
         showToast("Could not read JSON file.");
@@ -962,7 +1025,7 @@
         drafts.delete(seatId);
         pendingConfirm.delete(seatId);
       } else {
-        drafts.set(seatId, t.value);
+        drafts.set(seatId, { id: t.selectedOptions[0].dataset.modelId, name: t.value });
       }
       render();
       const sel = document.querySelector(`select.model-select[data-seat="${seatId}"]`);
@@ -1009,9 +1072,8 @@
     const state = stateNow();
     const target = state.models.find(m => m.id === modelId);
     if (!target) return;
-    const inUseSeats = state.seats.filter(s => !s.fixed && s.activeModel.toLowerCase() === target.name.toLowerCase());
+    const inUseSeats = state.seats.filter(s => M.isOnModel(s, target));
     const added = addRecords([{ id: `model-edit:${token()}`, modelId, name: target.name, removed: true, usedBy: JSON.stringify(inUseSeats.map(s => s.id)), at: Date.now() }]);
-    if (editingModelId === modelId) editingModelId = null;
     const warn = inUseSeats.length ? ` (${inUseSeats.length} seat${inUseSeats.length === 1 ? "" : "s"} still set to it)` : "";
     showToast(`Deleted ${target.name}${warn}`, () => {
       undoRecords(added);
@@ -1019,28 +1081,23 @@
     });
   }
 
-  /* One catalog edit: only the fields it changes, so edits to different fields on two devices both count. Seats set
-     to a renamed model move to its new name. */
-  function changeModelDetails(state, modelId, patch) {
-    const existing = state.models.find(m => m.id === modelId), now = Date.now();
-    const updates = [{ id: `model-edit:${token()}`, modelId, ...patch, at: now }];
-    if (existing && patch.name && existing.name !== patch.name) {
-      for (const s of state.seats) {
-        if (!s.fixed && s.activeModel.toLowerCase() === existing.name.toLowerCase()) updates.push(seatEdit(s, { activeModel: patch.name, changedAt: now }));
-      }
-    }
-    addRecords(updates);
+  /* One catalog edit: only the fields it changes, so edits to different fields on two devices both count. Seats hold
+     the model's id, so a rename doesn't touch them. */
+  function changeModelDetails(modelId, patch) {
+    return addRecords([{ id: `model-edit:${token()}`, modelId, ...patch, at: Date.now() }]);
   }
 
   function saveModelEdit(modelId, row) {
     const state = stateNow();
-    const existing = state.models.find(m => m.id === modelId);
+    const listed = state.models.find(m => m.id === modelId);
+    const existing = listed || (editingModelId === modelId ? editingModel : null);
     if (!existing || !row) return;
     const own = M.builtInModel(modelId);
     const name = own ? own.name : row.querySelector('[data-me="name"]').value.trim();
     if (!name) { showToast("Model name cannot be empty."); return; }
-    if (!own && M.builtInModel(name)) { showToast(`${M.builtInModel(name).name} is a built-in model. Pick another name.`); return; }
-    const shortName = own ? own.shortName : row.querySelector('[data-me="shortName"]').value.trim() || name;
+    let shortName = own ? own.shortName : row.querySelector('[data-me="shortName"]').value.trim() || name;
+    /* A label that just repeated the old name follows the rename, and so frees that name. */
+    if (!own && shortName === existing.shortName && M.nameKey(shortName) === M.nameKey(existing.name)) shortName = name;
     const mind = own ? own.mind : row.querySelector('[data-me="mind"]').value;
     const rawLv = row.querySelector('[data-me="level"]').value;
     const rawScore = row.querySelector('[data-me="score"]').value;
@@ -1049,13 +1106,28 @@
     const level = rawLv ? Number(rawLv) : null;
     const score = rawScore !== "" ? Number(rawScore) : null;
 
-    if (state.models.some(m => m !== existing && M.nameKey(m.name) === M.nameKey(name))) { showToast(`${name} is already in the catalog.`); return; }
     const next = { name, shortName, mind, level, score, where, note };
-    const patch = Object.fromEntries(M.MODEL_FIELDS.map(f => [f, M.modelValue(f, next[f])]).filter(([f, v]) => v !== M.modelValue(f, existing[f])));
+    /* A model that left the catalog is added back whole. */
+    const patch = Object.fromEntries(M.MODEL_FIELDS.map(f => [f, M.modelValue(f, next[f])])
+      .filter(([f, v]) => (listed ? v !== M.modelValue(f, existing[f]) : !own || !["name", "shortName", "mind"].includes(f))));
+    if (!own) {
+      const problem = (patch.name && nameProblem(name, state.models, modelId))
+        || (patch.shortName && M.nameKey(shortName) !== M.nameKey(name) && nameProblem(shortName, state.models, modelId, true));
+      if (problem) { showToast(problem); return; }
+    }
+    if (!Object.keys(patch).length) {
+      editingModelId = null;
+      renderRefPanels(state);
+      showToast(`No changes to ${name}`);
+      return;
+    }
     editingModelId = null;
-    if (Object.keys(patch).length) changeModelDetails(state, modelId, patch);
-    else renderRefPanels(state);
-    showToast(Object.keys(patch).length ? `Saved ${name}` : `No changes to ${name}`);
+    const added = changeModelDetails(modelId, patch);
+    showToast(`Saved ${name}`, () => {
+      undoRecords(added);
+      const back = stateNow().models.find(m => m.id === modelId);
+      showToast(back ? `Undid the changes to ${back.name}` : `Undone. ${name} isn't in the catalog`);
+    });
   }
 
   app.addEventListener("click", e => {
@@ -1097,6 +1169,11 @@
     const act = btn.dataset.act;
     const modelId = btn.dataset.modelId;
     if (act === "edit-model" && modelId) {
+      if (editingModelId && editingModelId !== modelId && typedModelFields().count) {
+        showToast(`Save or cancel your changes to ${editingModel.name} first.`);
+        return;
+      }
+      activeTab = "levels";
       editingModelId = modelId;
       renderRefPanels(stateNow());
       const inp = document.querySelector(`tr.model-edit-row[data-model-id="${modelId}"] input[data-me="name"]`);
@@ -1125,8 +1202,8 @@
     if (act === "toggle-dash") {
       toggleOnDash(seat);
     } else if (act === "change-model") {
-      const next = drafts.get(seatId);
-      if (!next || next === seat.activeModel) return;
+      const next = drafts.has(seatId) && state.models.find(m => m.id === drafts.get(seatId).id);
+      if (!next || M.isOnModel(seat, next)) return;
       if (seat.writerGuard) {
         pendingConfirm.add(seatId);
         render();
@@ -1134,7 +1211,7 @@
         applyModelChange(seat, next);
       }
     } else if (act === "confirm-change") {
-      const next = drafts.get(seatId);
+      const next = drafts.has(seatId) && state.models.find(m => m.id === drafts.get(seatId).id);
       if (next) applyModelChange(seat, next);
     } else if (act === "cancel-change") {
       pendingConfirm.delete(seatId);
@@ -1230,15 +1307,16 @@
     if (own) {
       if (stateNow().models.some(m => m.id === own.id)) { showToast(`${own.name} is already in the catalog.`); return; }
       addRecords([{ id: `model-edit:${token()}`, modelId: own.id, cleared: true, at: Date.now() }]);
-      showToast(`Restored ${own.name}`);
+      showToast(`Restored ${own.name} with its built-in details. Edit it in the table to change them.`);
       return;
     }
-    const slug = M.slugify(name);
-    if (!slug) return;
-    const id = M.builtInModel(slug) ? M.customModelId(name) : slug;
-    addRecords([{
+    const models = stateNow().models;
+    const problem = nameProblem(name, models) || (M.nameKey(shortName) !== M.nameKey(name) && nameProblem(shortName, models, "", true));
+    if (problem) { showToast(problem); return; }     // the form keeps what was typed
+    e.target.reset();
+    const added = addRecords([{
       id: `model-edit:${token()}`,
-      modelId: id,
+      modelId: M.newModelId(token()),
       name,
       shortName,
       mind,
@@ -1248,7 +1326,7 @@
       note,
       at: Date.now()
     }]);
-    showToast(`Added ${name} (${mind}${rawLv ? ` · L${rawLv}` : ""})`);
+    showToast(`Added ${name} (${mind}${rawLv ? ` · L${rawLv}` : ""})`, () => { undoRecords(added); showToast(`Undone. ${name} was not added`); });
   });
 
   $("roster-search").addEventListener("input", e => {
@@ -1318,7 +1396,6 @@
     const added = addRecords(M.resetCovers(records()).map(covers => ({ id: `reset:${token()}`, at: Date.now(), covers })));
     drafts.clear();
     pendingConfirm.clear();
-    editingModelId = null;
     showToast("Reset to Dec 23, 2026 defaults", () => {
       undoRecords(added);
       showToast(M.stillReset(records(), added) ? "Undone, but another reset still applies" : "Restored previous roster settings");

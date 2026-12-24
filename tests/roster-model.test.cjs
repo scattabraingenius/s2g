@@ -402,8 +402,8 @@ test("Catalog: delete against edit, add against add, and rename", () => {
   assert.deepEqual([st.models.find(m => m.id === "qa-test").note, st.conflicts], ["still here", []]);
   const clash = modelEdit("x", { ...QA, name: "QA Two", score: 9 }, [added], 950, "qa-two");
   const two = M.mergeState([added, rename, clash]);
-  assert.equal(two.models.filter(m => m.name === "QA Two").length, 1);
-  assert.deepEqual(two.conflicts.map(c => c.values.score), [50], "two models given one name: the other's details are listed");
+  assert.deepEqual(two.models.filter(m => m.custom).map(m => [m.id, m.name, m.savedName, m.score]), [["qa-test", "QA Two", undefined, 50], ["qa-two", "QA Two (2)", "QA Two", 9]], "two models given one name are both kept and told apart");
+  assert.deepEqual([two.conflicts, two.choices.map(c => [c.type, c.modelId, c.otherId])], [[], [["name", "qa-two", "qa-test"]]]);
 });
 
 test("Catalog: a reset elsewhere leaves an unseen edit whole, and an unseen assignment's model recoverable", () => {
@@ -472,4 +472,51 @@ test("Catalog: built-in delete or restore, two renames, a cleared value and an a
   assert.deepEqual([catalogModel(cleared).score, lost(cleared)], [null, [["model:qa-test", { score: 7 }]]]);
   const gone = [added, modelEdit("a", { removed: true, usedBy: "[]" }, [added], 900), seatEdit("s", { activeModel: "QA Test" }, [added], 200)];
   assert.deepEqual([catalogModel(gone), lost(gone)], [undefined, [["model:qa-test", QA]]]);
+});
+
+test("Models are told apart by id: a freed name, equal names, and seats that only stored a name", () => {
+  const rename = modelEdit("r", { name: "QA Next" }, [added], 200), on = seatEdit("s", { activeModel: "QA Next", pick: "qa-test" }, [added, rename], 300);
+  const again = modelEdit("n", { ...QA, note: "second" }, [added, rename, on], 400, "m_second000000001");
+  for (const recs of [[added, rename, on, again], [again, on, rename, added]]) {
+    const st = M.mergeState(recs);
+    assert.deepEqual(st.models.filter(m => m.custom).map(m => [m.id, m.name, m.note]).sort(), [["m_second000000001", "QA Test", "second"], ["qa-test", "QA Next", "initial"]]);
+    assert.equal(st.seats.find(s => s.id === "jig").modelRef.id, "qa-test");
+    assert.deepEqual([st.conflicts, st.choices], [[], []]);
+  }
+  const back = M.mergeState([added, rename, on, { id: `undo:${rename.id}`, seq: 1 }]);
+  assert.deepEqual([back.seats.find(s => s.id === "jig").activeModel, back.models.find(m => m.id === "qa-test").name], ["QA Test", "QA Test"], "undoing the rename keeps the seat on its model");
+});
+
+test("Names a person or a seat could confuse are taken; ids are never made from names", () => {
+  const { models } = M.mergeState([added]);
+  for (const n of ["QA Test", "qa-test", "  Qa  TEST! ", "QA"]) assert.equal((M.nameTaken(n, models) || {}).id, "qa-test", n);
+  for (const n of ["Gemini Neon", "gemini-neon", "GEMINI  neon"]) assert.ok(M.builtInModel(n) || M.nameTaken(n, models), n);
+  assert.equal(M.nameTaken("QA Test", models, "qa-test"), null, "a model doesn't clash with itself");
+  assert.equal(M.nameTaken("QA 3", models), null);
+  assert.notEqual(M.newModelId("a"), M.newModelId("b"));
+});
+
+test("Import: a value that is already saved isn't written again, so an open conflict stays listed", () => {
+  const id = "m_aaaaaaaaaaaaaaa1", other = modelEdit("o", { ...QA, name: "Label", shortName: "Label" }, [], 100, "m_bbbbbbbbbbbbbbb1");
+  const first = modelEdit("a", { ...QA, name: "Zed", shortName: "Zed" }, [], 100, id);
+  const mine = modelEdit("b", { shortName: "Label" }, [first], 900, id), theirs = modelEdit("c", { shortName: "Mine" }, [first], 200, id);
+  const st = M.mergeState([other, first, mine, theirs]);
+  assert.deepEqual([st.models.find(m => m.id === id).savedShort, st.conflicts.map(c => c.values.shortName)], ["Label", ["Mine"]]);
+  const file = { modelBaseline: M.MODEL_BASELINE, models: [{ ...QA, id, name: "Zed", shortName: "Label", custom: true }] };
+  const got = M.importModels(file, st);
+  assert.deepEqual([got.edits, got.updated], [[], []]);
+  file.models[0].note = "changed";
+  assert.deepEqual(M.importModels(file, st).edits, [{ modelId: id, note: "changed" }], "a real difference is still imported");
+});
+
+test("Import: an id an older version made from a name can mean another model", () => {
+  const rename = modelEdit("r", { name: "QA Next" }, [added], 200), st = M.mergeState([added, rename]);
+  const theirs = { ...QA, id: "qa-test", name: "Unrelated", note: "theirs", custom: true };
+  const got = M.importModels({ modelBaseline: M.MODEL_BASELINE, models: [theirs] }, st);
+  assert.equal(got.edits.length, 1);
+  assert.notEqual(got.edits[0].modelId, "qa-test");
+  assert.deepEqual(M.importModels({ modelBaseline: M.MODEL_BASELINE, models: [theirs] }, st).edits, got.edits, "the same id every time");
+  assert.equal(got.resolve({ activeModel: "Unrelated", activeModelId: "qa-test" }).id, got.edits[0].modelId, "its seats follow it");
+  const known = M.importModels({ modelBaseline: M.MODEL_BASELINE, models: [{ ...theirs, name: "Third", formerNames: ["QA Test"] }] }, st);
+  assert.deepEqual(known.edits.map(e => e.modelId), ["qa-test"], "a former name shows it is the same model");
 });

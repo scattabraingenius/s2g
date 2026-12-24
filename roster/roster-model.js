@@ -360,7 +360,10 @@
 
   const slugify = s => String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const clone = v => JSON.parse(JSON.stringify(v));
-  const customModelId = name => `custom-${slugify(name) || "model"}`;
+  /* A new model's id is random, never made from its name, so adding one can't write onto another. The underscore keeps
+     it apart from the ids older versions made from names, which stay as they are. */
+  const newModelId = token => `m_${token}`;
+  const isRandomId = id => /^m_./.test(id);
 
   /* Letters and digits only, so case, spacing, punctuation and full-width variants of a name compare equal. */
   const nameKey = v => {
@@ -382,7 +385,7 @@
     if (own) return own.name;
     const list = Array.isArray(catalog) && catalog.length ? catalog : MODEL_CATALOG;
     const low = raw.toLowerCase();
-    const exact = list.find(m => m.name.toLowerCase() === low || (m.shortName && m.shortName.toLowerCase() === low));
+    const exact = list.find(m => m.name.toLowerCase() === low) || list.find(m => m.shortName && m.shortName.toLowerCase() === low);
     return exact ? exact.name : raw;
   }
 
@@ -458,6 +461,18 @@
     return { primary, stepDown, all: primary.concat(stepDown) };
   }
 
+  /* The model a seat runs. A custom one is looked up by id when the records are read (seat.modelRef), so it is known
+     even after it was renamed or deleted. */
+  const seatModel = (seat, catalog) => seat.modelRef || modelByName(seat.activeModel, catalog);
+  const isOnModel = (seat, model) => !seat.fixed && (seat.modelRef ? seat.modelRef.id === model.id : seat.activeModel.toLowerCase() === model.name.toLowerCase());
+
+  /* The model that already uses this name or short label, in any case, spacing or punctuation. */
+  function nameTaken(name, models, exceptId) {
+    const key = nameKey(name), own = builtInModel(name);
+    if (own) return own;
+    return (models || []).find(m => m.id !== exceptId && [m.name, m.savedName, m.shortName, m.savedShort].some(n => n && nameKey(n) === key)) || null;
+  }
+
   /* True when a model's Mind is one of the seat's allowed Minds (used to vet imported seats). */
   function modelFitsMinds(modelName, minds, catalog) {
     const allowed = Array.isArray(minds) ? minds : [];
@@ -530,8 +545,10 @@
      seen. Two edits where neither had seen the other are concurrent: each field settles on its own, the higher seq
      (then id) wins on every device, and the other value is listed under conflicts (see settle).
      A model edit also carries `base` (the model as its writer saw it) and `older` (an older version's record of it,
-     if any), and a seat edit the `model` it picks when that isn't built in. None of these count as changes. They
-     say what the writer knew, and keep a model's details when a reset elsewhere clears the record that added it.
+     if any). Neither counts as a change. They say what the writer knew, and keep a model's details when a reset
+     elsewhere clears the record that added it.
+     A seat edit that picks a custom model carries it as `model`. Its id says which model the seat is on, whatever
+     that model or another one is called later; activeModel is only the name at the time.
      Older versions use seat:<seat>, model:<id> and log:<id>. They are read here, never written. */
   const APPEND_ONLY = /^(?:edit:[^:]+:[^:]+:.|model-edit:.|change:.|undo:.|reset:.)/;
   const isAppendOnly = id => APPEND_ONLY.test(id);
@@ -621,33 +638,40 @@
     return list.filter(e => !seen.has(e.rec.id)).map(e => e.rec.id);
   }
   /* New records as saved: numbered past everything in `records`, each edit naming the edits it follows, and with the
-     model details described under "saved records". */
+     model details described under "saved records". A seat edit names the model it picks by id in `pick`. */
   function stampRecords(recs, records, now) {
     const seq = nextSeq(records, now), latest = new Map();
     const isModel = r => r.id.startsWith("model-edit:");
-    const picksCustom = r => r.id.startsWith("edit:") && r.activeModel && !builtInModel(r.activeModel);
+    const picksCustom = r => r.id.startsWith("edit:") && !!r.activeModel && (!!r.pick || !builtInModel(r.activeModel));
     const seatTree = recs.some(r => r.id.startsWith("edit:")) ? editTree(records) : null;
     const catalogTree = recs.some(isModel) ? modelTree(records) : null;
     const state = catalogTree || recs.some(picksCustom) ? mergeState(records) : null;
     const older = catalogTree ? olderModels(inForce(records)) : null;
-    const details = new Map((state ? state.models : []).map(m => [nameKey(m.name), { id: m.id, ...wholeModel(m) }]));
+    const details = new Map(), idByName = new Map();
+    for (const m of state ? state.offList.concat(state.models) : []) {
+      details.set(m.id, { id: m.id, ...rawModel(m) });
+      idByName.set(nameKey(m.name), m.id);
+    }
     for (const r of recs.filter(isModel)) {
-      const was = state.models.find(m => m.id === r.modelId);
-      const next = { ...wholeModel(was || {}), ...Object.fromEntries(MODEL_FIELDS.filter(f => r[f] !== undefined).map(f => [f, modelValue(f, r[f])])) };
-      if (next.name) details.set(nameKey(next.name), { id: r.modelId, ...next });
+      const next = { ...wholeModel(details.get(r.modelId) || {}), ...Object.fromEntries(MODEL_FIELDS.filter(f => r[f] !== undefined).map(f => [f, modelValue(f, r[f])])) };
+      if (!next.name) continue;
+      details.set(r.modelId, { id: r.modelId, ...next });
+      if (r.name !== undefined && !isRemoved(r)) idByName.set(nameKey(next.name), r.modelId);
     }
     return recs.map((r, i) => {
       const out = { ...r, seq: seq + i };
+      delete out.pick;
       if (!isModel(r) && !r.id.startsWith("edit:")) return out;
       const key = isModel(r) ? `model:${r.modelId}` : editGroup(r.id);
       out.after = JSON.stringify(latest.get(key) || latestEdits(isModel(r) ? catalogTree : seatTree, isModel(r) ? r.modelId : key));
       latest.set(key, [r.id]);
       if (isModel(r)) {
         const was = state.models.find(m => m.id === r.modelId), old = older.get(r.modelId);
-        if (was) out.base = JSON.stringify(wholeModel(was));
+        if (was) out.base = JSON.stringify(rawModel(was));
         if (old) out.older = JSON.stringify(isRemoved(old) ? { removed: true } : wholeModel(old));
-      } else if (picksCustom(r) && details.has(nameKey(r.activeModel))) {
-        out.model = JSON.stringify(details.get(nameKey(r.activeModel)));
+      } else if (picksCustom(r)) {
+        const model = details.get(r.pick || idByName.get(nameKey(r.activeModel)));
+        if (model) out.model = JSON.stringify(model);   // else keep what the caller gave: a backup's deleted model
       }
       return out;
     });
@@ -675,19 +699,24 @@
   const EDIT_FIELDS = ["activeModel", "level", "minds", "status", "onDash"];
   function concurrentEdits(records, items, catalog) {
     const active = new Set(items.map(r => r.id)), out = [], missing = new Map();
-    const same = (f, a, b) => (f === "activeModel" ? nameKey(catalog.nameOf(a)) === nameKey(catalog.nameOf(b)) : String(a) === String(b));
+    const same = (f, a, b) => (f === "activeModel" ? (a.id || nameKey(a.name)) === (b.id || nameKey(b.name)) : String(a) === String(b));
     const checkModel = rec => {
-      const model = parseObject(rec.model), seatId = seatIdOf(rec.id);
-      if (!model || !model.id || !model.name || catalog.has(catalog.nameOf(rec.activeModel)) || (catalog.deletedInUse.get(model.id) || []).includes(seatId)) return;
+      const saved = parseObject(rec.model), seatId = seatIdOf(rec.id), model = catalog.refOf(rec);
+      if (!saved || !saved.id || !saved.name || !model.deleted || (catalog.deletedInUse.get(model.id) || []).includes(seatId)) return;
       const have = missing.get(model.id);
-      if (!have || bySeq(have.rec, rec) < 0) missing.set(model.id, { rec, model });
+      if (!have || bySeq(have.rec, rec) < 0) missing.set(model.id, { rec, model: saved });
     };
     for (const [key, list] of editTree(records)) {
       if (!key.startsWith(`edit:${MODEL_BASELINE}:`)) continue;
       const { from, lost } = settle(list, rec => (active.has(rec.id)
-        ? Object.fromEntries(EDIT_FIELDS.filter(f => rec[f] !== undefined).map(f => [f, rec[f]])) : {}), same);
+        ? Object.fromEntries(EDIT_FIELDS.filter(f => rec[f] !== undefined).map(f => [f, f === "activeModel" ? catalog.refOf(rec) : rec[f]])) : {}), same);
       for (const { rec, values } of lost) {
-        if (values.activeModel) { values.activeModel = catalog.nameOf(values.activeModel); checkModel(rec); }
+        const model = values.activeModel;
+        if (model) {
+          values.activeModel = model.name;
+          if (model.id && !builtInModel(model.id)) values.modelId = model.id;
+          checkModel(rec);
+        }
         out.push({ id: rec.id, seatId: seatIdOf(rec.id), savedAt: Number(rec.changedAt) || 0, values: { baseline: MODEL_BASELINE, ...values } });
       }
       if (from.activeModel) checkModel(from.activeModel);
@@ -714,14 +743,19 @@
     return text || (field === "where" ? "Custom" : field === "note" ? "Added manually." : "");
   }
   const wholeModel = (rec, fields = MODEL_FIELDS) => Object.fromEntries(fields.map(f => [f, modelValue(f, rec[f])]));
+  /* The same with the name and short label as saved, before any "(2)" added for display. */
+  const rawModel = m => wholeModel({ ...m, name: m.savedName || m.name, shortName: m.savedShort || m.shortName });
   function parseObject(text) {
     try { const v = JSON.parse(text); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
   }
   const olderModels = items => new Map(items.filter(r => r.id.startsWith("model:")).map(r => [modelKey(r.id.slice(6), r), r]));
 
+  /* A model is its id. Names are only shown: two models may have been saved under one name (added on two offline
+     devices, say), and then every device shows the later one as "Name (2)". */
   function resolveCatalog(records, items) {
     const active = new Set(items.map(r => r.id)), tree = modelTree(records), older = olderModels(items);
-    const customs = [], conflicts = [], annotations = new Map(), removed = new Set(), ignored = new Set(), renamed = new Map(), deletedInUse = new Map();
+    const customs = [], conflicts = [], annotations = new Map(), removed = new Set(), ignored = new Set(), deletedInUse = new Map();
+    const retired = [], replacedBy = new Map(), known = new Map();
 
     for (const key of new Set([...older.keys(), ...tree.keys()])) {
       const own = MODEL_CATALOG.find(m => m.id === key) || null;
@@ -766,10 +800,11 @@
         return { rec: e.rec, unseen: edits.filter(x => !seen.has(x.rec.id)), knewOld: !old || fields.every(f => knew(e.rec, f, old[f])) };
       });
       const final = deletes.filter(d => !d.unseen.length && d.knewOld);
-      if (final.length || (saved && isRemoved(saved) && !edits.length)) {
+      const gone = final.length > 0 || !!(saved && isRemoved(saved) && !edits.length);
+      if (gone) {
         removed.add(key);
         deletedInUse.set(key, final.flatMap(d => idList(d.rec.usedBy) || []));
-        continue;
+        if (own) continue;
       }
 
       const { winner, from, lost } = settle(list, rec => values.get(rec.id), (f, a, b) => a === b);
@@ -783,69 +818,122 @@
         if (Object.keys(left).length) lost.push({ rec: saved, id: savedId, values: left });
       }
       const inUse = list.filter(e => active.has(e.rec.id) && !isRemoved(e.rec));
+      if (!own) {
+        /* Every name it has had, for seats saved by an older version, which only stored a name. */
+        const recs = list.map(e => e.rec).concat(saved || []);
+        const names = recs.flatMap(r => [r.name, (parseObject(r.base) || {}).name, (parseObject(r.older) || {}).name]).filter(n => n && !builtInModel(n)).map(n => String(n).trim());
+        known.set(key, { names, first: recs.slice().sort(bySeq)[0], older: old && old.name });
+        for (const rec of inUse.map(e => e.rec).concat(old ? saved : [])) {
+          const replaces = typeof rec.replacesId === "string" ? rec.replacesId.trim() : "";
+          if (replaces && replaces !== key && !builtInModel(replaces) && !(rec === saved && (tree.get(replaces) || []).some(e => active.has(e.rec.id)))) replacedBy.set(replaces, key);
+        }
+      }
       if (!own && !old) {
-        const base = inUse.map(e => parseObject(e.rec.base)).filter(b => b && b.name && !builtInModel(b.name)).pop();
+        const base = (gone ? list.filter(e => active.has(e.rec.id)) : inUse).map(e => parseObject(e.rec.base)).filter(b => b && b.name && !builtInModel(b.name)).pop();
         if (base) for (const f of fields) if (!(f in winner)) winner[f] = modelValue(f, base[f]);
       }
+      if (gone && !winner.name) winner.name = modelValue("name", (saved && saved.name) || (final[0] && final[0].rec.name));
       if (!Object.keys(winner).length || (!own && !winner.name)) continue;
 
-      const overruled = deletes.filter(d => !d.unseen.some(e => seenBy(e).has(d.rec.id))).pop();
-      if (overruled) lost.push({ rec: overruled.rec, values: { removed: true } });
-      else if (saved && isRemoved(saved) && !edits.some(e => knew(e.rec, "removed", true))) lost.push({ rec: saved, id: savedId, values: { removed: true } });
       const name = own ? own.name : winner.name;
-      for (const l of lost) {
-        conflicts.push({ id: l.id || l.rec.id, seatId: `model:${key}`, savedAt: Number(l.rec.at || l.rec.updated) || 0,
-          values: { baseline: MODEL_BASELINE, modelName: name, ...l.values } });
-      }
-
-      const orNull = f => (winner[f] === "" ? null : winner[f]);
-      if (own) {
-        const set = Object.fromEntries(Object.keys(winner).map(f => [f, orNull(f)]));
-        annotations.set(key, Object.values(from).every(r => r.cleared) ? set : { ...set, custom: true });
-        continue;
-      }
-      customs.push({ named: from.name || (inUse.length ? inUse[inUse.length - 1].rec : saved), model: {
+      const orNull = f => (winner[f] === "" || winner[f] === undefined ? null : winner[f]);
+      const model = own ? null : {
         id: key,
         ...(old && !inUse.length ? { savedByOlder: true } : {}),
         name,
         shortName: !winner.shortName || builtInModel(winner.shortName) ? name : winner.shortName,
         mind: winner.mind || inferMind(name),
-        where: winner.where,
+        where: modelValue("where", winner.where),
         level: orNull("level"),
         score: orNull("score"),
-        note: winner.note,
+        note: modelValue("note", winner.note),
         custom: true
-      } });
-      for (const rec of list.map(e => e.rec).concat(saved || [])) {
-        for (const n of [rec.name, (parseObject(rec.base) || {}).name]) if (n && !builtInModel(n) && !renamed.has(nameKey(n))) renamed.set(nameKey(n), name);
+      };
+      if (gone) { retired.push(model); continue; }
+
+      const overruled = deletes.filter(d => !d.unseen.some(e => seenBy(e).has(d.rec.id))).pop();
+      if (overruled) lost.push({ rec: overruled.rec, values: { removed: true } });
+      else if (saved && isRemoved(saved) && !edits.some(e => knew(e.rec, "removed", true))) lost.push({ rec: saved, id: savedId, values: { removed: true } });
+      const listed = lost.map(l => ({ id: l.id || l.rec.id, seatId: `model:${key}`, savedAt: Number(l.rec.at || l.rec.updated) || 0,
+        values: { baseline: MODEL_BASELINE, modelName: name, ...l.values } }));
+      conflicts.push(...listed);
+
+      if (own) {
+        const set = Object.fromEntries(Object.keys(winner).map(f => [f, orNull(f)]));
+        annotations.set(key, Object.values(from).every(r => r.cleared) ? set : { ...set, custom: true });
+        continue;
       }
-      for (const rec of inUse.map(e => e.rec).concat(old ? saved : [])) {
-        const replaces = typeof rec.replacesId === "string" ? rec.replacesId.trim() : "";
-        if (replaces && !builtInModel(replaces) && !(rec === saved && (tree.get(replaces) || []).some(e => active.has(e.rec.id)))) removed.add(replaces);
-      }
+      customs.push({ named: from.name || (inUse.length ? inUse[inUse.length - 1].rec : saved), listed, model });
     }
 
-    /* Two models given the same name: seats refer to models by name, so one is used and the other's details listed. */
-    const byName = new Map();
-    for (const c of customs.filter(x => !removed.has(x.model.id)).sort((a, b) => bySeq(b.named, a.named) || (a.model.id < b.model.id ? -1 : 1))) {
-      const used = byName.get(nameKey(c.model.name));
-      if (!used) { byName.set(nameKey(c.model.name), c.model); continue; }
-      const a = wholeModel(c.model), b = wholeModel(used);
-      const values = Object.fromEntries(MODEL_FIELDS.filter(f => f !== "name" && a[f] !== b[f]).map(f => [f, a[f]]));
-      if (Object.keys(values).length) {
-        conflicts.push({ id: `${c.named.id}:name`, source: c.named.id, seatId: `model:${used.id}`, savedAt: Number(c.named.at || c.named.updated) || 0,
-          values: { baseline: MODEL_BASELINE, modelName: used.name, ...values } });
-      }
+    /* Two models that name each other as replaced both stay. */
+    const follow = id => { const seen = new Set(); while (replacedBy.has(id) && !seen.has(id)) { seen.add(id); id = replacedBy.get(id); } return id; };
+    const live = customs.filter(c => follow(c.model.id) === c.model.id).sort((a, b) => bySeq(a.named, b.named) || (a.model.id < b.model.id ? -1 : 1));
+    /* Models that seats still point to though the catalog no longer has them: deleted, or cleared by a reset. */
+    const liveIds = new Set(live.map(c => c.model.id)), off = new Map(retired.filter(m => follow(m.id) === m.id).map(m => [m.id, m]));
+    for (const rec of items) {
+      const saved = rec.id.startsWith("edit:") && rec.model ? parseObject(rec.model) : null;
+      if (!saved || !saved.id || !saved.name || liveIds.has(follow(saved.id)) || (off.has(saved.id) && !off.get(saved.id).cleared)) continue;
+      const m = wholeModel(saved), orNull = f => (m[f] === "" ? null : m[f]);
+      off.set(saved.id, { id: saved.id, ...m, shortName: m.shortName || m.name, mind: m.mind || inferMind(m.name), level: orNull("level"), score: orNull("score"), custom: true, cleared: true });
     }
-    const used = new Set(byName.values());
-    const models = clone(MODEL_CATALOG).filter(m => !removed.has(m.id)).map(m => Object.assign(m, annotations.get(m.id)))
-      .concat(customs.map(c => c.model).filter(m => used.has(m)));
+    const offList = [...off.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ cleared, savedByOlder, ...m }) => ({ ...m, deleted: true }));
 
-    const names = new Set(models.map(m => nameKey(m.name)));
-    const has = n => !!builtInModel(n) || names.has(nameKey(canonicalModelName(n, models)));
-    /* A seat still set to a model's earlier name follows the rename. */
-    const nameOf = n => (has(n) ? canonicalModelName(n, models) : renamed.get(nameKey(n)) || canonicalModelName(n, models));
-    return { models, conflicts, ignored: [...ignored], has, nameOf, deletedInUse };
+    /* One shown name each: whoever had the name first keeps it, then the others get a number, the deleted ones last. */
+    const taken = new Map(BUILT_IN), sameName = [];
+    const showNames = (list, suffix) => {
+      const later = list.filter(m => (taken.has(nameKey(m.name)) ? true : (taken.set(nameKey(m.name), m), false)));
+      for (const m of later) {
+        const holder = taken.get(nameKey(m.name));
+        let n = 2;
+        while (taken.has(nameKey(`${m.name} (${suffix(n)})`))) n++;
+        m.savedName = m.name;
+        m.name = `${m.savedName} (${suffix(n)})`;
+        taken.set(nameKey(m.name), m);
+        if (!m.deleted) sameName.push({ type: "name", id: `same-name:${m.id}:${holder.id}`, modelId: m.id, name: m.name, savedName: m.savedName, otherId: holder.id, otherName: holder.name });
+      }
+    };
+    showNames(live.map(c => c.model), n => n);
+    showNames(offList, n => (n === 2 ? "deleted" : `deleted ${n - 1}`));
+    for (const c of live) for (const l of c.listed) l.values.modelName = c.model.name;
+
+    const models = clone(MODEL_CATALOG).filter(m => !removed.has(m.id)).map(m => Object.assign(m, annotations.get(m.id))).concat(live.map(c => c.model));
+    /* A short label that is another model's name or label would make the two look the same in a menu. */
+    const labels = new Map();
+    for (const m of MODEL_CATALOG.concat(live.map(c => c.model))) for (const n of [m.name, m.savedName, m.shortName]) {
+      if (n) labels.set(nameKey(n), (labels.get(nameKey(n)) || new Set()).add(m.id));
+    }
+    for (const { model: m } of live) if (nameKey(m.shortName) !== nameKey(m.name) && labels.get(nameKey(m.shortName)).size > 1) { m.savedShort = m.shortName; m.shortName = m.name; }
+
+    const byId = new Map(offList.concat(models).map(m => [m.id, m]));
+    const history = [...known].filter(([id]) => byId.has(follow(id))).sort((a, b) => bySeq(a[1].first, b[1].first) || (a[0] < b[0] ? -1 : 1));
+    const nameRefs = new Map();
+    /* A seat saved with only a name: the model an older version had under it, else the first that ever used it. */
+    const byName = raw => {
+      const name = String(raw || "").trim(), low = name.toLowerCase(), key = nameKey(name);
+      if (nameRefs.has(name)) return nameRefs.get(name);
+      const own = builtInModel(name);
+      const hit = own ? null : [
+        h => h.older && h.older.toLowerCase() === low,
+        (h, id) => (id === slugify(name) || id === `custom-${slugify(name)}`) && h.names.some(n => nameKey(n) === key),
+        h => h.names.some(n => n.toLowerCase() === low),
+        h => h.names.some(n => nameKey(n) === key)
+      ].reduce((found, test) => found || history.find(([id, h]) => test(h, id)), null);
+      const found = own ? { id: own.id, name: own.name } : hit ? byId.get(follow(hit[0]))
+        : offList.concat(models).find(m => nameKey(m.name) === key) || models.find(m => m.shortName && m.shortName.toLowerCase() === low) || { name };
+      nameRefs.set(name, found);
+      return found;
+    };
+    const refOf = rec => {
+      const saved = rec.model ? parseObject(rec.model) : null;
+      return (saved && saved.id && byId.get(follow(saved.id))) || byName(rec.activeModel);
+    };
+    /* Every name this id has had here, or null for an id the account doesn't know. */
+    const namesOf = id => {
+      const m = byId.get(id), names = ((known.get(id) || {}).names || []).concat(m ? [m.name, m.savedName || m.name] : []);
+      return known.has(id) || m ? names : null;
+    };
+    return { models, offList, conflicts, sameName, ignored: [...ignored], byName, namesOf, refOf, deletedInUse };
   }
 
   /* One record per baseline and seat: that seat's edits laid over each other in order. */
@@ -855,13 +943,15 @@
       if (!seatIdOf(rec.id)) continue;
       if (!isAppendOnly(rec.id)) { out.push(rec); continue; }
       const id = editGroup(rec.id);
-      const fields = { ...rec };
+      /* A new pick replaces the whole reference, not just the name. */
+      const fields = { ...(rec.activeModel !== undefined ? { model: undefined } : {}), ...rec };
       delete fields.seq;
       delete fields.after;
       delete fields.updated;
       folded.set(id, { ...folded.get(id), ...fields, id });
     }
     for (const rec of folded.values()) {
+      if (rec.model === undefined) delete rec.model;
       if (parseBool(rec.onDash) !== null) delete rec.hiddenBefore;
       else if (rec.hiddenBefore) rec.onDash = false;
       out.push(rec);
@@ -939,15 +1029,18 @@
   }
 
   /* Earlier edits in a backup file, as records to add: the ones it lists and, when it comes from another
-     baseline, the seats that were edited in it. They are only set aside; reapplyPlan decides what may return. */
-  function keptFromBackup(data, records) {
+     baseline, the seats that were edited in it. They are only set aside; reapplyPlan decides what may return.
+     ids: the file's model ids that mean another model here, and what they became (see importModels). */
+  function keptFromBackup(data, records, ids) {
+    const local = id => (ids && ids.get(id)) || id;
     const kept = keptCollector(records);
     const time = v => (v ? Date.parse(v) || 0 : 0);
     const listed = new Set(mergeState(records).conflicts.map(c => c.id));
     for (const e of Array.isArray(data.earlierEdits) ? data.earlierEdits : []) {
       if (!e || listed.has(e.id) || !/^(?:[a-z0-9-]{1,60}|model:.{1,200})$/i.test(e.seatId) || !e.values || typeof e.values !== "object" || Array.isArray(e.values)) continue;
       const values = Object.fromEntries(Object.entries(e.values).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)));
-      const entry = keptRecord(e.seatId, values, time(e.savedAt));
+      if (typeof values.modelId === "string") values.modelId = local(values.modelId);
+      const entry = keptRecord(e.seatId.startsWith("model:") ? `model:${local(e.seatId.slice(6))}` : e.seatId, values, time(e.savedAt));
       if (Object.keys(values).length && entry.record.length <= 5000) kept.add(entry);
     }
     if (data.modelBaseline === MODEL_BASELINE) return kept.out;
@@ -977,8 +1070,9 @@
   }
 
   /* What an earlier edit would change on the seat now, and which parts may come back. Hold and Benched seats
-     take nothing but "hide from dash"; no earlier edit can promote a seat or put an On call seat on deck. */
-  function reapplyPlan(seat, values, models) {
+     take nothing but "hide from dash"; no earlier edit can promote a seat or put an On call seat on deck.
+     modelId: the custom model meant, when the values only have a name. */
+  function reapplyPlan(seat, values, models, modelId) {
     const v = values || {}, changes = [], patch = {};
     if (!seat) return { changes, patch };
     const base = DEFAULT_SEATS.find(s => s.id === seat.id) || seat;
@@ -990,20 +1084,23 @@
     };
 
     if (!seat.fixed) {
-      const model = typeof v.activeModel === "string" ? canonicalModelName(v.activeModel, models) : "";
+      const list = models || MODEL_CATALOG, id = typeof v.modelId === "string" ? v.modelId : modelId || "";
+      const target = id ? list.find(m => m.id === id) : null;
+      const model = typeof v.activeModel !== "string" ? "" : target ? target.name : id ? v.activeModel.trim() : canonicalModelName(v.activeModel, list);
       const minds = parseMinds(v.minds);
-      const modelDiffers = !!model && nameKey(model) !== nameKey(seat.activeModel);
+      const modelDiffers = !!model && (id ? !(seat.modelRef && seat.modelRef.id === id) : nameKey(model) !== nameKey(seat.activeModel));
       const mindsDiffer = !!minds && minds.join() !== (seat.minds || []).join();
-      const inCatalog = (models || MODEL_CATALOG).some(m => m.name === model);
+      const inCatalog = id ? !!target : list.some(m => m.name === model);
       const modelBlock = allowed => lock || (!inCatalog ? "not in the model catalog"
         : !seatAllowsModel({ minds: allowed, writerGuard: seat.writerGuard }, model, models) ? "Mind not allowed on this seat" : "");
       let mindsBlock = "";
       if (mindsDiffer) {
         mindsBlock = seat.writerGuard ? "writer Mind is pinned" : lock;
-        const next = modelDiffers && !modelBlock(minds) ? model : seat.activeModel;
-        if (!mindsBlock && !modelFitsMinds(next, minds, models)) mindsBlock = "would rule out the current model";
+        const next = modelDiffers && !modelBlock(minds) ? modelByName(model, list) : seatModel(seat, list);
+        if (!mindsBlock && !(next && minds.includes(next.mind))) mindsBlock = "would rule out the current model";
       }
       if (modelDiffers) add("activeModel", "Model", seat.activeModel, model, modelBlock(mindsDiffer && !mindsBlock ? minds : seat.minds), model);
+      if (patch.activeModel && target) patch.pick = target.id;
       const level = parseLevel(v.level);
       const lv = n => (n == null ? "unranked" : `L${n}`);
       if (level !== undefined && level !== (seat.level ?? null)) add("level", "Level", lv(seat.level), lv(level), lock, level);
@@ -1025,8 +1122,10 @@
   /* The same for an earlier edit to a catalog model. target is the model it applies to, if the catalog has it. */
   function modelPlan(modelId, values, models) {
     const v = values || {}, changes = [], patch = {}, list = models || MODEL_CATALOG;
-    const target = list.find(m => m.id === modelId) || (v.name && list.find(m => nameKey(m.name) === nameKey(v.name))) || null;
-    const own = MODEL_CATALOG.some(m => m.id === (target ? target.id : modelId));
+    const target = list.find(m => m.id === modelId) || null;
+    const own = MODEL_CATALOG.some(m => m.id === modelId);
+    const taken = v.name && !own ? nameTaken(modelValue("name", v.name), list, modelId) : null;
+    const takenBy = !taken ? "" : builtInModel(v.name) ? "that is a built-in model's name" : `${taken.name} uses that name; rename it first`;
     const labels = { name: "Name", shortName: "Short label", mind: "Mind", level: "Level", score: "Score", where: "Access", note: "Note" };
     const text = (f, x) => (x === "" ? "none" : f === "level" ? `L${x}` : String(x));
     const add = (field, label, from, to, reason, value) => {
@@ -1038,22 +1137,110 @@
       return { changes, patch, target };
     }
     const adds = !target && !own && !!v.name && !builtInModel(v.name);
-    if (adds) add("name", "Catalog", "not listed", String(v.name), "", modelValue("name", v.name));
+    if (adds) add("name", "Catalog", "not listed", String(v.name), takenBy, modelValue("name", v.name));
     for (const f of MODEL_FIELDS) {
       if (v[f] === undefined || (f === "name" && adds)) continue;
       const to = modelValue(f, v[f]), from = target ? modelValue(f, target[f]) : "";
       if ((to === "" && ["name", "shortName", "mind"].includes(f)) || (target && from === to)) continue;
       let reason = "";
-      if (!target) reason = adds ? "" : "model is no longer in the catalog";
+      if (!target) reason = adds ? takenBy : "model is no longer in the catalog";
       else if (own && !MODEL_DETAILS.includes(f)) reason = "built-in name and Mind are fixed";
-      else if (f === "name" && builtInModel(to)) reason = "that is a built-in model's name";
-      else if (f === "name" && list.some(m => m !== target && nameKey(m.name) === nameKey(to))) reason = "another model uses that name";
+      else if (f === "name") reason = takenBy;
       add(f, labels[f], target ? text(f, from) : "not listed", text(f, to), reason, to);
     }
     return { changes, patch, target };
   }
 
   const isRemoved = rec => [rec.removed, rec.deleted].some(v => v === true || v === "true");
+  /* What a backup's models become here. A model keeps its id when the account doesn't have that id, or has the same
+     model under it. Older versions made ids from names, so the same id can also mean another model: that one gets an
+     id made from its own contents, the same every time and on every device. A name that is already used is refused,
+     and the model is set aside under Earlier edits.
+     Returns {edits, kept, ids, refused, taken, updated, resolve}; resolve(seat) finds the model a seat in the file is on. */
+  function importModels(data, state) {
+    const same = data.modelBaseline === MODEL_BASELINE, entries = new Map(), byFileName = new Map(), plans = [], used = new Set();
+    const out = { edits: [], kept: [], ids: new Map(), refused: [], taken: [], updated: [] };
+    const listOf = v => (Array.isArray(v) ? v : []).filter(m => m && m.name && String(m.name).trim());
+    const live = new Map(state.models.map(m => [m.id, m]));
+    /* The same model: any of the file's names for it is one this account knows it by. */
+    const isSame = (id, name, former) => {
+      const names = state.namesOf(id), theirs = new Set([name].concat(Array.isArray(former) ? former : []).map(nameKey));
+      return !names || isRandomId(id) || names.some(n => theirs.has(nameKey(n)));
+    };
+    const localId = (m, name) => {
+      const id = m.id && !builtInModel(m.id) ? String(m.id) : customModelId(name);
+      return (m.id && !builtInModel(m.id) ? isSame(id, name, m.formerNames) : state.namesOf(id) && isSame(id, name)) && !used.has(id) ? id : newModelId(hash64(JSON.stringify([String(m.id || ""), wholeModel(m)])));
+    };
+    const enter = (m, entry) => {
+      if (m.id && !entries.has(String(m.id))) entries.set(String(m.id), entry);
+      if (!byFileName.has(entry.name.toLowerCase())) byFileName.set(entry.name.toLowerCase(), entry);
+      if (m.id && String(m.id) !== entry.id && !out.ids.has(String(m.id))) out.ids.set(String(m.id), entry.id);
+    };
+
+    for (const m of listOf(data.models).filter(x => x.custom)) {
+      /* A file can add models. It can never replace or relabel a built-in; only a backup from this baseline may
+         restore a built-in's level, score, access or note. */
+      const name = String(m.name).trim(), own = builtInModel(name);
+      if (own && !(same && m.id === own.id && name === own.name && m.mind === own.mind)) { out.refused.push(own.name); continue; }
+      const id = own ? own.id : localId(m, name), have = live.get(id) || null;
+      if (used.has(id)) continue;
+      used.add(id);
+      const values = wholeModel({ ...m, name, shortName: m.shortName || name, mind: MIND_META[m.mind] ? m.mind : "Custom", note: m.note || "Imported custom model." });
+      /* Compared as saved as well as shown: writing a value that is already saved would settle an open conflict unasked. */
+      const fileRaw = rawModel(m), hereRaw = have && rawModel(have);
+      const differs = f => values[f] !== modelValue(f, have[f]) && fileRaw[f] !== hereRaw[f];
+      plans.push({ m, own, id, name, have, values, fields: MODEL_FIELDS.filter(f => !have || (m[f] !== undefined && differs(f))) });
+    }
+    const names = new Map(state.models.filter(m => !used.has(m.id)).map(m => [nameKey(m.name), m]));
+    for (const p of plans) {
+      const holder = p.own ? null : names.get(nameKey(p.name)) || null;
+      const entry = { id: p.id, name: p.name, mind: p.values.mind };
+      if (holder && p.have && !p.fields.includes("name")) entry.name = p.have.name;
+      else if (holder) {
+        const twin = holder.name === p.name && MODEL_FIELDS.every(f => modelValue(f, holder[f]) === p.values[f]);
+        if (twin && !p.have) { enter(p.m, { id: holder.id, name: holder.name, mind: holder.mind }); continue; }
+        out.taken.push(p.name);
+        if (!p.have) {
+          out.kept.push(keptRecord(`model:${p.id}`, { baseline: MODEL_BASELINE, ...p.values }, 0));
+          enter(p.m, { ...entry, refused: true });
+          continue;
+        }
+        out.kept.push(keptRecord(`model:${p.id}`, { baseline: MODEL_BASELINE, name: p.name }, 0));
+        p.fields = p.fields.filter(f => f !== "name");
+        entry.name = p.have.name;
+      }
+      if (!p.own) names.set(nameKey(entry.name), entry);
+      enter(p.m, entry);
+      if (p.fields.length) out.edits.push({ modelId: p.id, ...Object.fromEntries(p.fields.map(f => [f, p.values[f]])) });
+      if (p.have && p.fields.length) out.updated.push(p.have.name);
+    }
+    /* Models the file's seats run though its catalog no longer has them. */
+    for (const m of listOf(data.deletedModels)) {
+      const name = String(m.savedName || m.name).trim(), id = localId(m, name), have = live.get(id);
+      if (builtInModel(name)) continue;
+      const values = wholeModel({ ...m, name });
+      const entry = have ? { id, name: have.name, mind: have.mind } : { id, name, mind: values.mind || "Custom", model: JSON.stringify({ id, ...values }) };
+      if (m.id && !entries.has(String(m.id))) entries.set(String(m.id), entry);
+      if (m.id && String(m.id) !== id) out.ids.set(String(m.id), id);
+    }
+
+    out.resolve = seat => {
+      const name = typeof seat.activeModel === "string" ? seat.activeModel.trim() : "", fileId = typeof seat.activeModelId === "string" ? seat.activeModelId : "";
+      if (!name) return null;
+      const own = fileId ? null : builtInModel(name);
+      if (own) return { name: own.name, mind: own.mind };
+      const entry = fileId ? entries.get(fileId) : byFileName.get(name.toLowerCase());
+      if (entry) return entry;
+      const here = fileId && isSame(fileId, name) ? live.get(fileId) : state.byName(name);
+      if (here && here.id) return { id: here.id, name: here.name, mind: here.mind };
+      const m = modelByName(name, state.models);
+      return { name: m.name, mind: m.mind };
+    };
+    return out;
+  }
+
+  /* Only for models an older version saved under a built-in's id. */
+  const customModelId = name => `custom-${slugify(name) || "model"}`;
   /* The id a saved model is listed under. A different model an older version saved under a built-in's id gets an
      id of its own, next to the built-in. */
   function modelKey(savedId, rec) {
@@ -1072,7 +1259,7 @@
 
     for (const rec of foldSeats(items)) {
       const seatId = seatIdOf(rec.id);
-      if (rec.baseline === MODEL_BASELINE) current.set(seatId, { ...current.get(seatId), ...rec });
+      if (rec.baseline === MODEL_BASELINE) current.set(seatId, { ...current.get(seatId), ...(rec.activeModel !== undefined ? { model: undefined } : {}), ...rec });
       else if (!stale.has(seatId) || (Number(rec.changedAt) || 0) > (Number(stale.get(seatId).changedAt) || 0)) stale.set(seatId, rec);
     }
 
@@ -1109,9 +1296,10 @@
           const minds = parseMinds(ov.minds);
           if (!seat.fixed && !seat.writerGuard && minds) seat.minds = minds;
           if (!seat.fixed && typeof ov.activeModel === "string" && ov.activeModel.trim()) {
-            const cand = catalog.nameOf(ov.activeModel);
-            if (!seat.writerGuard || seatAllowsModel(seat, cand, models)) {
-              seat.activeModel = cand;
+            const cand = catalog.refOf(ov);
+            if (!seat.writerGuard || seatAllowsModel(seat, cand.name, models)) {
+              seat.activeModel = cand.name;
+              if (cand.custom && !builtInModel(cand.id)) seat.modelRef = { id: cand.id, name: cand.name, mind: cand.mind, level: cand.level, ...(cand.deleted ? { deleted: true } : {}) };
             }
           }
           if (!seat.fixed && typeof ov.status === "string" && STATUSES.includes(ov.status)) {
@@ -1133,7 +1321,22 @@
 
     const conflicts = catalog.conflicts.concat(concurrentEdits(all, items, catalog))
       .sort((a, b) => b.savedAt - a.savedAt || (a.id < b.id ? -1 : 1));
-    return { seats, models, logs, lastChangedAt, ignoredModels: catalog.ignored, kept: listKept(records), conflicts, hasEdits: items.length > 0 };
+    /* A set-aside seat edit from before ids only has a name. pickId says which custom model that was. */
+    const kept = listKept(records).map(k => {
+      const ref = !k.seatId.startsWith("model:") && typeof k.values.activeModel === "string" && !k.values.modelId ? catalog.byName(k.values.activeModel) : null;
+      return ref && ref.custom && !builtInModel(ref.id) ? { ...k, pickId: ref.id } : k;
+    });
+    const state = { seats, models, offList: catalog.offList, logs, lastChangedAt, ignoredModels: catalog.ignored, kept, conflicts,
+      choices: catalog.sameName.concat(mindChoices(seats, models)), hasEdits: items.length > 0 };
+    for (const f of ["byName", "namesOf"]) Object.defineProperty(state, f, { value: catalog[f] });
+    return state;
+  }
+  /* Seats on a model outside their Minds: one device took the Mind away while another picked the model, say. Both
+     values stay, and the seat needs a choice. Never a writer, whose model has to fit. */
+  function mindChoices(seats, models) {
+    return seats.filter(s => !s.fixed && !s.writerGuard).map(s => ({ s, m: seatModel(s, models) }))
+      .filter(({ s, m }) => m && !s.minds.includes(m.mind))
+      .map(({ s, m }) => ({ type: "mind", id: `mind:${s.id}:${m.id}:${s.minds.join("")}`, seatId: s.id, name: s.name, model: m.name, mind: m.mind, minds: normalizeMinds(s.minds.concat(m.mind)) }));
   }
 
   function selectOnDash(seats) {
@@ -1160,8 +1363,15 @@
   function buildOnDeckExport(state, now) {
     const s = state || mergeState([]);
     const ts = now instanceof Date ? now.toISOString() : new Date(now || Date.now()).toISOString();
+    const choose = new Set((s.choices || []).filter(c => c.type === "mind").map(c => c.seatId));
+    const inUseIds = new Set(s.seats.map(x => x.modelRef && x.modelRef.id));
+    /* An id an older version made from a name says little on its own, so a backup also says what the model was called. */
+    const formerNames = m => {
+      const names = m.custom && !builtInModel(m.id) && !isRandomId(m.id) && s.namesOf ? [...new Set(s.namesOf(m.id))].filter(n => n !== m.name && n !== m.savedName).sort() : [];
+      return names.length ? { formerNames: names } : {};
+    };
     const mapSeat = seat => {
-      const m = modelByName(seat.activeModel, s.models);
+      const m = seatModel(seat, s.models);
       return {
         id: seat.id,
         num: seat.num,
@@ -1173,6 +1383,8 @@
         level: seat.level,
         minds: seat.minds,
         activeModel: seat.activeModel,
+        ...(seat.modelRef ? { activeModelId: seat.modelRef.id } : {}),
+        ...(choose.has(seat.id) ? { needsChoice: true } : {}),
         activeModelMind: m && !seat.fixed ? m.mind : null,
         activeModelLevel: m && !seat.fixed ? m.level : null,
         onDash: !!seat.onDash,
@@ -1197,8 +1409,13 @@
       models: s.models.map(m => ({
         id: m.id, name: m.name, shortName: m.shortName, mind: m.mind,
         where: m.where, level: m.level, score: m.score, note: m.note,
+        ...(m.savedName ? { savedName: m.savedName } : {}),
+        ...(m.savedShort ? { savedShort: m.savedShort } : {}),
+        ...formerNames(m),
         ...(m.custom ? { custom: true } : {})
       })),
+      /* Not in the catalog any more, but seats still run them. */
+      deletedModels: (s.offList || []).filter(m => inUseIds.has(m.id)).map(m => ({ id: m.id, ...m, ...formerNames(m) })),
       recentChanges: (s.logs || []).slice(0, 50).map(l => ({
         id: l.id,
         seatId: l.seatId,
@@ -1259,10 +1476,13 @@
     DEFAULT_SEATS,
     BASELINE_HISTORY,
     OPEN_ITEMS,
-    slugify,
     nameKey,
+    nameTaken,
     builtInModel,
-    customModelId,
+    newModelId,
+    seatModel,
+    isOnModel,
+    importModels,
     seatRecordId,
     boardRecords,
     nextSeq,

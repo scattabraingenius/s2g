@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's round 5 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of c105639. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Model identity:** a model's id came from its name, so adding a model under a name freed by a rename replaced the renamed model and took its seats, and "QA 2.1" and "QA 2-1" were one model. New models now get a random id, and seats store the id. Rename, reuse of a name, delete and add again, undo, reset, export and restore keep every model and every seat's choice. Models with name-derived ids, records from the deployed version and older backups keep their ids; seats that stored only a name are matched to the model that had it.
+- **Names:** one that matches another model, or a built-in's id, name or short label, ignoring case, spaces and punctuation, is refused on add, rename and import. The form keeps what was typed, and an import sets the model aside under Earlier edits. Two devices adding the same name offline keep both models; every device shows the later one as "Name (2)" with a notice.
+- **Open model row:** if the model is deleted elsewhere, what was typed stays with a message, and Save adds the model back.
+- **Mind conflict:** a seat left on a model outside its Minds is in the notice as needing a choice, with a button to allow the Mind, and a backup restores it as it was. Writers still accept only their pinned Mind.
+- **Import:** a label that was already saved was written again, which closed an open conflict over it. Export now lists a model's former names, so a renamed model with an older id is recognised.
+- **Undo** for adding, editing and importing.
+- **New test:** `tests/roster-fuzz-browser.test.cjs` runs random actions on two or three devices, sometimes with the deployed version open, and checks that no saved value disappears and all devices agree.
+- **Known:** two devices both on the deployed version still overwrite each other. Opening a page with thousands of edits is still slow. `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, c105639, 871b065, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
 ## 2026-12-23 | Roster: fixes for Tripwire's round 4 findings | Jig (Claude Opus 5.6)
 
 Local only on `desk/dream-team-roster-1223`, on top of 5f72428. Not pushed or deployed. Tripwire re-review still to do.

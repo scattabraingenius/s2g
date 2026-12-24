@@ -806,19 +806,172 @@ const DB = Sync.pathFor("roster") + OWNER.uid;
       for (const d of [a, b, c]) for (const id of ["ledger", "jig"]) await shows(d.page, id, "QA Renamed");
       await end();
     }
+    const add = async (p, name, note, mind = "G") => {
+      await p.fill("#nm-name", name); await p.fill("#nm-note", note); await p.selectOption("#nm-mind", mind);
+      await p.click('#add-model-form button[type="submit"]');
+      return p.textContent("#toast");
+    };
+    const byNote = async (p, note) => (await download(p, "#export-json-btn")).models.find(m => m.note === note);
+    const remove = (p, id) => p.click(`[data-act="delete-model"][data-model-id="${id}"]`);
+    for (const [one, two] of [["Both Added", "Both Added"], ["QA 2.1", "qa 2-1"]]) {
+      const { fb, list: [a, b], end } = await devices(2, false);
+      await setOnline(b.page, false);
+      await add(b.page, two, "from B");
+      const mine = await byNote(b.page, "from B");
+      await editOffline(b.page, "jig", two);
+      await add(a.page, one, "from A");
+      await changeModel(a.page, "ledger", one);
+      await setOnline(b.page, true);
+      await waitFor(() => board(fb).models.filter(m => m.custom).length === 2, 5000, "both adds arrived");
+      const fresh = await device(fb), empty = await device(createBackend());
+      await importJson(empty.page, await download(a.page, "#export-json-btn"));
+      const views = [];
+      for (const d of [a, b, fresh, empty]) {
+        await synced(d.page);
+        const x = await download(d.page, "#export-json-btn"), custom = x.models.filter(m => m.custom);
+        assert.deepEqual(custom.map(m => m.note).sort(), ["from A", "from B"]);
+        assert.equal(new Set(custom.map(m => M.nameKey(m.name))).size, 2, "shown under two names");
+        assert.equal(x.allSeats.find(s => s.id === "jig").activeModelId, mine.id, "Jig is on B's model");
+        assert.equal(x.allSeats.find(s => s.id === "ledger").activeModelId, custom.find(m => m.note === "from A").id, "Ledger is on A's model");
+        if (d !== empty) { assert.match(await conflictText(d.page), /Saved under a name another model already had/); views.push(JSON.stringify([custom, x.allSeats])); }
+      }
+      assert.equal(new Set(views).size, 1, "the same on every device");
+      await fresh.close(); await empty.close(); await end();
+    }
+    ok("Catalog: delete against edit, rename against edit and assignment, and the same or an equivalent name added on two devices lose nothing silently");
+
+    /* A model keeps its identity whatever happens to its name. */
+    {
+      const { fb, list: [a, b], end } = await devices(2, false), p = a.page;
+      const seat = async (d, id) => (await exported(d.page, id)).activeModelId;
+      await add(p, "QA Test", "first");
+      const first = (await byNote(p, "first")).id;
+      await editModel(p, first, { name: "QA Next" });
+      await synced(p);
+      await changeModel(p, "jig", "QA Next");
+      await add(p, "QA Test", "second");
+      const second = (await byNote(p, "second")).id;
+      assert.notEqual(first, second);
+      const holds = async label => {
+        await synced(p);
+        const fresh = await device(fb);
+        for (const d of [a, b, fresh]) {
+          await synced(d.page);
+          await waitFor(async () => (await seat(d, "jig")) === first, 5000, `${label}: Jig stays on the first model`);
+          assert.equal((await catalogOf(d.page, first)).note, "first", label);
+        }
+        await fresh.close();
+      };
+      await holds("a freed name used again");
+      await remove(p, second);
+      await synced(p);
+      await add(p, "QA Test", "undone");       // Undo comes first: an export's own message replaces it
+      await undo(p);
+      assert.equal(await byNote(p, "undone"), undefined);
+      await holds("adding it again undone");
+      await editModel(p, first, { name: "QA Test" });
+      await holds("renamed back");
+      await editModel(p, first, { name: "QA Next" });
+      await undo(p);
+      assert.equal((await catalogOf(p, first)).name, "QA Test");
+      await holds("a rename undone");
+      await editModel(p, first, { name: "QA Next" });
+      await synced(p);
+      await add(p, "QA Test", "third");
+      const third = (await byNote(p, "third")).id;
+      await changeModel(p, "ledger", "QA Test");
+      await remove(p, first);
+      await synced(p);
+      assert.match(await add(p, "QA Next", "fourth"), /Added/);
+      const fourth = (await byNote(p, "fourth")).id;
+      assert.equal(new Set([first, second, third, fourth]).size, 4, "a deleted model's id is never used again");
+      for (const d of [a, b]) await waitFor(async () => (await seat(d, "jig")) === first && (await seat(d, "ledger")) === third, 5000, "deleting and adding again moves no seat");
+      const file = await download(p, "#export-json-btn"), empty = await device(createBackend());
+      await importJson(empty.page, file);
+      const got = await download(empty.page, "#export-json-btn"), brief = x => x.allSeats.map(s => [s.id, s.activeModel, s.activeModelId]);
+      assert.deepEqual(brief(got), brief(file), "restored into an empty account");
+      await empty.close();
+      await reset(p);
+      await undo(p);
+      for (const d of [a, b]) await waitFor(async () => (await seat(d, "jig")) === first && (await catalogOf(d.page, fourth)) !== null, 5000, "reset undone");
+      await end();
+    }
+    {
+      const { fb, list: [a], end } = await devices(1), old = await device(fb, { old: true });
+      await editModel(a.page, QA.id, { name: "QA Next" });
+      await synced(a.page);
+      await changeModel(a.page, "jig", "QA Next");
+      await old.page.fill("#nm-name", "Older Add");
+      await old.page.click('#add-model-form button[type="submit"]');
+      await synced(old.page);
+      await add(a.page, "QA Test", "new page");
+      await synced(a.page);
+      await waitFor(async () => (await catalogOf(a.page, "older-add")) !== null, 5000, "the older version's model arrived");
+      const seat = await exported(a.page, "jig");
+      assert.deepEqual([seat.activeModelId, seat.activeModel, (await catalogOf(a.page, QA.id)).note], [QA.id, "QA Next", "initial"], "a name-derived id keeps its model");
+      await old.close(); await end();
+    }
+    {
+      const { list: [a], end } = await devices(1), p = a.page;
+      for (const name of ["qa-test", " QA  TEST! ", "QA", "Gemini Neon", "gemini-neon"]) {
+        assert.match(await add(p, name, "typed note"), /already|built-in/, name);
+        assert.deepEqual([await p.inputValue("#nm-name"), await p.inputValue("#nm-note")], [name, "typed note"], "the form keeps what was typed");
+      }
+      await add(p, "QA Other", "other");
+      const other = (await byNote(p, "other")).id;
+      for (const name of ["qa-test", "Gemini Neon"]) {
+        await openRow(p, other);
+        await fillRow(p, { name, note: "typed" });
+        await p.click('[data-act="save-model"]');
+        assert.match(await p.textContent("#toast"), /already|built-in/);
+        assert.deepEqual([await p.inputValue('[data-me="name"]'), await p.inputValue('[data-me="note"]')], [name, "typed"]);
+        await p.click('[data-act="cancel-model-edit"]');
+      }
+      const toast = await importJson(p, { modelBaseline: M.MODEL_BASELINE, models: [{ ...QA, id: "m_zzzzzzzzzzzzzzz1", name: "qa test", shortName: "qa test", note: "from a file" }] });
+      assert.match(toast, /name already used by another model: qa test/);
+      assert.equal((await catalogOf(p, QA.id)).note, "initial");
+      assert.ok((await download(p, "#export-json-btn")).earlierEdits.some(e => e.values.note === "from a file"), "the refused model is set aside whole");
+      await end();
+    }
+    ok("Model identity: freed, deleted and equivalent names never replace a model or move a seat, through undo, reset, restore and an older version");
+
+    {
+      const { list: [a, b], end } = await devices(2), p = a.page;
+      await openRow(p, QA.id);
+      await fillRow(p, { note: "unsaved draft" });
+      await remove(b.page, QA.id);
+      await p.waitForSelector(".model-gone-row");
+      assert.equal(await p.inputValue('[data-me="note"]'), "unsaved draft");
+      assert.match(await p.textContent("#toast"), /left the catalog while you were editing it/);
+      await p.click('[data-act="save-model"]');
+      for (const d of [a, b]) await waitFor(async () => has(await catalogOf(d.page, QA.id), { name: "QA Test", score: 50, note: "unsaved draft" }), 5000, "Save adds it back whole");
+      await end();
+    }
+    ok("An unsaved model draft survives the model being deleted elsewhere, and Save adds it back");
+
     {
       const { fb, list: [a, b], end } = await devices(2, false);
       await setOnline(b.page, false);
-      const add = async (p, score) => { await p.fill("#nm-name", "Both Added"); await p.fill("#nm-score", score); await p.click('#add-model-form button[type="submit"]'); };
-      await add(b.page, "11");
-      await add(a.page, "22");
+      await a.page.click("#edit-rules-btn");
+      await a.page.uncheck('[data-seat="jig"][data-rule-mind="G"]');
+      await editOffline(b.page, "jig", "Gemini Neon");
       await setOnline(b.page, true);
-      await waitFor(() => board(fb).conflicts.length === 1, 5000, "both adds arrived");
-      const { score } = board(fb).models.find(m => m.id === "both-added");
-      await catalogAgrees(fb, [a, b], "both-added", { score }, [{ score: score === 11 ? 22 : 11 }], "added on both");
-      await end();
+      const fresh = await device(fb), empty = await device(createBackend());
+      await waitFor(async () => (await exported(a.page, "jig")).needsChoice === true, 5000, "both edits arrived");
+      await importJson(empty.page, await download(a.page, "#export-json-btn"));
+      for (const d of [a, b, fresh, empty]) {
+        await waitFor(async () => (await exported(d.page, "jig")).needsChoice === true, 5000, "the seat needs a choice");
+        const seat = await exported(d.page, "jig");
+        assert.equal(seat.activeModel, "Gemini Neon");
+        assert.ok(!seat.minds.includes("G"));
+        assert.match(await conflictText(d.page), /Needs a choice: Jig is set to Gemini Neon/);
+      }
+      await fresh.page.click('[data-kept-act="view"]');
+      await fresh.page.click('.kept-item [data-kept-act="reapply"]');
+      for (const d of [a, b, fresh]) await waitFor(async () => { const s = await exported(d.page, "jig"); return !s.needsChoice && s.minds.includes("G") && s.activeModel === "Gemini Neon"; }, 5000, "allowed");
+      await fresh.close(); await empty.close(); await end();
     }
-    ok("Catalog: delete against edit, rename against edit and assignment, and the same model added twice lose nothing silently");
+    ok("A Mind removed on one device and used on another: both values stay, the notice asks for a choice, and a backup carries it");
 
     {
       const { fb, list: [a, b, c], end } = await devices(3);
