@@ -1,5 +1,76 @@
 # Changelog
 
+## 2026-12-23 | Roster: fixes for Tripwire's round 5 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of c105639. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Model identity:** a model's id came from its name, so adding a model under a name freed by a rename replaced the renamed model and took its seats, and "QA 2.1" and "QA 2-1" were one model. New models now get a random id, and seats store the id. Rename, reuse of a name, delete and add again, undo, reset, export and restore keep every model and every seat's choice. Models with name-derived ids, records from the deployed version and older backups keep their ids; seats that stored only a name are matched to the model that had it.
+- **Names:** one that matches another model, or a built-in's id, name or short label, ignoring case, spaces and punctuation, is refused on add, rename and import. The form keeps what was typed, and an import sets the model aside under Earlier edits. Two devices adding the same name offline keep both models; every device shows the later one as "Name (2)" with a notice.
+- **Open model row:** if the model is deleted elsewhere, what was typed stays with a message, and Save adds the model back.
+- **Mind conflict:** a seat left on a model outside its Minds is in the notice as needing a choice, with a button to allow the Mind, and a backup restores it as it was. Writers still accept only their pinned Mind.
+- **Import:** a label that was already saved was written again, which closed an open conflict over it. Export now lists a model's former names, so a renamed model with an older id is recognised.
+- **Undo** for adding, editing and importing.
+- **New test:** `tests/roster-fuzz-browser.test.cjs` runs random actions on two or three devices, sometimes with the deployed version open, and checks that no saved value disappears and all devices agree.
+- **Known:** two devices both on the deployed version still overwrite each other. Opening a page with thousands of edits is still slow. `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, c105639, 871b065, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
+## 2026-12-23 | Roster: fixes for Tripwire's round 4 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 5f72428. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Catalog edits:** saving a model wrote all its fields, so of two devices' edits one was lost with no notice. An edit now saves only the fields it changes, and custom and built-in models settle field by field, like seats. Different fields both count. For the same field every device uses the same value, and the other is in the notice, Earlier edits and Export JSON, where it can be reapplied. An edit made after seeing another always wins, whatever the clocks say.
+- **Delete, rename, add, reset:** a model with an edit the delete hadn't seen stays, and the delete is listed. Seats set to a model's earlier name follow a rename. A model added on two devices lists the values not used. An edit made while another device resets keeps the whole model.
+- **Older version writing at the same time:** its model values are used where this version hasn't changed the field, and listed where they differ.
+- **Assigned while a reset cleared it:** the notice says the model left the catalog, and Reapply adds it back with its details.
+- **Open model row:** synced data arriving no longer clears what is typed. If the same field changed elsewhere, a message says so before you save.
+- **Importer:** a writer in the deck list that the full list omits or doesn't mark on deck is reported and kept off deck.
+- **Known:** Minds and model are separate fields, so if one device removes a Mind while another picks a model from it, the seat keeps both changes and shows a model outside its Minds; writers can't. Opening a page with thousands of edits is still slow. `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, 871b065, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
+## 2026-12-23 | Roster: fixes for Tripwire's round 3 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 765b9f9. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Importer identity:** a seat named Cold Read with Hermes ID `agy (sealed)` imported as an ordinary seat. `scripts/sync-roster.py` now reads each writer's identifiers from `IDENTITY_FIELDS` and the seats in `roster/roster-model.js`, with no list of its own, and stops if a writer has a text field not classified there. One matching identifier is enough to hold a seat to the pin. Seats matching two writers, two rows claiming one writer, and a deck list that disagrees with the full list are refused; a seat that says it is a writer but matches none is refused and kept off deck. The ordinary Cold Read seat (`agy`) imports as before.
+- **Reset:** it cleared everything before a time, so a fast clock hid another device's later offline edit. A reset now lists the records its device had seen and clears only those. Undoing one of two resets says when the other still applies.
+- **Two devices, one seat:** an edit made after seeing another always wins, whatever the clocks say. Edits made without seeing each other settle the same way on every device, and the other one is shown in a notice, under Data → Earlier edits, and in Export JSON, where it can be reapplied. Undo messages say when the seat was also changed elsewhere.
+- **Known:** if a reset clears a custom model while an offline device assigns it, the seat keeps the model's name but the model needs adding again. Two devices editing the same custom model's details: the later one wins with no notice. Records are never removed, so pages with thousands of edits open slowly (3.7 s at 3,000 in a simulated account). `tests/board-identities.test.cjs` still fails as on origin/main.
+- **Rollback:** revert this commit, 347f3b5, f9e3c1a and 41fdac4 together. Nothing is deleted.
+
+## 2026-12-23 | Roster: fixes for Tripwire's round 2 findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of f9e3c1a. Not pushed or deployed. Tripwire re-review still to do.
+
+- **An older page can't destroy new edits:** its Reset marks every record in the shared list deleted, and its Undo writes back old values. This version now only adds records (one per edit, undo or reset) and ignores delete marks on them, so edits survive with this version open, closed, or first opened on a new device. Undo and Reset here still sync and stay in effect after an old Reset and Undo. Same `rosterSync/accounts/<uid>` path, no new Firebase rules. The Dashboard card reads the same way.
+- **Importer:** `scripts/sync-roster.py` checks Cue, MisChief and Cold Read · writer against the pins in `roster/roster-model.js`, by id, name, aka or Hermes id in any spelling, for exports and `.ods`. The file's own Minds are ignored. A bad assignment is reported as INVALID WRITER and written with no active model.
+- **Earlier edits:** incomplete copies are filled in from their source; complete ones are never replaced. The notice says "saved in your account" only once confirmed, otherwise pending or failed. Export JSON includes them, Import restores them without duplicates or applying them, and an older version's backup has its seat edits set aside instead of dropped.
+- **Known:** records are never removed, so the list grows by one or two small records per edit. `tests/board-identities.test.cjs` still fails as on origin/main; not changed here.
+- **Rollback:** revert this commit, f9e3c1a and 41fdac4 together. Earlier versions ignore the new records; nothing is deleted.
+
+## 2026-12-23 | Roster: fixes for Tripwire's three findings | Jig (Claude Opus 5.6)
+
+Local only on `desk/dream-team-roster-1223`, on top of 41fdac4. Not pushed or deployed. Tripwire re-review still to do.
+
+- **Writers accept built-in models only:** Cue, MisChief and Cold Read · writer refuse any custom, new or unknown model, whatever Mind it is labelled with, and don't offer it. Before, relabelling DeepSeek with the pinned Mind got it onto all three. Other seats can still use custom models. `scripts/sync-roster.py` checks writers the same way.
+- **Built-in models can't be replaced or relabelled:** by id or name, including case, spacing and punctuation variants, from saved records or from old or current backups. Accounts already changed this way heal on load. Level, score, access and note of a built-in can still be edited; its name and Mind can't.
+- **Earlier edits are kept:** this version saves seat edits under new record ids, so it never overwrites what an older version saved. Older edits are also copied once to their own records in the same account storage. A notice names the seats, with View, Download and Reapply; Reapply follows the writer, bench, Hold and On call rules. No new Firebase rules or paths.
+- **Tests:** new `tests/roster-upgrade-browser.test.cjs` saves seats with the real c98c5f7 code, upgrades, then makes an unrelated edit. It also covers a second device, offline then reconnect, an older client still writing, both backup baselines and an already changed account.
+- **Known:** `tests/board-identities.test.cjs` fails the same way on unmodified origin/main (root identity is `/s2g/tracker/`, test expects `/`). Not changed here.
+- **Rollback:** revert this commit and 41fdac4 together. The version before them ignores the new edit records, so seats show their pre-upgrade edits again; nothing is deleted.
+
+## 2026-12-23 | Roster: Dream Team v02, 20 seats | Cold Read first pass (agy gemini-4-neon-medium), Jig (Claude Opus 5.6) review and fixes
+
+Local only on `desk/dream-team-roster-1223` from c98c5f7. Not pushed or deployed. Independent QA (Tripwire) still to do.
+
+- **Seats:** 20 records in five rooms. 9 Core on deck, 5 On call (Receipts plus role cards Fader, Sightline, Patchbay, Vault), Needle on Hold, Customs, Radar and Unc Benched, plus Scatta (Owner) and Roadies (helper). Cold Read · writer is its own sealed seat, separate from Cold Read the challenger.
+- **Models:** active models are what Hermes runs now, not the workbook's first choices. Changed since Dec 21: Switchboard is on Opus 5.6, Tripwire on GPT Astra 6.3.
+- **Guards:** writer Minds are pinned (A / O / G) against saved records, imports, rule edits and relabelled catalog models. Records and backups from an older baseline can't change model, level, Minds or status, or put Hold, Benched or On call seats on deck. An older "hide from dash" is still honored. Restoring a pre-Dec 23 backup now keeps current seats and brings in only its custom models and logs.
+- **Importer:** `scripts/sync-roster.py` counts Core seats as on deck (it returned 0 for the new workbook) and still reads older Rank-column sheets the same way.
+- **First pass:** Cold Read ran three sandboxed prompts with credits off and no fallback. Jig then added the relabelled-model guard, fixed option order and asset versions, and extended the tests.
+- **Checks (macOS, headless Chrome, simulated accounts only):** roster unit 10/10, roster browser 14/14 (Grid and Rooms overflow at 1920/1440/768/390, Dashboard card at 1440/390), importer 6/6, list-sync 19/19, unified PWA passed, separate PWA identities 6/6, app bar 11/11, dashboard rebuild 8/8. The v02 workbook imports as 20 seats, 9 on deck.
+- **Rollback:** revert this commit. The older code ignores the models in records saved on this baseline, but does read their status, level, Minds and On Dash.
+
+
 ## 2026-12-23 | Board sync: 160 trashed takes out, 156 newer takes in | Switchboard (Claude Opus 5.6)
 
 - Scatta approved the removals. The board now has 541 takes. All 304 lyric versions kept their ID, song and words.

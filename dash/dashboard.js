@@ -454,7 +454,7 @@ const cloud = globalThis.GrindCloud?.create({
         rosterRef.on("value", snap => {
           try {
             const recs = ListSync.recordsOf(snap.val(), "Roster");
-            rosterRecords = ListSync.items(recs);
+            rosterRecords = globalThis.GrindRosterCard?.readRecords(recs, ListSync) || [];
             rosterSource = "cloud";
             rosterError = "";
           } catch {

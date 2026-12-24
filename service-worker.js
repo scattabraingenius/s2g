@@ -1,4 +1,4 @@
-const CACHE_NAME = "scattabrain-unified-shell-v5-df8893e511db";
+const CACHE_NAME = "scattabrain-unified-shell-v5-ff3993410493";
 // Cache Storage is per-origin, not per service-worker scope: /the-grind/ and /s2g/ share one
 // origin (scattabraingenius.github.io), so an unqualified CACHE_NAME could let one site's
 // activate cleanup delete the other site's live cache once their content hashes diverge.
@@ -54,9 +54,9 @@ const APP_SHELL = [
   "./roster/icons/roster-192.png",
   "./roster/icons/roster-512.png",
   "./roster/icons/roster-maskable-512.png",
-  "./roster/roster.css?v=20261221-roster2",
-  "./roster/roster-model.js?v=20261221-roster5",
-  "./roster/roster.js?v=20261221-roster5",
+  "./roster/roster.css?v=20261223-dream2",
+  "./roster/roster-model.js?v=20261223-dream5",
+  "./roster/roster.js?v=20261223-dream5",
   "./studio/desk/",
   "./studio/desk/index.html",
   "./studio/desk/manifest.webmanifest",
@@ -88,12 +88,12 @@ const APP_SHELL = [
   "./dash/icons/dash-192.png",
   "./dash/icons/dash-512.png",
   "./dash/icons/dash-maskable-512.png",
-  "./dash/dashboard.js?v=20261221-dash4",
+  "./dash/dashboard.js?v=20261223-dash5",
   "./dash/dashboard.css?v=20261221-dash4",
   "./dash/up-next.js?v=20261218-dash2",
   "./dash/usage-widgets.js?v=20261221-dash4",
   "./dash/tracker-card.js?v=20261218-dash2",
-  "./dash/roster-card.js?v=20261219-roster1",
+  "./dash/roster-card.js?v=20261223-dream3",
   "./dash/layout.js?v=20261221-dash4",
   "./dash/hourly.js?v=20261109-vault2",
   "./dash/next-task.js?v=20261109-vault2",

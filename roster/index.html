@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/roster-180.png">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="stylesheet" href="../shared/appbar.css?v=20261223-scroll1">
-<link rel="stylesheet" href="roster.css?v=20261221-roster2">
+<link rel="stylesheet" href="roster.css?v=20261223-dream2">
 <style>
 html:not(.owner-open) body > :not(#ownerGate):not(script){display:none!important}
 html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
@@ -49,9 +49,10 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
       <p>Synced per field to your signed-in account (<code>rosterSync</code>) and cached in this browser. Card order is saved on this browser. Live Hermes configs are updated separately.</p>
       <label class="btn sm file-btn">Import backup JSON<input type="file" id="import-file" accept=".json,application/json"></label>
       <button type="button" class="btn sm" id="menu-export-btn">Download full JSON</button>
+      <button type="button" class="btn sm" id="kept-btn" hidden>Earlier edits</button>
       <hr>
-      <p>Reset all seat overrides, model edits/deletions, custom models, and change logs back to the Dec 21, 2026 baseline.</p>
-      <button type="button" class="btn sm danger" id="reset-btn">Reset to Dec 21 defaults</button>
+      <p>Reset all seat overrides, model edits/deletions, custom models, and change logs back to the Dec 23, 2026 baseline.</p>
+      <button type="button" class="btn sm danger" id="reset-btn">Reset to Dec 23 defaults</button>
     </div>
   </details>
 </header>
@@ -59,8 +60,10 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 <div class="shell" id="roster-app">
   <section class="toolbar" aria-label="Roster filters">
     <div class="filter-pills" id="filter-pills" role="group" aria-label="Filter seats">
-      <button type="button" class="f-pill" data-filter="active" aria-pressed="false">Active</button>
+      <button type="button" class="f-pill" data-filter="core" aria-pressed="false">Core</button>
+      <button type="button" class="f-pill" data-filter="oncall" aria-pressed="false">On call</button>
       <button type="button" class="f-pill" data-filter="ondash" aria-pressed="false">On Dash</button>
+      <button type="button" class="f-pill" data-filter="hold" aria-pressed="false">Hold</button>
       <button type="button" class="f-pill" data-filter="benched" aria-pressed="false">Benched</button>
       <button type="button" class="f-pill" data-filter="all" aria-pressed="true">All</button>
     </div>
@@ -75,6 +78,8 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
     </div>
     <div class="baseline-note" id="baseline-note"></div>
   </section>
+
+  <section id="kept-notice" class="kept-notice" aria-label="Earlier edits" hidden></section>
 
   <section id="scatta-slot" aria-label="Commander in Chief"></section>
 
@@ -98,7 +103,7 @@ html.owner-open #ownerGate,#ownerLogin[hidden]{display:none!important}
 
 <div id="toast" class="toast" hidden></div>
 <div id="live" class="sr" aria-live="polite" aria-atomic="true"></div>
-<footer class="roster-foot">S2G Roster · Lower Education · Dec 21, 2026 baseline (Opus 5.6 / Sonnet 5.6 · Cue=A, MisChief=O) · Synced to your account · Model changes here do not alter local Hermes configs</footer>
+<footer class="roster-foot">S2G Roster · Lower Education · Dec 23, 2026 baseline (Dream Team v02 · three writers: Cue=A, MisChief=O, Cold Read · writer=G) · Synced to your account · Model changes here do not alter local Hermes configs</footer>
 
 <script src="../capture/cloud.js?v=20261109-vault2"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
