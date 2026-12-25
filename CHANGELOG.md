@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-25 | Desk playlists are the e## sets | Switchboard (claude-sonnet-5-6) and Cold Read (agy gemini-helium-low, build-e-sessions.py)
+
+- Catalog sync from the Dec 25 refresh: 565 takes (4 added, 0 removed, 24 updated). No lyric versions added.
+- `studio/desk/sessions.js`: the 11 old sessions pointed at Suno playlists that are now deleted. Replaced by the 14 `e## | V or i | R or AB` playlists, built by the new `scripts/build-e-sessions.py` from the Suno Playlist Catalog. The voice-az `build_sessions_js.py` output is superseded; do not run it over this file. Radio group is gone with its playlists. Ratings are untouched.
+- Sync script needs Python 3.10+ for `--write`.
+- Tests: active parity, Desk sync browser (15) and unit (10, 1 skipped) pass. studio-board fails the same way on main.
+
 ## 2026-12-23 23:34 EST | Vocals 028 and 029 | Cold Read (agy Gemini Neon Medium), Switchboard (GPT-6.2-sol)
 
 - Add 20 finished takes to Studio Desk in both Suno listening orders. Keep existing take IDs and scores, reuse five exact lyric versions and add six. The board goes from 541 to 561 takes and 304 to 310 lyric versions.

@@ -8,7 +8,7 @@ const byId = xs => new Set(xs.map(x => x.id));
 const audio = read('audio/tracks.js'), lyric = read('lyrics/songs.js'), studio = read('studio/catalog.js').STUDIO;
 const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
 // Dec 23: 20 completed Vocals 028/029 takes added; four await Suno duration.
-assert.equal(active.size, 561);
+assert.equal(active.size, 565);
 for(const title of ['Never Enough','Mouth Open']) {
  const group=audio.ALBUM_SONGS.filter(t=>t.baseTitle===title);
  assert.equal(group.length,6);
@@ -137,7 +137,7 @@ async function open(browser, synthetic = false) {
     assert(await p.evaluate(ids => SONGS.length === ids.length && SONGS.every(s => ids.includes(s.slug)), [...active]), 'Classic catalogue must match the active ID set');
     assert.equal(real.errors.length, 0, 'Real-data offline pages had a JS error');
     await real.context.close();
-    console.log('PASS: 561 board IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
+    console.log('PASS: 565 board IDs and lyric links, six Nov 20 takes, and both Ep1 Horns instrumentals available to rate');
 
     const fake = await open(browser, true), q = fake.page;
     await q.goto(origin + '/studio/?song=fixture');
