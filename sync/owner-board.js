@@ -31,7 +31,7 @@
   const fail = () => {hide(); show('Cannot verify sign-in. Check your connection and retry.', 'Retry');};
   async function load(user, id) {
     const files = kind === 'desk'
-      ? ['../../lyrics/songs.js','../../audio/tracks.js','../catalog.js','../model.js','../../lyrics/review-tools.js','../stores.js','catalog-bridge.js','sessions.js','desk.js?v=20261223-gone1']
+      ? ['../../lyrics/songs.js','../../audio/tracks.js','../catalog.js','../model.js','../../lyrics/review-tools.js','../stores.js','catalog-bridge.js','sessions.js','desk.js?v=20261225-inst1']
       : kind === 'roster'
         ? ['roster-model.js?v=20261223-dream5','roster.js?v=20261223-dream5']
         : ['tracker.js'];
