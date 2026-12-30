@@ -24,10 +24,11 @@ window.DeskCatalog=(()=>{
  }
  // Writer from the catalog clip's own title, joined by exact take ID. Only fills a missing or Unknown credit.
  // Suno Naming Convention v2 titles end in [writer.version.take], e.g. 'Three Asks [r.1.2]' or '[i.c.2.2]'.
+ // v3 titles are 'V0741 The Uneven Scale c2.1' and 'i0197 The Uneven Scale c2.1'.
  const titleWriters={coldread:'Cold Read',mischief:'MisChief',r:'Cold Read',m:'MisChief'},unknown=w=>!w||w==='Unknown';
  let credited=0,versionCredits=0;
  function credit(row,clip){
-  const title=str(clip?.id===row.stem&&clip.title),trimmed=title.trimEnd(),v2=/\[(?:i\.)?([mr])\.(\d+)\.\d+\]$/.exec(trimmed);
+  const title=str(clip?.id===row.stem&&clip.title),trimmed=title.trimEnd(),v2=/\[(?:i\.)?([mr])\.(\d+)\.\d+\]$/.exec(trimmed)||/^[Vi]\d{4,} \S.* ([mr])(\d+)\.\d+$/.exec(trimmed);
   const hit=v2?[v2[0],v2[2],v2[1]]:/\bv(\d+)_(coldread|mischief)$/i.exec(trimmed);
   if(!hit||!unknown(row.writer))return;
   Object.assign(row,{writer:titleWriters[hit[2].toLowerCase()],writerVersion:'v'+Number(hit[1]),creditTitle:title,provenance:'From Suno title: '+title});credited++;
