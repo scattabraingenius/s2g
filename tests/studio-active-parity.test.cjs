@@ -9,12 +9,14 @@ const audio = read('audio/tracks.js'), lyric = read('lyrics/songs.js'), studio =
 const active = new Set(audio.ALBUM_SONGS.map(t => t.slug));
 // Dec 23: 20 completed Vocals 028/029 takes added; four await Suno duration.
 assert.equal(active.size, 565);
+// Dec 29: every take except vocal stems carries its permanent V#### or i#### number.
+assert(audio.ALBUM_SONGS.every(t => /^[Vi]\d{4} \S/.test(t.title) || / - Vocals$/.test(t.title)));
 for(const title of ['Never Enough','Mouth Open']) {
  const group=audio.ALBUM_SONGS.filter(t=>t.baseTitle===title);
  assert.equal(group.length,6);
  const stems=new Set();
  for(const w of ['c','m','r']) {
-  const pair=[1,2].map(n=>group.find(t=>t.title===`${title} [${w}.1.${n}]`));
+  const pair=[1,2].map(n=>group.find(t=>/^V\d{4} /.test(t.title) && t.title.slice(6)===`${title} ${w}1.${n}`));
   const stem=studio.takeLyrics[pair[0].slug];
   assert(stem && studio.takeLyrics[pair[1].slug]===stem);
   stems.add(stem);
@@ -44,11 +46,11 @@ assert.equal(newest.length, 6);
 const titles = new Map([['For What', 'forwhat'], ['Get Off Your High Horse', 'getoffyourhighhorse'], ['Love is Blind', 'loveisblind']]);
 for (const [title, key] of titles) {
   const takes = newest.filter(t => studio.takeSong[t.slug] === key);
-  assert.deepEqual(Array.from(takes, t => t.title).sort(), [`${title} [c.2.1]`, `${title} [c.2.2]`]);
+  assert.deepEqual(Array.from(takes, t => t.title.replace(/^V\d{4} /, '')).sort(), [`${title} c2.1`, `${title} c2.2`]);
   assert(takes.every(t => !t.versions[0].lyricStem && t.versions[0].suno.lyrics && t.versions[0].suno.style));
 }
-const horns = audio.ALBUM_SONGS.filter(t => /^Ep1 Horns \[i\.c\.3\.[12]\]$/.test(t.title));
-assert.deepEqual(Array.from(horns, t => t.title).sort(), ['Ep1 Horns [i.c.3.1]', 'Ep1 Horns [i.c.3.2]']);
+const horns = audio.ALBUM_SONGS.filter(t => /^i\d{4} Ep1 Horns c3\.[12]$/.test(t.title));
+assert.deepEqual(Array.from(horns, t => t.title.slice(6)).sort(), ['Ep1 Horns c3.1', 'Ep1 Horns c3.2']);
 assert(horns.every(t => t.versions[0].type === 'Instrumental' && studio.takeSong[t.slug] === 'ep1horns'));
 
 const A = '11111111-1111-4111-8111-111111111111', R = '99999999-9999-4999-8999-999999999999';

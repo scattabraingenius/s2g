@@ -300,6 +300,11 @@ def build_data(lyric_songs, takes, catalog, sources, previous=None):
         entry["newTakes"] = sum(1 for c in own_clips if not c["onBoard"] and not c["trashed"])
         entry["trashedTakes"] = sum(1 for c in own_clips if c["trashed"])
 
+    # Songs that exist only in the catalog are added after the first alias pass; keep their old names too.
+    for old, target in (previous or {}).get("songAliases", {}).items():
+        if target in songs and old not in songs:
+            redirects.setdefault(old, target)
+
     ordered = sorted(songs.values(), key=lambda s: (s["title"].lower(), s["key"]))
     return {
         "built": datetime.datetime.now().astimezone().isoformat(timespec="minutes"),

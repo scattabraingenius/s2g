@@ -21,6 +21,11 @@ class StudioBuildTest(unittest.TestCase):
             (root / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
             return builder.build(root / "songs.js", root / "tracks.js", root / "catalog.json")
 
+    def test_old_song_names_survive_a_rename(self):
+        previous = {"songAliases": {"001plaster": "plaster"}, "songs": []}
+        catalog = {"songs": [], "clips": [{"id": T1, "title": "Plaster", "base_title": "Plaster", "trashed": True}]}
+        self.assertEqual(builder.build_data([], [], catalog, {}, previous)["songAliases"]["001plaster"], "plaster")
+
     def test_clean_title(self):
         self.assertEqual(builder.clean_title("Faceless v05_cue-10-08"), "Faceless")
         self.assertEqual(builder.clean_title("Dearly Beloved.iC2.1"), "Dearly Beloved")
