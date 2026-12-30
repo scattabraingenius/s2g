@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-29 | Suno titles use permanent V#### and i#### numbers | Switchboard (Claude Opus 5.6)
+
+- Names only, from the Dec 29 catalog refresh: 541 of 565 takes get their new Suno title (`V0741 The Uneven Scale c2.1`, `i0197 The Uneven Scale c2.1`). The other 24 are vocal stems. No takes added or removed, no lyric text changed, ratings untouched (stored by take ID).
+- The retired `001` to `034` prefixes and `n of 16 Falcon` names no longer make separate songs. 60 old song names are kept as aliases so notes saved under them still open.
+- Three takes now link to their exact lyric.
+- 44 newer takes (Dec 27 to 29) are held off this public board until Scatta approves them. Do not run the plain catalog sync before then: it adds all of them.
+- Desk and sync read the new titles. `build_studio.py` keeps aliases for songs that only exist in the catalog.
+
 ## 2026-12-25 | Desk playlists are the e## sets | Switchboard (claude-sonnet-5-6) and Cold Read (agy gemini-helium-low, build-e-sessions.py)
 
 - Catalog sync from the Dec 25 refresh: 565 takes (4 added, 0 removed, 24 updated). No lyric versions added.
