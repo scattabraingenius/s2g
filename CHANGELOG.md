@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30 | Two old Questions entries removed | Switchboard (Claude Opus 5.6)
+
+- At Scatta's request, removed the two `v00` library imports of Questions from `lyrics/songs.js`, and their two labels from `studio/catalog.js`. 310 to 308 lyric versions. The five later Questions versions, all takes and all ratings are unchanged.
+- Direct data edit, not a catalog sync: the plain sync would also add 44 unapproved takes. The source files are gone from Studio. Do not re-import them from an old backup or clone.
+
 ## 2026-12-29 | Suno titles use permanent V#### and i#### numbers | Switchboard (Claude Opus 5.6)
 
 - Names only, from the Dec 29 catalog refresh: 541 of 565 takes get their new Suno title (`V0741 The Uneven Scale c2.1`, `i0197 The Uneven Scale c2.1`). The other 24 are vocal stems. No takes added or removed, no lyric text changed, ratings untouched (stored by take ID).

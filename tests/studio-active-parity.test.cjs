@@ -34,7 +34,7 @@ assert.deepEqual(byId(studio.clips.filter(c => c.onBoard)), active);
 assert.deepEqual(byId(lyric.ALBUM_CLIPS), active);
 const counts = read('lyrics/audio-links.js').LYRIC_AUDIO_COUNTS;
 const lyricVersions = lyric.ALBUM_SONGS.flatMap(s => s.versions);
-assert.equal(lyricVersions.length, 310);
+assert.equal(lyricVersions.length, 308);
 for (const v of lyricVersions) {
   const links = lyric.LYRIC_REVIEW_TAKES[v.stem] || [];
   assert(links.every(t => active.has(t.id) && audio.ALBUM_SONGS.find(x => x.slug === t.id).versions[0].lyricStem === v.stem));
