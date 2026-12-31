@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31 | Save This Device page | Switchboard (Claude Opus 5.6) and Cold Read review (agy gemini-4-neon-medium)
+
+- New `sync/save-device.html`: downloads an encrypted copy of what this site keeps in the current browser. Only a private key on the Mac opens it. Leaves out sign-ins, changes nothing on the device, sends nothing.
+
 ## 2026-12-30 | Two old Questions entries removed | Switchboard (Claude Opus 5.6)
 
 - At Scatta's request, removed the two `v00` library imports of Questions from `lyrics/songs.js`, and their two labels from `studio/catalog.js`. 310 to 308 lyric versions. The five later Questions versions, all takes and all ratings are unchanged.

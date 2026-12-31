@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Save This Device</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0e1014;color:#eceef2;font:18px/1.5 system-ui,sans-serif;padding:32px 20px}
+main{max-width:520px;margin:auto}h1{font-size:28px;margin:0 0 8px}p{margin:0 0 18px;color:#b9bec9}label{display:block;font-weight:600;margin-bottom:6px}
+input,button{width:100%;min-height:54px;border-radius:12px;font:inherit;padding:0 16px}input{background:#181b22;color:inherit;border:1px solid #4a5162;margin-bottom:16px}
+button{background:#8ab4ff;color:#0b1020;border:0;font-weight:700}button:disabled{opacity:.5}:focus-visible{outline:3px solid #fff;outline-offset:2px}#out{margin-top:20px;color:#eceef2;white-space:pre-line}#out.bad{color:#ffb4a9}
+</style></head><body><main>
+<h1>Save This Device</h1>
+<p>Saves a locked copy of what this site keeps in this browser. Only the Mac can open it. Nothing here is changed or uploaded.</p>
+<label for="name">Device name</label><input id="name" maxlength="40" autocomplete="off" placeholder="Work PC Chrome">
+<button id="go">Save this device</button><p id="out" role="status"></p>
+</main><script>
+"use strict";
+// Reads this browser's saved entries, encrypts them for one Mac-only key and downloads the file. Writes nothing to storage.
+const PUBLIC_KEY = {"kty": "RSA", "alg": "RSA-OAEP-256", "ext": true, "key_ops": ["encrypt"], "n": "zuknRCtqUWhuYCWSdI_57ICiswr5a2Hqy2RenGr62UHELWefaeJqv613sck2KlML_oorQaO9VRaWSM-jfrN0UArWpuKHhWNhrcAoxDkt3BPBY0qgMv_2mKyBJcDV7wL9IEj47_YZkyu59GanzcrCLIpjrNb8w-JgSZJbJCVH_YF3AwT5HXP-up0p_cBVAg-I3hvEF8YX6gfPHr7CpkC27xrSsgYjVRV8Dd-pJzV_1SLREWSKykC7nf5dNP-4M8LZUKD-yrEJmjZjhY7tq_NiEL4SfkAaDWo5KEJ8OaWdJUl4FkUJzIRII0fu4-9DtSPcL6ICykaHzZcEe5DEBnYDK39a3oDDU_CChnu2tKiFLL30eIBvMStuR0qa_dPlqRwUZkvcHllVynC_Q00csLY2v3CvcDMmRCX8D253_JkCQuTT5GnIDCYEXXnPQyQrTIbbG1Jupojcqpu5aY5DftZOBcn9iCam-8QQeEH5Ro1k6Gmp5U4aeprea2aPJUCmxOid", "e": "AQAB"};
+let lastUrl = null;
+const $ = id => document.getElementById(id), enc = new TextEncoder();
+const b64 = buf => { const a = new Uint8Array(buf); let s = ""; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
+const signIn = k => /^firebase:|token|secret|password/i.test(k);   // sign-ins are never backed up
+function read() {
+  const kept = [], skipped = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (signIn(k)) skipped.push(k); else kept.push([k, localStorage.getItem(k)]); }
+  return { kept:kept.sort((a, b) => a[0] < b[0] ? -1 : 1), skipped:skipped.sort() };
+}
+$("go").onclick = async () => {
+  const out = $("out"), label = $("name").value.trim(); out.className = ""; out.textContent = "";
+  if (!label) { out.className = "bad"; out.textContent = "Type a name for this device first."; $("name").focus(); return; }
+  $("go").disabled = true;
+  try {
+    const { kept, skipped } = read(), created = new Date().toISOString();
+    if (!kept.length) throw Error("This browser has nothing saved for this site. Try the browser or app you normally use here.");
+    const text = JSON.stringify({ label, created, origin:location.origin, userAgent:navigator.userAgent, count:kept.length, skipped, localStorage:Object.fromEntries(kept) });
+    if (JSON.stringify(read().kept) !== JSON.stringify(kept)) throw Error("Something changed while saving. Close other tabs of this site and try again.");
+    const pub = await crypto.subtle.importKey("jwk", PUBLIC_KEY, { name:"RSA-OAEP", hash:"SHA-256" }, false, ["encrypt"]);
+    const aes = await crypto.subtle.generateKey({ name:"AES-GCM", length:256 }, true, ["encrypt"]), iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name:"AES-GCM", iv, additionalData:enc.encode("s2g-device-backup/v1") }, aes, enc.encode(text));
+    const key = await crypto.subtle.encrypt({ name:"RSA-OAEP" }, pub, await crypto.subtle.exportKey("raw", aes));
+    const file = new Blob([JSON.stringify({ format:"s2g-device-backup", v:1, key:b64(key), iv:b64(iv), data:b64(data) })], { type:"application/octet-stream" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file);
+    a.download = "device-" + (label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "backup") + "-" + created.slice(0, 19).replace(/[T:]/g, "-") + ".s2gbackup";
+    document.body.append(a); a.click(); a.remove(); if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = a.href;
+    out.textContent = `Locked file made: ${kept.length} entries, ${Math.ceil(file.size / 1024)} KB.` + (skipped.length ? `\nLeft out as possible sign-ins: ${skipped.join(", ")}` : "") + `\nCheck your downloads for ${a.download}`;
+  } catch (err) { out.className = "bad"; out.textContent = "Not saved. " + err.message; }
+  $("go").disabled = false;
+};
+</script></body></html>
