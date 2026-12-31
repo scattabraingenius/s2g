@@ -4,6 +4,13 @@
 
 - New `sync/save-device.html`: downloads an encrypted copy of what this site keeps in the current browser. Only a private key on the Mac opens it. Leaves out sign-ins, changes nothing on the device, sends nothing.
 
+## 2026-12-31 | Restoring a review backup brings back take scores | Switchboard (Claude Opus 5.6) and Cold Read (agy gemini-4-neon-medium)
+
+- Studio: "Import or restore" ignored the take scores inside a review backup but said it was restored. It now restores them.
+- Studio and Lyric Board share one restore, `AlbumSync.restoreReview` in `lyrics/sync.js`. A newer edit or deletion beats an older backup, another account's file changes nothing, changes saved by another tab are kept, and a save that fails is reported and does not reach the account. Restoring the same file again is safe.
+- The message now says how many details came back, how many newer deletions were kept, and whether the backup had take scores.
+- Tests: `tests/review-restore.test.cjs` (29) and `tests/review-restore-browser.test.cjs` (12, real pages, fake Firebase). 21 existing test files give the same results before and after; several of them already failed.
+
 ## 2026-12-30 | Two old Questions entries removed | Switchboard (Claude Opus 5.6)
 
 - At Scatta's request, removed the two `v00` library imports of Questions from `lyrics/songs.js`, and their two labels from `studio/catalog.js`. 310 to 308 lyric versions. The five later Questions versions, all takes and all ratings are unchanged.

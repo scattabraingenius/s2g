@@ -110,6 +110,79 @@
     const keys = Object.keys(a);
     return keys.length === Object.keys(b).length && keys.every(key => equal(a[key], b[key]));
   }
+  /* Restore a "lyric-review-backup" (lyric reviews plus take scores) into both stores. Records merge by revision,
+     so a later edit or deletion on this device beats an older backup. Both sides are checked before the first write
+     and every write is confirmed from saved storage, so success is never reported for something that was not kept.
+     stores.lyrics / stores.audio: current() = this tab's state joined with what is saved; write(state) saves it with
+     saveState() first and only then shows or syncs it; saved() = the state in storage. Everything is synchronous. Repeating the same restore is safe. */
+  function saveState(storage, key, state) {   // throws when storage refuses, unlike each board's own save
+    const text = JSON.stringify(state), account = state._sync.owner ? key + ".account." + state._sync.owner : null;
+    const before = account && storage.getItem(account);
+    if (account) storage.setItem(account, text);
+    try { storage.setItem(key, text); }
+    catch (err) {   // a failed save must not leave the restored copy behind to be loaded later
+      if (account) try { if (before === null) storage.removeItem(account); else storage.setItem(account, before); } catch (_) {}
+      throw err;
+    }
+  }
+  function restoreReview(backup, stores) {
+    if (backup?.app !== "lyric-review-backup") throw Error("Choose a lyric review backup");
+    const object = value => value && typeof value === "object" && !Array.isArray(value);
+    const plan = backup.audio == null ? [] : [{key:"audio", label:"Take scores"}];
+    plan.push({key:"lyrics", label:"Lyric reviews"});
+    const local = part => {
+      const state = prepare(stores[part.key].current());
+      if (part.started && (state._sync.owner ?? null) !== part.owner) throw Error("the signed-in account changed");
+      return state;
+    };
+    for (const part of plan) {
+      const raw = backup[part.key];
+      if (!object(raw) || (raw._sync != null && raw._sync.v !== 1)) throw Error(part.label + " in this backup can't be read");
+      const incoming = prepare(raw), from = incoming._sync.owner ?? null, state = local(part);
+      if (from !== null && (typeof from !== "string" || !from)) throw Error(part.label + " in this backup can't be read");
+      part.owner = state._sync.owner ?? null; part.started = true;
+      if (from !== null && part.owner === null) throw Error("sign in to the account this backup came from, then restore it again");
+      if (from !== null && from !== part.owner) throw Error("that backup belongs to a different account");
+      part.incoming = incoming._sync.records; part.before = state._sync.records;
+    }
+    if (plan.some(part => part.owner !== plan[0].owner)) throw Error("take scores and lyric reviews are on different accounts here. Reload this page first");
+    const done = [];
+    for (const part of plan) {
+      let reason = "it did not save on this device";
+      for (let attempt = 0; attempt < 3 && !part.records; attempt++) {
+        try {
+          const state = local(part), records = merge(state._sync.records, part.incoming);
+          stores[part.key].write(project(state, records, part.owner));
+          // Another tab may add newer records at the same moment; ours must be there at the same or a newer revision.
+          const saved = stores[part.key].saved();
+          if (saved?._sync?.v === 1 && (saved._sync.owner ?? null) === part.owner) {
+            const kept = recordsOf(saved._sync);
+            if (sameRecords(merge(kept, records), kept)) part.records = kept;
+          }
+        } catch (err) { reason = err.name === "QuotaExceededError" ? "this browser's storage is full" : String(err.message).replace(/\.+$/, ""); break; }
+      }
+      if (!part.records) throw Error(`${part.label} not restored: ${reason}. ${done.length ? done.join(" and ") + " restored. " : ""}Keep the backup file and restore it again; repeating is safe`);
+      done.push(part.label);
+    }
+    const report = {audioIncluded:plan.length === 2};
+    for (const part of plan) {
+      const count = {restored:0, keptDeleted:0};
+      for (const [key, record] of Object.entries(part.incoming)) {
+        if (record.kind !== "rating" || record.deleted) continue;
+        const was = own(part.before, key) ? part.before[key] : null, now = part.records[key];
+        if (now.deleted) count.keptDeleted++;
+        else if ((!was || was.deleted || !equal(JSON.parse(was.data), JSON.parse(now.data))) && equal(JSON.parse(now.data), JSON.parse(record.data))) count.restored++;
+      }
+      report[part.key] = count;
+    }
+    return report;
+  }
+  function restoreMessage(report) {
+    const n = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    const deleted = report.lyrics.keptDeleted + (report.audio?.keptDeleted || 0);
+    return `Backup restored. ${report.audioIncluded ? `Takes: ${n(report.audio.restored, "rating detail")} brought back. ` : "This backup has no take scores. "}Lyrics: ${n(report.lyrics.restored, "review detail")} brought back.` +
+      (deleted ? ` ${n(deleted, "newer deletion")} kept.` : "");
+  }
   function create(options) {
     const {firebase, config, read, replace, selectAccount, status, account} = options;
     let user = null, ref = null, connection = null, ready = false, connected = false;
@@ -200,5 +273,5 @@
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
     return {changed:schedule, signIn, signOut:() => auth.signOut().catch(() => { error = "Sign-out failed. Please retry."; report(); }), retry:() => attach(auth.currentUser), stop:() => { stop(); unsubscribe(); }};
   }
-  return {prepare, capture, merge, project, recordsOf, sameRecords, keyOf, create};
+  return {prepare, capture, merge, project, recordsOf, sameRecords, keyOf, saveState, restoreReview, restoreMessage, create};
 });

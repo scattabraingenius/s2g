@@ -75,10 +75,17 @@
         if (!lib.sameRecords(merged, state._sync.records)) { state = projectFrom(merged); previous = clone(state); onChange("remote"); }
       } catch (err) {}
     }
+    // This tab's state plus anything another tab has already saved but this one has not heard about yet.
+    function joined() {
+      const raw = readJson(storage, key); if (!raw) return state;
+      const saved = load(raw);
+      if ((saved._sync.owner || null) !== (state._sync.owner || null)) throw Error("another tab is using a different account. Reload this page first");
+      return projectFrom(lib.merge(state._sync.records, saved._sync.records));
+    }
     const projectFrom = records => sync.project(state, records, state._sync.owner);
     return {
       get state() { return state; }, set state(next) { state = next; },
-      save, replace, selectAccount, mergeFromStorage, persist,
+      save, replace, selectAccount, mergeFromStorage, persist, joined,
       start(firebase, status) { cloud = sync.create({firebase, read:() => state, replace, selectAccount, status, account:() => {}}); return cloud; },
       retry() { cloud?.retry(); },
     };
@@ -152,10 +159,14 @@
         lyric.save(); return "Lyric Board scores imported";
       }
       if (data?.app === "lyric-review-backup") {
-        const incoming = AlbumSync.prepare(migrateLyric(data.lyrics || {}, lyricBySlug));
-        if (incoming._sync.owner && lyric.state._sync.owner && incoming._sync.owner !== lyric.state._sync.owner) throw Error("that backup belongs to a different account");
-        lyric.replace(AlbumSync.project(lyric.state, AlbumSync.merge(lyric.state._sync.records, incoming._sync.records), lyric.state._sync.owner));
-        lyric.save(); return "Review backup restored";
+        const audio = planner()?.audioStore;
+        if (data.audio != null && !audio) throw Error("take scores can't be restored until the Studio has finished loading. Reload and try again");
+        const lyrics = data.lyrics && typeof data.lyrics === "object" && !Array.isArray(data.lyrics) ? migrateLyric(data.lyrics, lyricBySlug) : data.lyrics;
+        const report = AlbumSync.restoreReview({...data, lyrics}, {audio, lyrics:{
+          current:lyric.joined, saved:() => readJson(storage, "grind.album.v1"),
+          write:next => { AlbumSync.saveState(storage, "grind.album.v1", next); lyric.replace(next); lyric.save(); },
+        }});
+        return AlbumSync.restoreMessage(report);
       }
       throw Error("not a Lyric Board export or review backup");
     }

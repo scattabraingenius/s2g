@@ -235,10 +235,19 @@
   $('reviewImport').onclick=()=>$('reviewImportFile').click();
   $('reviewImportFile').onchange=async e=>{
     try { const data=JSON.parse(await e.target.files[0].text());if(data.app!=='lyric-review-backup')throw Error('Choose a lyric review backup');
-      const lyricRecords=AlbumSync.recordsOf(data.lyrics?._sync),audioRecords=AlbumSync.recordsOf(data.audio?._sync);
-      for(const incoming of [data.lyrics,data.audio]) if(incoming._sync.owner && state._sync.owner && incoming._sync.owner!==state._sync.owner)throw Error('Backup belongs to a different account');
-      replaceSyncedState(AlbumSync.project(state,AlbumSync.merge(state._sync.records,lyricRecords),state._sync.owner));
-      audio=AlbumSync.project(audio,AlbumSync.merge(audio._sync.records,audioRecords),audio._sync.owner);prior=clone(audio);persist();cloud?.changed();saveAudio();redraw();toast('Review backup merged');
+      const joined=(key,mine)=>{
+        const raw=readAudio(key);if(!raw)return mine;
+        const saved=AlbumSync.prepare(blank(raw));
+        if((saved._sync.owner||null)!==(mine._sync.owner||null))throw Error('another tab is using a different account. Reload this page first');
+        return AlbumSync.project(mine,AlbumSync.merge(mine._sync.records,saved._sync.records),mine._sync.owner);
+      };
+      try {
+        const report=AlbumSync.restoreReview(data,{
+          audio:{current:()=>joined(AUDIO_KEY,audio),saved:()=>readAudio(),write:next=>{AlbumSync.saveState(localStorage,AUDIO_KEY,next);audio=next;prior=clone(audio);saveAudio();}},
+          lyrics:{current:()=>joined(KEY,state),saved:()=>readAudio(KEY),write:next=>{AlbumSync.saveState(localStorage,KEY,next);replaceSyncedState(next);cloud?.changed();}}
+        });
+        toast(AlbumSync.restoreMessage(report));
+      } finally {redraw();}
     } catch(err) {toast('Restore failed: '+err.message);}e.target.value='';
   };
   document.body.insertAdjacentHTML('beforeend','<dialog id="colorLabelsDialog"><form></form></dialog>');

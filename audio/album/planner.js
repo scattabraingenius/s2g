@@ -67,6 +67,17 @@ function persistAudio() {
     localStorage.setItem(AUDIO_KEY, JSON.stringify(audio));
   } catch (err) { $("saveStatus").classList.add("failed"); $("saveStatus").textContent = "Scores could not be saved on this device. Export Audio Board scores before closing."; }
 }
+// For restoring a review backup (AlbumSync.restoreReview): scores in this tab joined with those saved by any other tab.
+const audioStore = {
+  current() {
+    const saved = readAudio(AUDIO_KEY); if (!saved) return audio;
+    const other = AlbumSync.prepare(blankAudio(saved));
+    if ((other._sync.owner || null) !== (audio._sync.owner || null)) throw Error("another tab is using a different account. Reload this page first");
+    return AlbumSync.project(audio, AlbumSync.merge(audio._sync.records, other._sync.records), audio._sync.owner);
+  },
+  saved:() => readAudio(AUDIO_KEY),
+  write(next) { AlbumSync.saveState(localStorage, AUDIO_KEY, next); audio = next; audioPrev = clone(audio); persistAudio(); audioCloud?.changed(); requestRender(); },
+};
 const rating = stem => audio.ratings[stem] || {};
 function setRating(stem, patch) {
   const local=readAudio(AUDIO_KEY);
@@ -1420,7 +1431,7 @@ ensureMigrated();   // signed-out devices convert now; signed-in devices wait fo
 render();
 initSync();
 if (HOST) window.PlannerApp = {
-  get state() { return state; }, get audio() { return audio; }, ui, take, card, statusOf, nameOf, labelOf, takeLabel, albumOf, sessionsOf, item, tagged,
+  get state() { return state; }, get audio() { return audio; }, audioStore, ui, take, card, statusOf, nameOf, labelOf, takeLabel, albumOf, sessionsOf, item, tagged,
   setStatus, toggleStatus, placeTake, toggleDelete, rename, setRating, rating, openCompare, playOnSuno, undo, render, requestRender, saveView, save, consider, toast, gotoSession,
   show:(view) => { if (VIEWS.includes(view)) { ui.view = view; restoringNavigation = true; saveView(); restoringNavigation = false; } render(); },
   restore:(nav) => { Object.assign(ui, nav); restoringNavigation = true; saveView(); restoringNavigation = false; render(); },
