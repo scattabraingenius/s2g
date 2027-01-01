@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31 | Vault sync works when the cloud Vault is empty | Switchboard (Claude Opus 5.6)
+
+- Firebase drops empty objects, so an empty cloud Vault reads back as a bare `{v: 1}`. `capture/vault-sync.js` rejected that as damaged data, so the Vault never synced for such an account. It now counts as empty. Any other unexpected shape is still refused.
+- Script tag and offline cache bumped on the capture page, dashboard and legacy page.
+- Tests: `tests/vault-sync.test.cjs` (18 pass, 3 new checks inside). An offline rehearsal on copies of real data synced every entry. The Vault and Tasks browser tests, pointed at the legacy page, give the same results before and after; one older dashboard test already failed.
+
 ## 2026-12-31 | Save This Device page | Switchboard (Claude Opus 5.6) and Cold Read review (agy gemini-4-neon-medium)
 
 - New `sync/save-device.html`: downloads an encrypted copy of what this site keeps in the current browser. Only a private key on the Mac opens it. Leaves out sign-ins, changes nothing on the device, sends nothing.
