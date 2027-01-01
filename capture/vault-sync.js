@@ -72,6 +72,8 @@
      empty, so a damaged or newer cloud copy can never make the local Vault look empty. */
   function recordsOf(envelope) {
     if (envelope == null) return {};
+    /* Firebase drops empty objects, so an empty Vault reads back as a bare {v: 1}. */
+    if (envelope.v === 1 && envelope.records == null && Object.keys(envelope).length === 1) return {};
     if (envelope.v !== 1 || !envelope.records || typeof envelope.records !== "object") throw Error("Unsupported Vault cloud data. Local data is safe.");
     const entries = Object.entries(envelope.records);
     if (entries.some(([k, r]) => !valid(k, r))) throw Error("Invalid Vault cloud data. Local data is safe.");

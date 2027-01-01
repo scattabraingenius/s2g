@@ -58,6 +58,9 @@ test("merge is order-free and idempotent", () => {
 });
 test("damaged or unknown cloud data is an error, never an empty Vault", () => {
   assert.deepEqual(S.recordsOf(null), {});
+  assert.deepEqual(S.recordsOf({ v: 1 }), {}, "Firebase drops an empty records object, so an empty Vault reads back as {v:1}");
+  assert.throws(() => S.recordsOf({ v: 1, extra: {} }), /Unsupported/, "only a bare {v:1} counts as empty");
+  assert.throws(() => S.recordsOf({ v: 1, records: 5 }), /Unsupported/);
   assert.throws(() => S.recordsOf({ v: 2, records: {} }), /Unsupported/);
   const r = S.create({ text: "x" }, "d", 1);
   assert.throws(() => S.recordsOf({ v: 1, records: { wrongkey: r } }), /Invalid/);

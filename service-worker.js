@@ -1,4 +1,4 @@
-const CACHE_NAME = "scattabrain-unified-shell-v5-4f45c73004eb";
+const CACHE_NAME = "scattabrain-unified-shell-v5-500b0bc06d70";
 // Cache Storage is per-origin, not per service-worker scope: /the-grind/ and /s2g/ share one
 // origin (scattabraingenius.github.io), so an unqualified CACHE_NAME could let one site's
 // activate cleanup delete the other site's live cache once their content hashes diverge.
@@ -101,7 +101,7 @@ const APP_SHELL = [
   "./capture/index.html",
   "./capture/manifest.webmanifest",
   "./capture/capture.css?v=20261109-vault2",
-  "./capture/vault-sync.js?v=20261109-vault2",
+  "./capture/vault-sync.js?v=20261231-vault3",
   "./capture/vault-store.js?v=20261109-vault2",
   "./sync/list-sync.js?v=20261109-tasks2",
   "./sync/list-store.js?v=20261109-tasks2",
