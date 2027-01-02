@@ -768,7 +768,7 @@ function reopen(id){
 function capture(raw){
   const title=String(raw||'').replace(/\s+/g,' ').trim().slice(0,200);if(!title)return false;
   const nowISO=new Date().toISOString();
-  const id='t-'+Date.now().toString(36)+'-'+(++S.seq);
+  const id='t-'+Date.now().toString(36)+'-'+(++S.seq)+'-'+crypto.randomUUID().slice(0,8);
   const it={
     id,title,next:'',why:'',owner:'',state:'ready',project:'',minutes:null,blocker:'',notes:'',comments:'',due:'',
     source:'',value:null,space:S.space==='home'?'':S.space,choices:'',answer:'',createdAt:nowISO,updatedAt:nowISO,doneAt:null,doneOrder:0,prevState:'ready',
@@ -1523,6 +1523,7 @@ function fromStore(){
     else{it.comments=o&&typeof o.it.comments==='string'?o.it.comments.slice(0,4000):'';fallback.set(it.id,it.comments);}
   }
   sync.noteFallback=fallback;
+  syncSeen=new Map(v.items.map(it=>[it.id,toSync(it)]));
   return v.items.sort((a,b)=>{const x=old.get(a.id),y=old.get(b.id);
     if(x&&y)return x.i-y.i;if(x)return -1;if(y)return 1;return String(a.createdAt).localeCompare(String(b.createdAt))||(a.id<b.id?-1:1)});
 }
@@ -1534,9 +1535,21 @@ function flushLocalNotes(){
   const have=new Set(sync.notes.mirror().map(r=>r.id));
   if(S.items.some(it=>it.comments&&!have.has(it.id)))setTimeout(syncCommit,0);
 }
+/* What each task looked like when this screen last took it from the records. Only what differs from that was changed here. */
+const SYNC_GROUP=['state','doneAt','doneOrder','prevState'];
+let syncSeen=new Map();
+function changedHere(it,cur){
+  const o=toSync(it),b=syncSeen.get(it.id);if(!b||!cur)return o;
+  const out={id:it.id},same=f=>JSON.stringify(o[f])===JSON.stringify(b[f]),group=SYNC_GROUP.every(same);
+  for(const f of SYNC_FIELDS){const keep=SYNC_GROUP.includes(f)?group:same(f),v=keep?cur[f]:o[f];if(v!==undefined)out[f]=v}
+  return out;
+}
 function syncCommit(){
   if(!sync.store||sync.applying||RESTRICTED_STARTUP)return;
-  const list=S.items.map(toSync);
+  const now=new Map(sync.store.mirror().map(r=>[r.id,r])),gone=new Set(sync.store.deleted().map(d=>d.id));
+  /* Deleted elsewhere and untouched here: it stays deleted. Touched here since: the edit is kept. */
+  const list=S.items.filter(it=>!(gone.has(it.id)&&syncSeen.has(it.id)&&JSON.stringify(toSync(it))===JSON.stringify(syncSeen.get(it.id)))).map(it=>changedHere(it,now.get(it.id)));
+  syncSeen=new Map(S.items.map(it=>[it.id,toSync(it)]));
   /* An id this browser still holds but the store has deleted can only come from an explicit action here
      (Undo of a delete or clear, a re-import): S.items is replaced from the store on every cloud update. */
   const dead=new Set(sync.store.deleted().map(d=>d.id));

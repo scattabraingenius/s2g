@@ -199,7 +199,7 @@ scenario("capture page opened with no connection at all (from the offline cache)
   const ctx = await browser.newContext({ serviceWorkers: "allow" }); await fb.install(ctx, { user: OWNER });
   const page = await open(ctx, base, "capture/");
   await page.evaluate(() => navigator.serviceWorker.ready);
-  await waitFor(() => page.evaluate(async () => !!(await caches.match(new URL("vault-store.js?v=20261109-vault2", location.href).href))), 8000, "offline cache filled");
+  await waitFor(() => page.evaluate(async () => !!(await caches.match(new URL("vault-store.js?v=20270102-safe1", location.href).href))), 8000, "offline cache filled");
   await page.reload(); await waitFor(() => page.evaluate(() => !!navigator.serviceWorker.controller), 5000, "page controlled by the service worker");
   await ctx.route("https://www.gstatic.com/**", r => r.abort());       // the Firebase SDK cannot load offline
   await ctx.setOffline(true);
@@ -219,7 +219,7 @@ scenario("main app opened offline from the cache still has a working Vault", asy
   const ctx = await browser.newContext({ serviceWorkers: "allow" }); await fb.install(ctx, { user: OWNER });
   const page = await open(ctx, base);
   await page.evaluate(() => navigator.serviceWorker.ready);
-  await waitFor(() => page.evaluate(async () => !!(await caches.match(new URL("capture/vault-store.js?v=20261109-vault2", location.href).href))), 8000, "offline cache filled");
+  await waitFor(() => page.evaluate(async () => !!(await caches.match(new URL("capture/vault-store.js?v=20270102-safe1", location.href).href))), 8000, "offline cache filled");
   await page.reload(); await waitFor(() => page.evaluate(() => !!navigator.serviceWorker.controller), 5000, "controlled");
   await ctx.route("https://www.gstatic.com/**", r => r.abort());
   await ctx.setOffline(true);

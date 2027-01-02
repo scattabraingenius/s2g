@@ -55,7 +55,7 @@ def main():
         f"const allow = '{fixture_hash}'",
         gate_src,
     )
-    assert "desk.js?v=20261225-inst1" in test_gate, "expected bumped desk.js query string"
+    assert "desk.js?v=20270102-safe1" in test_gate, "expected bumped desk.js query string"
 
     def route(r):
         u = r.request.url

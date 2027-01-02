@@ -6,6 +6,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const BASE=process.env.APP_BASE_URL;
 const ARTIFACTS=process.env.ARTIFACT_DIR || path.resolve(__dirname,'../../album-sync-verification');
+// lyrics/sync.js connects only S2G's own account; here a made-up one stands in for it.
+const syncFor=uid=>fs.readFileSync(path.join(__dirname,'../lyrics/sync.js'),'utf8').replace(/=== "[a-f0-9]{64}"/,'=== "'+require('node:crypto').createHash('sha256').update('s2g-owner/v1:'+uid).digest('hex')+'"');
 const fakeSDK=String.raw`
 (() => {
  const listeners=new Map(), authListeners=[];
@@ -64,6 +66,7 @@ const wait=async fn=>{for(let i=0;i<100;i++){if(await fn())return;await new Prom
     const url=route.request().url();
     if(url.includes('firebase-app-compat.js'))return route.fulfill({contentType:'application/javascript',body:fakeSDK});
     if(url.startsWith('https://www.gstatic.com/firebasejs/'))return route.fulfill({contentType:'application/javascript',body:''});
+    if(url===BASE+'/lyrics/sync.js')return route.fulfill({contentType:'application/javascript',body:syncFor('test-owner')});
     return new URL(url).origin===new URL(BASE).origin?route.continue():route.abort();
    });
    await context.exposeBinding('__backendRead',(_,target)=>({version:versions.get(target)||0,value:structuredClone(server.get(target)??null)}));

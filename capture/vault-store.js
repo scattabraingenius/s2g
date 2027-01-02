@@ -62,12 +62,17 @@
       return { ok: true, durable, id: rec.id };
     }
     const current = id => S.find(all(), id);
+    const fresh = () => { const was = cache, mine = pending; load(); cache = S.merge(was, cache); for (const [k, r] of Object.entries(mine)) if (!pending[k] && !(cache[k] && S.compare(cache[k], r) >= 0)) pending[k] = r; }; // another tab may have saved since
 
     /* Server state arrived (listener or a finished transaction): keep it, and drop every pending
        change the server already has at least as new. */
     function absorb(server) {
       cache = S.merge(cache, server);
-      for (const [key, rec] of Object.entries(pending)) if (server[key] && S.compare(server[key], rec) >= 0) { del(PENDING + key); delete pending[key]; }
+      for (const key of Object.keys(pending)) {
+        let rec = pending[key]; // what waits in storage may be another tab's newer change: judge that one
+        try { const r = JSON.parse(get(PENDING + key)); if (S.valid(key, r) && S.compare(r, rec) > 0) rec = pending[key] = r; } catch (e) {}
+        if (server[key] && S.compare(server[key], rec) >= 0) { del(PENDING + key); delete pending[key]; }
+      }
       for (const [key, rec] of Object.entries(mem)) if (server[key] && S.compare(server[key], rec) >= 0) delete mem[key];
       persistCache();
     }
@@ -104,9 +109,9 @@
       isPending: id => { const k = S.keyOf(id); return !!(pending[k] || mem[k]); },
       status: () => ({ ...status, pending: api.pendingCount() }),
       add: fields => commit(S.create(fields || {}, device, clock())),
-      edit: (id, patch) => { const r = current(id); return r && !r.deleted ? commit(S.edit(r, patch, device, clock())) : { ok: false }; },
-      remove: id => { const r = current(id); return r && !r.deleted ? commit(S.remove(r, device, clock())) : { ok: false }; },
-      restore: id => { const r = current(id); return r && r.deleted ? commit(S.restore(r, device, clock())) : { ok: false }; },
+      edit: (id, patch) => { fresh(); const r = current(id); return r && !r.deleted ? commit(S.edit(r, patch, device, clock())) : { ok: false }; },
+      remove: id => { fresh(); const r = current(id); return r && !r.deleted ? commit(S.remove(r, device, clock())) : { ok: false }; },
+      restore: id => { fresh(); const r = current(id); return r && r.deleted ? commit(S.restore(r, device, clock())) : { ok: false }; },
       /* Old-format entries (cloud mirror, grind.vault.v1, an import file). Union only. */
       importLegacy(list) {
         const add = S.importLegacy(all(), list);

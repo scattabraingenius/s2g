@@ -211,8 +211,21 @@
         }, err => { ready = false; fail(err, token); });
         report();
       }
-      const unsubscribe = auth.onAuthStateChanged(attach, () => { error = `Sign-in could not be restored. ${label} are on this device.`; report(); });
-      return {changed:schedule, retry:() => attach(auth.currentUser), stop:() => { stop(); unsubscribe(); }};
+      const isOwner = async u => { // the same check as sync/owner-board.js, and "no" whenever it cannot be made
+        try { const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("s2g-owner/v1:" + u.uid))); return Array.from(b, x => x.toString(16).padStart(2, "0")).join("") === "8488b6cf4df16ca7464026634e39fdab0416ecab82033fb56f666860ac521dee"; } catch (e) { return false; }
+      };
+      let check = 0;
+      async function arrive(u) { // only S2G's own account is ever connected
+        const id = ++check;
+        if (!u || (user && u.uid !== user.uid)) attach(null);
+        if (!u) return;
+        const mine = await isOwner(u);
+        if (id !== check) return; // a later sign-in or sign-out came in the meantime
+        if (mine) return attach(u);
+        attach(null); error = "That Google account is not the one S2G uses. Nothing was sent. Sign in again and pick the other one."; report();
+      }
+      const unsubscribe = auth.onAuthStateChanged(arrive, () => { error = `Sign-in could not be restored. ${label} are on this device.`; report(); });
+      return {changed:schedule, retry:() => arrive(auth.currentUser), stop:() => { check++; stop(); unsubscribe(); }};
     }
     return {PATH, KINDS, empty, content, prepare, capture, merge, project, recordsOf, sameRecords, keyOf, create};
   }

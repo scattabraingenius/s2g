@@ -577,6 +577,8 @@ const arrangeBase=arrange;arrange=function(){arrangeBase();keepScroll()};
 const storageKey='s2g.studio.desk.v1.'+s2gOwner.scope;
 const record=id=>bySong.has(id)?{kind:'song',item:bySong.get(id)}:
  byTake.has(id)?{kind:'take',item:byTake.get(id)}:byVer.has(id)?{kind:'version',item:byVer.get(id)}:null;
+/* Highlights and retired lyric versions of songs this song list does not have. Carried along untouched, never shown. */
+let away={marks:new Map(),retired:new Set()},found=null;
 function snapshot(){
  const ratings=[],notes=[];
  for(const [id,t] of byTake){
@@ -585,8 +587,8 @@ function snapshot(){
   if((t.note??'')!==originalNotes.get(id))notes.push([id,t.note])
  }
  return JSON.stringify({version:1,weights,ratings,notes,labels,inkOrder,extraIds,pen,penMode,
-  marks:[...inkEdited].map(id=>[id,[...(marks.get(id)||[])]]),
-  retired:[...retired.keys()],albumNames:albums,mode,sort:$('sort').value,albums:membership.map(set=>[...set]),album,
+  marks:[...inkEdited].map(id=>[id,[...(marks.get(id)||[])]]).concat([...away.marks].filter(([id])=>!byVer.has(id))),
+  retired:[...retired.keys(),...[...away.retired].filter(id=>!record(id))],albumNames:albums,mode,sort:$('sort').value,albums:membership.map(set=>[...set]),album,
   targets:[...target].filter(([,id])=>id!=null),song:current?.id??null,
   lyric:lyric?.id??null,last:lastEdit?.id??null,pair:pair.map(t=>t.id)})
 }
@@ -595,7 +597,9 @@ function snapshot(){
 let skipped=0;
 function skipGone(d){
  const keep=(a,ok)=>Array.isArray(a)?a.filter(x=>{const y=ok(x);if(!y)skipped++;return y}):a,row=ok=>x=>!Array.isArray(x)||ok(...x);
- skipped=0;if(!d||typeof d!=='object')return d;
+ skipped=0;found=null;if(!d||typeof d!=='object')return d;
+ const list=a=>Array.isArray(a)?a:[];
+ found={marks:list(d.marks).filter(x=>Array.isArray(x)&&/^v[0-9a-f]+$/.test(x[0])&&Array.isArray(x[1])&&!byVer.has(x[0])),retired:list(d.retired).filter(id=>/^v[0-9a-f]+$/.test(id)&&!record(id))};
  d.retired=keep(d.retired,record);d.ratings=keep(d.ratings,row(id=>byTake.has(id)));d.notes=keep(d.notes,row(id=>byTake.has(id)));
  d.marks=keep(d.marks,row(id=>byVer.has(id)));d.targets=keep(d.targets,row((sid,tid)=>bySong.has(sid)&&owner.get(tid)?.id===sid));
  if(Array.isArray(d.albums))d.albums=d.albums.map(a=>keep(a,id=>bySong.has(id)));
@@ -603,6 +607,7 @@ function skipGone(d){
  if(d.last&&!byTake.has(d.last)){d.last=null;skipped++}
  if(d.song&&!bySong.has(d.song)){d.song=null;skipped++}
  if(d.lyric&&(!byVer.has(d.lyric)||owner.get(d.lyric).id!==d.song)){d.lyric=null;skipped++}
+ skipped-=found.marks.length+found.retired.length; // kept, so not a reason for another safety copy every day
  return d
 }
 function validate(raw){
@@ -649,6 +654,7 @@ function validate(raw){
  return d
 }
 function install(d){
+ if(found){for(const [id,m] of found.marks)away.marks.set(id,m);for(const id of found.retired)away.retired.add(id);found=null}
  weights=d.weights;labels.splice(0,labels.length,...d.labels);inkOrder=d.inkOrder.slice();extraIds=d.extraIds.slice();syncInks();pen=d.pen===-1||inkOrder.includes(d.pen)?d.pen:inkOrder[0];penMode=d.penMode;
  const notes=new Map(d.notes),ratings=new Map(d.ratings);
  for(const [id,t] of byTake){

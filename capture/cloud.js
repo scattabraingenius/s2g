@@ -33,6 +33,10 @@
   /* create({onUser(user|null), onConnected(bool), onState(state)}) -> controller.
      state: "loading" | "unavailable" (SDK could not load, e.g. offline) | "ready". */
   function create(handlers = {}) {
+    let serial = 0;
+    const isOwner = async u => { // the same check as sync/owner-board.js, and "no" whenever it cannot be made
+      try { const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("s2g-owner/v1:" + u.uid))); return Array.from(b, x => x.toString(16).padStart(2, "0")).join("") === "8488b6cf4df16ca7464026634e39fdab0416ecab82033fb56f666860ac521dee"; } catch (e) { return false; }
+    };
     let state = "loading", user = null, authReady = false, started = false, busy = false, error = "";
     const set = s => { state = s; handlers.onState && handlers.onState(s); };
     async function start() {
@@ -43,7 +47,14 @@
         if (!firebase.apps.length) firebase.initializeApp(CONFIG);
         firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
         set("ready");
-        firebase.auth().onAuthStateChanged(u => { authReady = true; busy = false; user = u || null; handlers.onUser && handlers.onUser(user); });
+        firebase.auth().onAuthStateChanged(async u => {
+          const id = ++serial;
+          if (user && (!u || u.uid !== user.uid)) { user = null; handlers.onUser && handlers.onUser(null); } // cut the earlier account off first
+          const mine = !u || await isOwner(u);
+          if (id !== serial) return; // a later sign-in or sign-out came in the meantime
+          authReady = true; busy = false; user = mine ? u || null : null; error = mine ? "" : "That Google account is not the one S2G uses. Nothing was sent. Tap to pick the other one.";
+          handlers.onUser && handlers.onUser(user);
+        });
         firebase.database().ref(".info/connected").on("value", s => handlers.onConnected && handlers.onConnected(s.val() === true));
       } catch (e) {
         started = false; set("unavailable");
@@ -60,6 +71,7 @@
         if (state !== "ready" || busy) return;
         busy = true; error = "";
         const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters && provider.setCustomParameters({ prompt: "select_account" });
         /* Same fallback as the main app: a blocked popup becomes a full-page redirect. */
         firebase.auth().signInWithPopup(provider).catch(err => {
           const code = (err && err.code) || "";

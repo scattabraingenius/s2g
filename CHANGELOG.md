@@ -1,5 +1,15 @@
 # Changelog
 
+## 2027-01-02 | Lost edits and wrong-account fixes | Switchboard (Claude Opus 5.6)
+
+- Only S2G's own Google account is connected to the cloud. Before, signing in with a different Google account on Capture, Dash, Lyrics or Studio Classic tried to upload this browser's entries to that account's path (the database rules decide whether that is accepted). Now nothing is sent and the page says so. `capture/cloud.js`, `lyrics/sync.js`, `studio/studio-sync.js`, `audio/album/planner-sync.js`.
+- Vault: editing an entry in one tab while another tab is sending it no longer loses the newer words. `capture/vault-store.js`.
+- Tracker: typing on one device while another changes or deletes tasks no longer puts old versions back, and two tasks added in the same millisecond on two devices both stay. `tracker/tracker.js`.
+- Dash: two open windows no longer overwrite each other's settings and layouts. `dash/dashboard.js`.
+- Desk: an edit made while an older song list is loaded no longer drops the highlights of songs that list lacks. `studio/desk/desk.js`.
+- Code only. No song, take, lyric, prompt or playlist changed. Script tags and the offline cache name bumped. Tabs that are already open keep the old code until reloaded.
+- Tests with made-up data: new `tests/lost-edits-browser.test.cjs`, 8 checks, all failing on the previous version and all passing now in Chromium 161, Firefox 162 and desktop WebKit 27.2. Every other test file gives the same result before and after. The ones that already failed expect older pages or data, or need files this Mac lacks; `tracker-drawer-comments` passes only some of the time on both versions. No real Google sign-in or phone tested.
+
 ## 2027-01-01 | Family planner sign-out lock and safe sync (1.22-beta) | Switchboard (Claude Opus 5.6)
 
 - Sign-out now hides the planner and removes this device's copy. Unsent edits are set aside for the same account and send at its next sign-in (hidden, not encrypted).

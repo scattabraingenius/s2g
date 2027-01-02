@@ -10,7 +10,8 @@
 
    Usage: const fb = createBackend(); await fb.install(context, {user, offline}); ... fb.read(path). */
 "use strict";
-const http = require("node:http"), fs = require("node:fs"), path = require("node:path");
+const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const ownerScope = uid => crypto.createHash("sha256").update("s2g-owner/v1:" + uid).digest("hex");
 
 const fakeSDK = String.raw`
 (() => {
@@ -90,11 +91,11 @@ const fakeSDK = String.raw`
  window.firebase = { apps: [], initializeApp(config){ this.apps.push({ config }); return this.apps[this.apps.length - 1]; }, auth: authFactory, database: () => ({ ref }) };
 })();`;
 
-function createBackend({ owner = "test-owner" } = {}) {
+function createBackend({ owner = "test-owner", anyAccount = false } = {}) {
   let tree = {}, version = 0;
   const pages = new Set(), log = [];
   const parts = p => String(p || "").split("/").filter(Boolean);
-  const allowed = uid => uid === owner;
+  const allowed = uid => uid === owner || (anyAccount && !!uid);
   function read(p) { let cur = tree; for (const k of parts(p)) { if (cur == null || typeof cur !== "object") return null; cur = cur[k]; } return cur === undefined ? null : structuredClone(cur); }
   function setAt(p, value) {
     const ks = parts(p);
@@ -120,6 +121,9 @@ function createBackend({ owner = "test-owner" } = {}) {
       const url = route.request().url();
       if (url.includes("firebase-app-compat.js")) return route.fulfill({ contentType: "application/javascript", body: fakeSDK });
       if (url.startsWith("https://www.gstatic.com/firebasejs/")) return route.fulfill({ contentType: "application/javascript", body: "" });
+      // These four connect only S2G's own account; here the made-up owner stands in for it.
+      if (/\/(capture\/cloud|lyrics\/sync|studio\/studio-sync|audio\/album\/planner-sync)\.js(\?|$)/.test(url) && /^http:\/\/(127\.0\.0\.1|localhost):/.test(url))
+        return route.fetch().then(async r => route.fulfill({ response: r, body: (await r.text()).replace(/=== "[a-f0-9]{64}"/, `=== "${ownerScope(owner)}"`) })).catch(() => route.abort().catch(() => {}));
       if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) return route.continue();
       return route.fulfill({ status: 503, body: "" });   // weather, gist and anything else external
     });

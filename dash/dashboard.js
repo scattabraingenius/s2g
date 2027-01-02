@@ -15,7 +15,16 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("../service-w
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })();
-const savePrefs = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch {} };
+/* Only what changed in this window is written over what is saved. Layouts are judged one by one. */
+const prefParts = p => { const o = {}; for (const [k, v] of Object.entries(p)) { if (k === "layouts" && v && typeof v === "object") for (const [n, l] of Object.entries(v)) o["layouts/" + n] = JSON.stringify(l); else o[k] = JSON.stringify(v); } return o; };
+let prefsSeen = prefParts(prefs);
+const savePrefs = () => { try {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch {}
+  const mine = prefParts(prefs), out = prefParts(saved);
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(prefsSeen)])) if (mine[k] !== prefsSeen[k]) { if (mine[k] === undefined) delete out[k]; else out[k] = mine[k]; }
+  const next = {}; for (const [k, v] of Object.entries(out)) if (k.startsWith("layouts/")) (next.layouts ??= {})[k.slice(8)] = JSON.parse(v); else if (v !== undefined) next[k] = JSON.parse(v);
+  localStorage.setItem(STORE_KEY, JSON.stringify(next)); prefsSeen = mine;
+} catch {} };
 // Default city, rather than a device location prompt, on a new browser or cleared storage.
 const DEFAULT_PLACE = {name:"Troy, MI", lat:42.606, lon:-83.150};
 const validPlace = p => p && typeof p.name === "string" && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
