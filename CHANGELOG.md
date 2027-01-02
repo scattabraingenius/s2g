@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-02 | Hand-over page for a browser's own saved data | Switchboard (Claude Opus 5.6)
+
+- New `move/index.html`. Opened directly it says there is nothing to do. It only reads, makes no network request, and hands a copy of this browser's saved entries only to a window that proves itself with a signature. It holds no songs and no personal data.
+- No other page, script or offline-cache entry changed, so the offline cache name stays the same.
+- The page and its receiving side passed 46 browser checks (2 skipped) in Chromium 161, Firefox 162 and desktop WebKit 27.2, with test data.
+
 ## 2027-01-02 | Lost edits and wrong-account fixes | Switchboard (Claude Opus 5.6)
 
 - Only S2G's own Google account is connected to the cloud. Before, signing in with a different Google account on Capture, Dash, Lyrics or Studio Classic tried to upload this browser's entries to that account's path (the database rules decide whether that is accepted). Now nothing is sent and the page says so. `capture/cloud.js`, `lyrics/sync.js`, `studio/studio-sync.js`, `audio/album/planner-sync.js`.
