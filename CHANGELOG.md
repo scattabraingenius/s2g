@@ -1,5 +1,13 @@
 # Changelog
 
+## 2027-01-01 | Family planner sign-out lock and safe sync (1.22-beta) | Switchboard (Claude Opus 5.6)
+
+- Sign-out now hides the planner and removes this device's copy. Unsent edits are set aside for the same account and send at its next sign-in (hidden, not encrypted).
+- Edits merge by entry, and uploads run in a transaction, so phones no longer replace each other's lists. Offline edits survive closing and reopening the app. The badge shows unsent edits.
+- Tests with made-up data on local Firebase emulators and the real access rules: 15 of 15 scenarios, 1,500 random two-phone histories with no lost edits. Opening a private copy of the real planner changed nothing the earlier version did not.
+- Devices still running an older copy can still overwrite edits until they reopen the planner online.
+- Same fix as the separate MM..HOME app. Only `mm/index.html` and the offline cache name changed.
+
 ## 2026-12-31 | Vault sync works when the cloud Vault is empty | Switchboard (Claude Opus 5.6)
 
 - Firebase drops empty objects, so an empty cloud Vault reads back as a bare `{v: 1}`. `capture/vault-sync.js` rejected that as damaged data, so the Vault never synced for such an account. It now counts as empty. Any other unexpected shape is still refused.

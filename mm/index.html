@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="locked">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,6 +15,10 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
 <title>MM..HOME</title>
 <style>
+  html.locked body > *:not(#lockScreen){ display:none !important; }
+  html:not(.locked) #lockScreen{ display:none; }
+  #lockScreen{ min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .lock-card{ max-width:420px; text-align:center; } .lock-card h1{ font-size:24px; margin:0 0 10px; } .lock-card p{ margin:0 0 20px; line-height:1.5; } .lock-card .btn{ min-height:48px; padding:12px 22px; font-size:16px; }
   /* ============================================================
      HOME — family day planner   (v1.17-beta)
      1.17-beta replaced four separate page headers and three "Back to Home"
@@ -1326,6 +1330,7 @@
 </style>
 </head>
 <body>
+<main id="lockScreen" aria-live="polite"><div class="lock-card"><h1>One moment</h1><p>Checking who is signed in.</p></div></main>
 
 <!-- =====================================================================
      APP BAR — 1.17-beta
@@ -1749,7 +1754,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script>
 "use strict";
-const VERSION = "1.21-beta";
+const VERSION = "1.22-beta";
 
 /* shared-appnav-js:start
    SHARED APP NAV (2026-09-11) — identical in ScattaBrain to Genius/index.html and MM..HOME/index.html;
@@ -1920,7 +1925,8 @@ const K_TASKS="home.plan.v1", K_SHOP="home.shopping.v1", K_PEOPLE="home.people.v
 const K_CLOTHING_PURCHASES="home.clothingPurchases.v1", K_CLOTHING_LEDGER="home.clothingWalletLedger.v1", K_CLOTHING_SETTINGS="home.clothingSettings.v1", K_CLOTHING_SETTLEMENTS="home.clothingSettlements.v1";
 const K_FUNDS_LEDGER="home.fundsLedger.v1", K_FUNDS_SETTINGS="home.fundsSettings.v1", K_GOALS="home.goals.v1", K_DAY_PLAN="home.dayPlan.v1";
 const K_HOME_GAME="home.homeGame.v1", K_HOME_GAME_SETTINGS="home.homeGameSettings.v1";
-function loadJSON(k){ try{ const r=localStorage.getItem(k); if(r) return JSON.parse(r); }catch(e){} return null; }
+const SYNC_BOOT=(()=>{ try{ return JSON.parse(localStorage.getItem("home.sync.v1")||"null"); }catch(e){ return null; } })();
+function loadJSON(k){ if(SYNC_BOOT&&SYNC_BOOT.local&&SYNC_KEYS[k]&&SYNC_BOOT.local[SYNC_KEYS[k]]!==undefined) return JSON.parse(JSON.stringify(SYNC_BOOT.local[SYNC_KEYS[k]])); try{ const r=localStorage.getItem(k); if(r) return JSON.parse(r); }catch(e){} return null; }
 function saveTasks(){ try{ localStorage.setItem(K_TASKS, JSON.stringify(tasks)); }catch(e){} pushCloud(); return true; }
 function saveShop(){ try{ localStorage.setItem(K_SHOP, JSON.stringify(shop)); }catch(e){} pushCloud(); }
 function savePeople(){ try{ localStorage.setItem(K_PEOPLE, JSON.stringify(people)); }catch(e){} pushCloud(); }
@@ -2036,7 +2042,8 @@ function initSync(){
       authBusy=false; authErrorCode=(err&&err.code)||"sign-in failed"; renderAuthUI();
     });
     firebase.auth().onAuthStateChanged(user=>{
-      authReady=true; authBusy=false; authUser=user||null;
+      authReady=true; authBusy=false; authUser=user||null; permissionDenied=false;
+      if(!openForUser()) return;
       if(user) attachCloud(); else detachCloud();
       updateSyncBadge(); renderAuthUI();
       if(!editingActive()) render();
@@ -2070,12 +2077,6 @@ function signInWithGoogle(){
     renderAuthUI();
   });
 }
-function signOutOfPlanner(){
-  if(!authAvailable()) return;
-  /* Signing out only detaches the cloud. localStorage is deliberately left untouched — the planner
-     keeps working and nothing is destroyed by losing access to the remote copy. */
-  firebase.auth().signOut().catch(()=>{});
-}
 function attachCloud(){
   if(!authUser || !firebaseStarted) return;
   permissionDenied=false;
@@ -2098,7 +2099,8 @@ function detachCloud(){
 function onCloudError(err){
   permissionDenied = !!err && (err.code==="PERMISSION_DENIED" || /permission/i.test(err.message||""));
   detachCloud();
-  updateSyncBadge(); renderAuthUI();
+  if(permissionDenied){ const had=!!readStore(K_SYNC); try{ wipeLocalPlan(); }catch(e){ lockScreen("error"); return; } if(had){ forgetAndReload(); return; } }
+  paintLock(); updateSyncBadge(); renderAuthUI();
   if(!editingActive()) render();
 }
 /* True when this device holds planner content worth seeding an empty cloud node with. Guards the
@@ -2109,100 +2111,187 @@ function hasLocalPlannerData(){
             clothingWalletLedger.length || clothingSettlements.length || fundsLedger.length || goals.length ||
             homeGameEvents.length);
 }
-function applyFamilySnapshot(snap){
-      const v=snap.val();
-      if(!v){ if(hasLocalPlannerData()) pushCloud(true); return; }   // cloud empty → seed from this device, but only if this device actually has something
-      const cloudHasCustody = !!(v.custodyDays && typeof v.custodyDays==="object" && !Array.isArray(v.custodyDays));
-      remoteApplying=true;
-      /* `full` = this payload came from a writer that always sends every collection, so a missing
-         array genuinely means "emptied" and the deletion must be applied. `people` is deliberately
-         left out of that: an empty profile list is never a thing anyone means to do, and wrongly
-         clearing it would take the whole planner's structure with it. */
-      const full = Number(v.payloadV)>=2;
-      const listOrEmpty=(raw,map)=>Array.isArray(raw) ? raw.map(map) : (full?[]:null);
-      if(Array.isArray(v.people)) people=v.people;                     // structural — never emptied remotely
-      { const x=listOrEmpty(v.tasks,migrateTask); if(x) tasks=x; }
-      { const x=listOrEmpty(v.shop,s=>Object.assign(blankShop(),s)); if(x) shop=x; }
-      { const x=listOrEmpty(v.places,migratePlace); if(x) places=x; }
-      { const x=listOrEmpty(v.importantDates,migrateImportantDate); if(x) importantDates=x; }
-      { const x=listOrEmpty(v.notes,migrateNote); if(x) notes=x.filter(n=>n.text!==""); }
-      { const x=listOrEmpty(v.beforeYouLeave,migrateBYLItem); if(x) beforeYouLeave=x.filter(b=>b.item!==""); }
-      if(typeof v.beforeYouLeaveTitle==="string" && v.beforeYouLeaveTitle.trim()!=="") bylTitle=normalizeBYLTitle(v.beforeYouLeaveTitle);
-      if(typeof v.datesTitle==="string" && v.datesTitle.trim()!=="") datesTitle=normalizeDatesTitle(v.datesTitle);
-      { const x=listOrEmpty(v.calendarExclusions,y=>y); if(x) calendarExclusions=x.filter(y=>typeof y==="string"); }
-      if(cloudHasCustody) custodyDays=migrateCustodyDays(v.custodyDays);
-      { const x=listOrEmpty(v.clothingPurchases,migrateClothingPurchase); if(x) clothingPurchases=x; }
-      if(Array.isArray(v.clothingWalletLedger)) clothingWalletLedger=dedupeClothingLedger(v.clothingWalletLedger.map(migrateClothingLedgerEntry));
-      if(v.clothingSettings && typeof v.clothingSettings==="object" && !Array.isArray(v.clothingSettings)) clothingSettings=migrateClothingSettings(v.clothingSettings);
-      { const x=listOrEmpty(v.clothingSettlements,migrateClothingSettlement); if(x) clothingSettlements=x; }
-      /* Money: same shape and same protective rule as the clothing pair above — the ledger is a
-         list (so `full` payloads may legitimately empty it), the settings object is only replaced
-         when the cloud actually carries one. */
-      { const x=listOrEmpty(v.fundsLedger,migrateFundEntry); if(x) fundsLedger=dedupeFundEntries(x); }
-      if(v.fundsSettings && typeof v.fundsSettings==="object" && !Array.isArray(v.fundsSettings)) fundsSettings=migrateFundsSettings(v.fundsSettings);
-      { const x=listOrEmpty(v.goals,migrateGoal); if(x) goals=x.filter(g=>g.text!==""); }
-      /* The game's claims MERGE rather than replace — see mergeHomeGameEvents. A phone that logged
-         a cleanup while offline must not lose it the moment it reconnects and receives a snapshot
-         written before that claim existed, and a claim confirmed here that has not been pushed yet
-         must not be un-confirmed by an older copy coming back. Anything this device holds that the
-         cloud has not caught up with is pushed straight back below. */
-      { const cloudGame=Array.isArray(v.homeGameEvents)?v.homeGameEvents.map(migrateHomeGameEvent):[];
-        const cloudById=new Map(cloudGame.map(e=>[e.id,e]));
-        const merged=mergeHomeGameEvents(homeGameEvents, cloudGame);
-        homeGameNeedsPush=merged.some(e=>{ const c=cloudById.get(e.id); return !c || compareHomeGameEvents(e,c)>0; });
-        homeGameEvents=merged; }
-      if(v.homeGameSettings && typeof v.homeGameSettings==="object" && !Array.isArray(v.homeGameSettings)) homeGameSettings=migrateHomeGameSettings(v.homeGameSettings);
-      if(v.dayPlan && typeof v.dayPlan==="object" && !Array.isArray(v.dayPlan)) dayPlan=normalizeDayPlan(v.dayPlan);
-      try{ localStorage.setItem(K_PEOPLE,JSON.stringify(people)); localStorage.setItem(K_TASKS,JSON.stringify(tasks)); localStorage.setItem(K_SHOP,JSON.stringify(shop)); localStorage.setItem(K_PLACES,JSON.stringify(places)); localStorage.setItem(K_DATES,JSON.stringify(importantDates)); localStorage.setItem(K_NOTES,JSON.stringify(notes)); localStorage.setItem(K_BYL,JSON.stringify(beforeYouLeave)); localStorage.setItem(K_BYL_TITLE,JSON.stringify(bylTitle)); localStorage.setItem(K_DATES_TITLE,JSON.stringify(datesTitle)); localStorage.setItem(K_CAL_EXCLUSIONS,JSON.stringify(calendarExclusions)); localStorage.setItem(K_CUSTODY,JSON.stringify(custodyDays)); localStorage.setItem(K_CLOTHING_PURCHASES,JSON.stringify(clothingPurchases)); localStorage.setItem(K_CLOTHING_LEDGER,JSON.stringify(clothingWalletLedger)); localStorage.setItem(K_CLOTHING_SETTINGS,JSON.stringify(clothingSettings)); localStorage.setItem(K_CLOTHING_SETTLEMENTS,JSON.stringify(clothingSettlements)); localStorage.setItem(K_FUNDS_LEDGER,JSON.stringify(fundsLedger)); localStorage.setItem(K_FUNDS_SETTINGS,JSON.stringify(fundsSettings)); localStorage.setItem(K_GOALS,JSON.stringify(goals)); localStorage.setItem(K_DAY_PLAN,JSON.stringify(dayPlan)); localStorage.setItem(K_HOME_GAME,JSON.stringify(homeGameEvents)); localStorage.setItem(K_HOME_GAME_SETTINGS,JSON.stringify(homeGameSettings)); }catch(e){}
-      remoteApplying=false;
-      const migratedPayer=applyCheckoutPayerMigration();
-      const deposited=ensureMonthlyClothingDeposits();
-      if(migratedPayer||deposited) saveClothing();
-      /* Allowance rows are created by whichever device opens the app first on/after the allowance
-         day. Deterministic ids (allowance:<person>:<date>) make that idempotent, so two devices
-         racing produce one row, not two. */
-      if(ensureFundsPersonSettings()|ensureWeeklyAllowances()) saveFunds();
-      /* Push back whatever the merge above kept that the cloud did not have. Once the cloud carries
-         it, the next snapshot leaves homeGameNeedsPush false, so this settles rather than loops. */
-      if(ensureHomeGamePersonSettings()|(homeGameNeedsPush?1:0)) saveHomeGame();
-      homeGameNeedsPush=false;
-      /* A cloud record created before Kids Schedule has no custodyDays key. Preserve this device's
-         existing local schedule and seed that new field instead of silently leaving it local-only. */
-      if(!cloudHasCustody && Object.keys(custodyDays).length) saveCustody();
-      // Data is always safe to merge in (every commit path re-fetches its entity by id), but a full render()
-      // would blow away a focused inline editor's DOM — so defer the redraw until editing ends.
-      if(!editingActive()) render(); else pendingRemoteRender=true;
-}
 /* A transaction merges at the server, so simultaneous phone writes cannot replace one
    another's claims. Keep game writes separate from the planner's financial collections. */
-function pushHomeGameCloud(){
-  if(!syncing || remoteApplying) return;
-  clearTimeout(homeGamePushTimer);
-  homeGamePushTimer=setTimeout(async()=>{
-    if(!syncing || !db) return;
-    const outgoing=homeGameEvents.map(e=>({...e}));
-    const settings=JSON.parse(JSON.stringify(homeGameSettings));
-    try{
-      await Promise.all([
-        db.child("homeGameEvents").transaction(current=>mergeHomeGameEvents(current,outgoing),undefined,false),
-        db.child("homeGameSettings").update(settings)
-      ]);
-      homeGameSyncError=false;
-    }catch(err){ homeGameSyncError=true; }
-    updateSyncBadge();
-    const note=document.getElementById("hgSyncNote");
-    if(note) note.hidden=!homeGameSyncError;
-  },250);
+/* ---------------- safe sync: merge by entry, never swap whole lists ----------------
+   `syncBase` is the last cloud copy this phone agreed with. Anything that differs from it is an
+   edit made here that the cloud may not have. Every incoming copy is merged three ways
+   (base, this phone, cloud), and uploads run as one transaction that merges again at the server. */
+const K_SYNC="home.sync.v1", K_STASH="home.stash.";
+const SYNC_KEYS={[K_PEOPLE]:"people",[K_TASKS]:"tasks",[K_SHOP]:"shop",[K_PLACES]:"places",[K_DATES]:"importantDates",[K_NOTES]:"notes",[K_BYL]:"beforeYouLeave",[K_BYL_TITLE]:"beforeYouLeaveTitle",[K_DATES_TITLE]:"datesTitle",[K_CAL_EXCLUSIONS]:"calendarExclusions",[K_CUSTODY]:"custodyDays",[K_CLOTHING_PURCHASES]:"clothingPurchases",[K_CLOTHING_LEDGER]:"clothingWalletLedger",[K_CLOTHING_SETTINGS]:"clothingSettings",[K_CLOTHING_SETTLEMENTS]:"clothingSettlements",[K_FUNDS_LEDGER]:"fundsLedger",[K_FUNDS_SETTINGS]:"fundsSettings",[K_GOALS]:"goals",[K_DAY_PLAN]:"dayPlan",[K_HOME_GAME]:"homeGameEvents",[K_HOME_GAME_SETTINGS]:"homeGameSettings"};
+const isObj=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+/* Firebase drops null and empty values, so they must compare equal to "missing". */
+function canon(x){
+  if(Array.isArray(x)) return x.length?"["+x.map(v=>canon(v)||"null").join()+"]":"";
+  if(isObj(x)){ const k=Object.keys(x).sort().map(n=>{ const v=canon(x[n]); return v?JSON.stringify(n)+":"+v:""; }).filter(Boolean); return k.length?"{"+k.join()+"}":""; }
+  return x==null?"":JSON.stringify(x);
 }
-function pushCloud(force){
-  if(!syncing || (remoteApplying && !force)) return;
-  clearTimeout(pushTimer);
-  pushHomeGameCloud();
-  /* update() instead of set() — a set() from this tab would blank out any top-level key it omits.
-     Since a stale v1.4 tab's set() has no importantDates key, its set() would still erase importantDates
-     (update() only protects against writers that also use update() with a partial payload); this change
-     protects future fields added the same way, but v1.4 tabs must still be closed/refreshed — see report. */
-  pushTimer=setTimeout(()=>{ try{ db.update({people,tasks,shop,places,importantDates,notes,beforeYouLeave,beforeYouLeaveTitle:bylTitle,datesTitle,calendarExclusions,custodyDays,clothingPurchases,clothingWalletLedger,clothingSettings,clothingSettlements,fundsLedger,fundsSettings,goals,dayPlan,payloadV:PAYLOAD_V,updated:Date.now()}); }catch(e){} }, 250);
+const same=(a,b)=>canon(a)===canon(b);
+const idList=a=>Array.isArray(a)&&a.length>0&&a.every(x=>isObj(x)&&x.id!=null);
+function merge3(base,mine,theirs,prefer){
+  if(same(mine,base)||same(mine,theirs)) return theirs;
+  if(same(theirs,base)) return mine;
+  /* Both sides changed it. One side removed it, the other edited it: keep the edit. */
+  /* An emptied list or group is not "removed": its entries are still compared one by one below. */
+  if(mine==null||(!canon(mine)&&typeof theirs!==typeof mine)) return theirs;
+  if(theirs==null||(!canon(theirs)&&typeof theirs!==typeof mine)) return mine;
+  if(isObj(mine)&&isObj(theirs)){
+    const b=isObj(base)?base:{}; let p=isObj(base)?prefer:"theirs";
+    if(isObj(base)&&typeof mine.updated==="number"&&typeof theirs.updated==="number") p=mine.updated>=theirs.updated?"mine":"theirs";
+    const out={};
+    for(const k of new Set([...Object.keys(theirs),...Object.keys(mine)])){
+      const v=k==="updated"&&typeof mine[k]==="number"&&typeof theirs[k]==="number"?Math.max(mine[k],theirs[k]):merge3(b[k],mine[k],theirs[k],p);
+      if(v!==undefined) out[k]=v;
+    }
+    return out;
+  }
+  if(Array.isArray(mine)&&Array.isArray(theirs)){
+    const strings=a=>a.every(x=>typeof x==="string");
+    const key=[mine,theirs].every(a=>!a.length||idList(a))?(x=>String(x.id)):strings(mine)&&strings(theirs)?(x=>x):null;
+    if(key) return mergeList(Array.isArray(base)?base:[],mine,theirs,key,prefer);
+  }
+  return prefer==="theirs"?theirs:mine;
+}
+function mergeList(base,mine,theirs,key,prefer){
+  const map=a=>new Map(a.map(x=>[key(x),x])), B=map(base), M=map(mine), T=map(theirs), keep=new Map();
+  for(const id of new Set([...T.keys(),...M.keys()])){
+    const v=merge3(B.get(id),M.get(id),T.get(id),B.has(id)?prefer:"theirs"); if(canon(v)) keep.set(id,v);
+  }
+  /* Whoever reordered the list decides the order; entries only the other side has go in beside their neighbour. */
+  const ids=m=>[...m.keys()].filter(i=>B.has(i)), was=new Set(ids(M)), now=new Set(ids(T));
+  const moved=ids(M).filter(i=>now.has(i)).join("\u0001")!==[...B.keys()].filter(i=>was.has(i)&&now.has(i)).join("\u0001");
+  const first=[...(moved?M:T).keys()].filter(i=>keep.has(i)), other=[...(moved?T:M).keys()], order=first.slice();
+  other.forEach((id,i)=>{ if(!keep.has(id)||order.includes(id)) return; let at=0; for(let j=i-1;j>=0;j--){ const n=order.indexOf(other[j]); if(n>=0){ at=n+1; break; } } order.splice(at,0,id); });
+  return order.map(i=>keep.get(i));
+}
+function mergeState(base,mine,theirs){
+  const out=merge3({...base,homeGameEvents:undefined},{...mine,homeGameEvents:undefined},{...theirs,homeGameEvents:undefined},"mine")||{};
+  for(const f of Object.values(SYNC_KEYS)) if(out[f]===undefined) out[f]=(theirs[f]!==undefined&&!canon(theirs[f]))?theirs[f]:(mine[f]!==undefined&&!canon(mine[f]))?mine[f]:Array.isArray(mine[f])?[]:isObj(mine[f])?{}:"";
+  if(!canon(out.people)) out.people=canon(theirs.people)?theirs.people:mine.people;   // an empty family list is never meant
+  out.homeGameEvents=mergeHomeGameEvents(mine.homeGameEvents,theirs.homeGameEvents);
+  return out;
+}
+const copy=x=>JSON.parse(JSON.stringify(x));
+function planState(){
+  return copy({people,tasks,shop,places,importantDates,notes:notes.filter(n=>n.text!==""),beforeYouLeave:beforeYouLeave.filter(b=>b.item!==""),beforeYouLeaveTitle:bylTitle,datesTitle,calendarExclusions,custodyDays,clothingPurchases,clothingWalletLedger,clothingSettings,clothingSettlements,fundsLedger,fundsSettings,goals,dayPlan,homeGameEvents,homeGameSettings});
+}
+/* A raw cloud copy in the same shape as planState(). Fields an older app left out keep `prior`. */
+function readCloud(v,prior){
+  const full=Number(v.payloadV)>=2, list=(f,map)=>Array.isArray(v[f])?v[f].filter(x=>x!=null).map(map):full?[]:prior[f], obj=(f,map)=>isObj(v[f])?map(v[f]):prior[f];
+  return copy({
+    people:Array.isArray(v.people)&&v.people.length?v.people.filter(Boolean):prior.people, tasks:list("tasks",migrateTask), shop:list("shop",s=>Object.assign(blankShop(),s)), places:list("places",migratePlace),
+    importantDates:list("importantDates",migrateImportantDate), notes:(list("notes",migrateNote)||[]).filter(n=>n.text!==""), beforeYouLeave:(list("beforeYouLeave",migrateBYLItem)||[]).filter(b=>b.item!==""),
+    beforeYouLeaveTitle:typeof v.beforeYouLeaveTitle==="string"&&v.beforeYouLeaveTitle.trim()?normalizeBYLTitle(v.beforeYouLeaveTitle):prior.beforeYouLeaveTitle,
+    datesTitle:typeof v.datesTitle==="string"&&v.datesTitle.trim()?normalizeDatesTitle(v.datesTitle):prior.datesTitle,
+    calendarExclusions:(list("calendarExclusions",y=>y)||[]).filter(y=>typeof y==="string"), custodyDays:obj("custodyDays",migrateCustodyDays), clothingPurchases:list("clothingPurchases",migrateClothingPurchase),
+    clothingWalletLedger:Array.isArray(v.clothingWalletLedger)?dedupeClothingLedger(v.clothingWalletLedger.filter(Boolean).map(migrateClothingLedgerEntry)):prior.clothingWalletLedger, clothingSettings:obj("clothingSettings",migrateClothingSettings),
+    clothingSettlements:list("clothingSettlements",migrateClothingSettlement), fundsLedger:dedupeFundEntries(list("fundsLedger",migrateFundEntry)||[]), fundsSettings:obj("fundsSettings",migrateFundsSettings),
+    goals:(list("goals",migrateGoal)||[]).filter(g=>g.text!==""), dayPlan:obj("dayPlan",normalizeDayPlan),
+    homeGameEvents:Array.isArray(v.homeGameEvents)?v.homeGameEvents.filter(Boolean).map(migrateHomeGameEvent):[], homeGameSettings:obj("homeGameSettings",migrateHomeGameSettings)
+  });
+}
+function setPlan(s){
+  s=copy(s); people=s.people; tasks=s.tasks; shop=s.shop; places=s.places; importantDates=s.importantDates; beforeYouLeave=s.beforeYouLeave; bylTitle=s.beforeYouLeaveTitle; datesTitle=s.datesTitle;
+  const typing=notes.filter(n=>n.text===""); notes=[...typing,...s.notes]; calendarExclusions=s.calendarExclusions; custodyDays=s.custodyDays; clothingPurchases=s.clothingPurchases; clothingWalletLedger=s.clothingWalletLedger;
+  clothingSettings=s.clothingSettings; clothingSettlements=s.clothingSettlements; fundsLedger=s.fundsLedger; fundsSettings=s.fundsSettings; goals=s.goals; dayPlan=s.dayPlan; homeGameEvents=s.homeGameEvents; homeGameSettings=s.homeGameSettings;
+}
+/* How many entries here the cloud has not confirmed. */
+function unsent(base,mine){
+  let n=0; if(!base) return 0;
+  for(const f of Object.values(SYNC_KEYS)){
+    const b=base[f], m=mine[f]; if(same(b,m)) continue;
+    if(idList(b)||idList(m)){ const B=new Map((b||[]).map(x=>[String(x.id),x])), M=new Map((m||[]).map(x=>[String(x.id),x])); let k=0; for(const i of new Set([...B.keys(),...M.keys()])) if(!same(B.get(i),M.get(i))) k++; n+=k||1; }
+    else n++;
+  }
+  return n;
+}
+let syncUid="", syncBase=null, syncOpen=false, pushing=false, pushAgain=false, lastSent="", storeError=false, pushError=false;
+function saveSync(){
+  if(!syncOpen||!syncUid||!syncBase) return;
+  try{ localStorage.setItem(K_SYNC,JSON.stringify({uid:syncUid,base:syncBase,local:planState()})); storeError=false; }catch(e){ storeError=true; }
+}
+const readStore=k=>{ try{ return JSON.parse(localStorage.getItem(k)||"null"); }catch(e){ return null; } };
+/* Removes this phone's copy. Unsent edits are first set aside for the person who made them. */
+function wipeLocalPlan(){
+  const s=readStore(K_SYNC);
+  if(s&&s.uid&&unsent(s.base,s.local)){
+    const k=K_STASH+s.uid, text=JSON.stringify(s);
+    localStorage.setItem(k,text); if(localStorage.getItem(k)!==text) throw new Error("could not set edits aside");
+  }
+  syncOpen=false; clearTimeout(pushTimer);
+  Object.keys(localStorage).filter(k=>k.startsWith("home.")&&!k.startsWith(K_STASH)&&k!==K_SETTINGS).forEach(k=>localStorage.removeItem(k));
+}
+function lockScreen(mode){
+  document.documentElement.classList.toggle("locked",!!mode); const el=document.getElementById("lockScreen"); if(!mode){ el.innerHTML=""; return; }
+  const text={checking:["One moment","Checking who is signed in."],loading:["One moment","Getting the family planner. This needs internet the first time."],out:["Sign in to open the planner",authErrorCode?authErrorText(authErrorCode):"Use your own Google account."],denied:["This account can't open the planner","Sign out, then use your own account. If this is your account, tell Dad."],error:["Couldn't finish signing out","Your unsent changes could not be set aside, so nothing was removed. Free up some space on this device and try again."]}[mode];
+  el.innerHTML=`<div class="lock-card"><h1>${esc(text[0])}</h1><p>${esc(text[1])}</p>${mode==="out"?`<button class="btn add" id="lockIn"${authBusy?" disabled":""}>${authBusy?"Signing in…":"Sign in with Google"}</button>`:mode==="denied"||mode==="loading"?`<button class="btn" id="lockOut">Sign out</button>`:""}</div>`;
+  const i=document.getElementById("lockIn"), o=document.getElementById("lockOut"); if(i) i.onclick=signInWithGoogle; if(o) o.onclick=()=>firebase.auth().signOut().catch(()=>{});
+}
+function paintLock(){ lockScreen(!authReady?"checking":!authUser?"out":permissionDenied?"denied":!syncOpen?"loading":""); }
+/* Locks first, then forgets the plan in memory, then reloads. Safe even if the reload fails offline. */
+function forgetAndReload(){
+  syncOpen=false; syncBase=null; syncUid=""; lastSent=""; clearTimeout(pushTimer); document.documentElement.classList.add("locked"); paintLock();
+  const e={}; for(const [f,v] of Object.entries(planState())) e[f]=Array.isArray(v)?[]:v;
+  notes=[]; setPlan({...e,custodyDays:{},clothingSettings:migrateClothingSettings({}),fundsSettings:migrateFundsSettings({}),homeGameSettings:migrateHomeGameSettings({}),dayPlan:normalizeDayPlan({})});
+  location.reload();
+}
+/* Called on every sign-in change, including one made in another tab. Returns false when the page is reloading. */
+function openForUser(){
+  const s=readStore(K_SYNC);
+  if(s&&s.uid&&(!authUser||s.uid!==authUser.uid)){
+    try{ wipeLocalPlan(); }catch(e){ lockScreen("error"); return false; }
+    forgetAndReload(); return false;
+  }
+  if(!authUser){ syncOpen=false; paintLock(); return true; }
+  syncUid=authUser.uid; const held=s?null:readStore(K_STASH+syncUid), use=s||held;
+  if(use){ syncBase=use.base; setPlan(use.local); syncOpen=true; saveSync(); if(held&&!storeError) localStorage.removeItem(K_STASH+syncUid); }
+  paintLock(); return true;
+}
+function applyFamilySnapshot(snap){
+  const v=snap.val(); permissionDenied=false;
+  if(!v){ if(syncBase&&hasLocalPlannerData()){ syncBase={}; lastSent=""; saveSync(); pushCloud(); } else if(!syncOpen){ syncBase=planState(); syncOpen=true; saveSync(); paintLock(); } return; }
+  const mine=planState(), theirs=readCloud(v,syncBase||mine);
+  const next=syncBase?mergeState(syncBase,mine,theirs):theirs;
+  syncBase=theirs; syncOpen=true; setPlan(next);
+  applyCheckoutPayerMigration(); ensureMonthlyClothingDeposits(); ensureFundsPersonSettings(); ensureWeeklyAllowances(); ensureHomeGamePersonSettings();
+  saveSync(); paintLock(); if(unsent(syncBase,planState())) pushCloud();
+  updateSyncBadge(); if(!editingActive()) render(); else pendingRemoteRender=true;
+}
+function pushHomeGameCloud(){ pushCloud(); }
+function pushCloud(){ saveSync(); updateSyncBadge(); if(!syncing||!syncOpen) return; clearTimeout(pushTimer); pushTimer=setTimeout(sendPlan,250); }
+async function sendPlan(){
+  if(!syncing||!db||!syncOpen) return; if(pushing){ pushAgain=true; return; }
+  const before=planState(); if(!unsent(syncBase,before)){ updateSyncBadge(); return; }
+  const mark=canon(before)+canon(syncBase); if(mark===lastSent) return;   // the cloud already took exactly this
+  pushing=true;
+  try{
+    await db.transaction(cur=>{
+      const mine=planState(), theirs=cur?readCloud(cur,syncBase):null, next=theirs?mergeState(syncBase,mine,theirs):mine;
+      return copy({...(cur||{}),...next,payloadV:PAYLOAD_V,updated:Date.now()});
+    },undefined,false);
+    pushError=false; lastSent=mark;
+  }catch(e){ pushError=true; }
+  pushing=false; updateSyncBadge(); if(pushAgain){ pushAgain=false; pushCloud(); }
+}
+/* Another tab saved. Take its edits; if it is missing ours, save again so neither copy is lost. */
+window.addEventListener("storage",e=>{
+  if(e.key!==K_SYNC||!syncOpen) return; if(!e.newValue){ forgetAndReload(); return; }
+  const o=readStore(K_SYNC); if(!o||o.uid!==syncUid) return;
+  const ours=planState(), next=mergeState(o.base,o.local,ours); if(!same(next,ours)){ setPlan(next); if(!editingActive()) render(); else pendingRemoteRender=true; }
+  if(!same(mergeState(syncBase,planState(),o.local),o.local)&&unsent(syncBase,planState())) saveSync();
+  pushCloudSoon();
+});
+function pushCloudSoon(){ updateSyncBadge(); if(syncing&&syncOpen&&unsent(syncBase,planState())){ clearTimeout(pushTimer); pushTimer=setTimeout(sendPlan,400); } }
+async function signOutOfPlanner(){
+  if(!authAvailable()) return;
+  if(syncOpen){
+    closeActiveEdit(true); saveSync(); sendPlan();
+    for(let i=0;i<20&&cloudConnected&&unsent(syncBase,planState());i++) await new Promise(r=>setTimeout(r,200));
+    const n=unsent(syncBase,planState());
+    if(storeError&&!confirm("This device is out of space, so recent changes may not be kept. Sign out anyway?")) return;
+    if(n&&!confirm(`${n} ${n===1?"change hasn't":"changes haven't"} been sent yet. ${n===1?"It":"They"} will stay hidden on this device and send the next time you sign in here. Sign out?`)) return;
+  }
+  firebase.auth().signOut().catch(()=>alert("Couldn't sign out. Try again."));
 }
 function updateSyncBadge(){
   const el=document.getElementById("syncBadge"); if(!el) return;
@@ -2211,7 +2300,10 @@ function updateSyncBadge(){
   if(!authReady)        return set("○ Checking sign-in…","var(--muted-2)","Restoring your session");
   if(!authUser)         return set("○ Signed out","var(--muted-2)","Saving on this device only — sign in to sync");
   if(permissionDenied)  return set("⚠ Not authorised","var(--alarm)","This Google account isn't allowed to open the family planner");
-  if(homeGameSyncError) return set("⚠ Game not synced","var(--alarm)","Cleanup points are saved here, but the cloud write failed. Reconnect or reload to retry.");
+  if(storeError) return set("⚠ Not saved on this device","var(--alarm)","This device is out of space");
+  { const n=syncOpen?unsent(syncBase,planState()):0;
+    if(n&&pushError) return set("⚠ "+n+" not sent","var(--alarm)","Saved on this device. Sending failed; it will try again.");
+    if(n) return set((cloudConnected?"● Sending ":"● Offline · ")+n+(cloudConnected?"":" unsent"),"var(--star)","Saved on this device. Sends when online."); }
   set(cloudConnected ? "● Synced" : "● Offline", cloudConnected ? "#23B877" : "var(--star)", cloudConnected ? "Live sync on" : "Reconnecting…");
 }
 /* The sign-in surface. Two states are worth interrupting for — signed out, and signed in with an
@@ -2229,6 +2321,7 @@ function authErrorText(code){
   return "Sign-in didn't finish. Try again — if it keeps happening, send Dad this code: "+code;
 }
 function renderAuthUI(){
+  paintLock();
   const btn=document.getElementById("authBtn"), who=document.getElementById("authWho"), notice=document.getElementById("authNotice");
   if(!btn||!who||!notice) return;
   if(!syncConfigured()){ btn.hidden=true; who.textContent=""; notice.classList.add("hidden"); notice.innerHTML=""; return; }
